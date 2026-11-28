@@ -306,7 +306,7 @@ export default function CheckoutModal({
                                         <label className="text-[10px] sm:text-[11px] font-black text-text-muted uppercase tracking-[0.1em] ml-1 block">
                                             {t('floor.drawer.checkout.payment_method_label')}
                                         </label>
-                                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                                             {[
                                                 { method: 'dinheiro', icon: 'payments', label: t('floor.drawer.methods.dinheiro') || 'Dinheiro' },
                                                 { method: 'pix', icon: 'currency_exchange', label: t('floor.drawer.methods.pix_manual') || 'Pix (Por Fora)' },
@@ -324,16 +324,16 @@ export default function CheckoutModal({
                                                             if (rem > 0) setPaymentInputValue(rem.toFixed(2));
                                                         }
                                                     }}
-                                                    className={`flex flex-col items-center justify-center p-2.5 sm:p-3 rounded-2xl border transition-all duration-300 group ${checkoutPaymentMethod === m.method
+                                                    className={`flex flex-col items-center justify-center p-3 rounded-[14px] border transition-all duration-300 group ${checkoutPaymentMethod === m.method
                                                             ? 'bg-emerald-500/15 border-emerald-500/40 text-white shadow-lg'
                                                             : 'bg-white/5 border-white/5 text-text-muted hover:bg-white/[0.08] hover:text-white'
                                                         }`}
                                                 >
-                                                    <div className={`size-8 sm:size-9 rounded-xl flex items-center justify-center transition-colors mb-1 ${checkoutPaymentMethod === m.method ? 'bg-white text-black' : 'bg-white/5 text-white/50'
+                                                    <div className={`size-8 rounded-[10px] flex items-center justify-center transition-colors mb-1.5 ${checkoutPaymentMethod === m.method ? 'bg-white text-black' : 'bg-white/5 text-white/50'
                                                         }`}>
                                                         <span className="material-symbols-outlined text-[18px] sm:text-[20px]">{m.icon}</span>
                                                     </div>
-                                                    <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wide truncate max-w-full">{m.label}</span>
+                                                    <span className="text-[11px] font-bold uppercase tracking-wide leading-tight text-center whitespace-normal">{m.label}</span>
                                                 </button>
                                             ))}
                                         </div>

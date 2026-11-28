@@ -702,20 +702,27 @@ export default function PaymentModal({ isOpen, onClose, onConfirm, total }) {
                             {/* Total do Pedido */}
                             <div className="bg-black/40 border border-border-subtle rounded-xl p-4 flex justify-between items-center">
                                 <span className="text-text-muted text-sm font-bold uppercase tracking-wider">{t('pos.payment.order_total')}</span>
-                                <span className="text-2xl font-black text-white font-mono">{formatBRL(total)}</span>
+                                <div className="text-right">
+                                    {discountAmount > 0 && (
+                                        <span className="block text-xs text-orange-300 font-semibold line-through opacity-80">
+                                            {formatBRL(baseTotal)}
+                                        </span>
+                                    )}
+                                    <span className="text-2xl font-black text-white font-mono">{formatBRL(payableTotal)}</span>
+                                </div>
                             </div>
 
                             {/* Quick Payment Buttons */}
                             <div>
                                 <p className="text-xs text-text-muted uppercase tracking-wider font-bold mb-3">{t('pos.payment.quick_payment')}</p>
-                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                                     {paymentMethods.map(pm => (
                                         <button
                                             key={pm.method}
                                             type="button"
                                             data-testid={`pos-quick-${pm.method}`}
                                             onClick={() => quickFullPayment(pm.method)}
-                                            className={`py-3 px-2 rounded-xl font-medium text-xs flex flex-col items-center justify-center gap-1.5 bg-surface hover:bg-surface-hover text-white border transition-all ${pm.method === 'pix'
+                                            className={`py-3 px-2.5 rounded-[14px] font-medium text-xs flex flex-col items-center justify-center gap-1.5 bg-surface hover:bg-surface-hover text-white border transition-all ${pm.method === 'pix'
                                                 ? 'border-amber-500/30 hover:border-amber-400/60'
                                                 : pm.method === 'pix_balcao'
                                                     ? 'border-emerald-500/30 hover:border-emerald-400/60'

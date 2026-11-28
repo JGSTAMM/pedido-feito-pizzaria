@@ -253,7 +253,7 @@ export default function ReceiveOrderPaymentModal({ isOpen, onClose, order, onSuc
                                     key={pm.method}
                                     type="button"
                                     onClick={() => handleQuickFullPayment(pm.method)}
-                                    className="py-3 px-2 rounded-2xl bg-white/5 hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-500/35 text-white flex flex-col items-center justify-center gap-1 transition-all active:scale-95"
+                                    className="py-3 px-2.5 rounded-[14px] bg-white/5 hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-500/35 text-white flex flex-col items-center justify-center gap-1 transition-all active:scale-95"
                                 >
                                     <span className="material-symbols-outlined text-[20px] text-emerald-400">{pm.icon}</span>
                                     <span className="text-[11px] font-bold uppercase tracking-tight text-center">{pm.label}</span>
