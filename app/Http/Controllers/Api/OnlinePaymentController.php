@@ -40,6 +40,7 @@ class OnlinePaymentController extends Controller
             'items.*.pizza_size_id' => 'required_if:items.*.type,pizza|nullable|uuid|exists:pizza_sizes,id',
             'items.*.flavor_ids' => 'required_if:items.*.type,pizza|nullable|array|min:1',
             'items.*.flavor_ids.*' => 'uuid|exists:pizza_flavors,id',
+            'items.*.border_id' => 'nullable|uuid|exists:products,id',
             'items.*.notes' => 'nullable|string|max:500',
             'items.*.description' => 'nullable|string|max:500',
             // Delivery — either a registered neighborhood OR a custom one typed by the customer

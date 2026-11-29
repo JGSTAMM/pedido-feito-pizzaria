@@ -1134,7 +1134,7 @@
             "debito": "Cartão de Débito",
             "credito": "Cartão de Crédito",
             "pix": "PIX Online (Mercado Pago)",
-            "pix_balcao": "PIX Balcão (QR Fixo)",
+            "pix_balcao": "PIX Por Fora / Balcão",
             "pix_online": "PIX Online (Delivery)",
             "credito_online": "Crédito Online (Delivery)"
         },

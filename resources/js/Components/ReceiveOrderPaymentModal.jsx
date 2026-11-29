@@ -6,7 +6,7 @@ import DiscountSection from '@/Pages/Floor/components/Checkout/DiscountSection';
 
 const COUNTER_PAYMENT_METHODS = [
     { method: 'dinheiro', icon: 'payments', label: 'Dinheiro' },
-    { method: 'pix', icon: 'currency_exchange', label: 'Pix (Por Fora)' },
+    { method: 'pix_balcao', icon: 'currency_exchange', label: 'Pix (Por Fora)' },
     { method: 'credito', icon: 'credit_card', label: 'Crédito' },
     { method: 'debito', icon: 'credit_card', label: 'Débito' },
 ];

@@ -156,6 +156,9 @@ export default function PizzaBuilderModal({
             price: pizzaBuilderPrice,
             pizza_size_id: selectedPizzaSizeOption.id,
             flavor_instances: selectedFlavorInstances,
+            border_id: (!selectedPizzaSizeOption.is_special_broto_rule && selectedBorderId && selectedBorderId !== 'none')
+                ? selectedBorderId
+                : null,
             notes: finalNotes || null,
             description: null, // Moved everything to notes for standardized UI
             image_url: null,

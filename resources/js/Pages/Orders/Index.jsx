@@ -417,7 +417,9 @@ export default function Index({ orders = { data: [], links: [], total: 0 }, stat
                                             <div className="min-w-0">
                                                 <p className="text-sm font-semibold text-white truncate">{order.customer_name}</p>
                                                 {order.table_name && (
-                                                    <p className="text-xs text-text-muted">{t('orders.table.table')} {order.table_name}</p>
+                                                    <p className="text-xs text-text-muted">
+                                                        {/^mesa\b/i.test(order.table_name) ? order.table_name : `${t('orders.table.table')} ${order.table_name}`}
+                                                    </p>
                                                 )}
                                             </div>
                                         </div>

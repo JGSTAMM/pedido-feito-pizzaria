@@ -15,8 +15,14 @@ class DashboardController extends Controller
         $today = today();
 
         $stats = \Illuminate\Support\Facades\Cache::remember('dashboard_stats', 60, fn() => [
-            'revenue_today' => ((float) Order::whereDate('paid_at', $today)->sum('total_amount')) / 100,
-            'revenue_yesterday' => ((float) Order::whereDate('paid_at', $today->copy()->subDay())->sum('total_amount')) / 100,
+            'revenue_today' => ((float) Order::whereDate('paid_at', $today)
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
+                ->value('net_total')) / 100,
+            'revenue_yesterday' => ((float) Order::whereDate('paid_at', $today->copy()->subDay())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
+                ->value('net_total')) / 100,
             'orders_today' => Order::whereDate('created_at', $today)->count(),
             'orders_yesterday' => Order::whereDate('created_at', $today->copy()->subDay())->count(),
             'active_orders' => Order::whereIn('status', ['pending', 'preparing', 'ready'])->count(),

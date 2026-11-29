@@ -124,9 +124,14 @@ class OrderController extends Controller
         // Stats
         $stats = [
             'total_today' => Order::whereDate('created_at', today())->count(),
-            'revenue_today' => ((float) Order::whereDate('paid_at', today())->sum('total_amount')) / 100,
+            'revenue_today' => ((float) Order::whereDate('paid_at', today())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
+                ->value('net_total')) / 100,
             'pending_count' => Order::whereIn('status', ['pending', 'preparing', 'ready'])->count(),
-            'completed_today' => Order::whereDate('paid_at', today())->count(),
+            'completed_today' => Order::whereDate('paid_at', today())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->count(),
         ];
 
         return Inertia::render('Orders/Index', [
@@ -228,7 +233,7 @@ class OrderController extends Controller
     {
         $validated = $request->validate([
             'payments' => ['nullable', 'array'],
-            'payments.*.method' => ['required_with:payments', 'string', 'in:dinheiro,pix,credito,debito'],
+            'payments.*.method' => ['required_with:payments', 'string', 'in:dinheiro,pix,pix_balcao,credito,debito'],
             'payments.*.amount' => ['required_with:payments', 'numeric', 'min:0.01'],
             'discount_cents' => ['nullable', 'integer', 'min:0'],
             'discount_supervisor_pin' => ['nullable', 'string', 'size:4', 'regex:/^\d{4}$/'],

@@ -309,7 +309,7 @@ export default function CheckoutModal({
                                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                                             {[
                                                 { method: 'dinheiro', icon: 'payments', label: t('floor.drawer.methods.dinheiro') || 'Dinheiro' },
-                                                { method: 'pix', icon: 'currency_exchange', label: t('floor.drawer.methods.pix_manual') || 'Pix (Por Fora)' },
+                                                { method: 'pix_balcao', icon: 'currency_exchange', label: t('floor.drawer.methods.pix_manual') || 'Pix (Por Fora)' },
                                                 { method: 'pix_online', icon: 'qr_code_2', label: t('floor.drawer.methods.pix_online') || 'Pix (QR Code)' },
                                                 { method: 'credito', icon: 'credit_card', label: t('floor.drawer.methods.credito') || 'Crédito' },
                                                 { method: 'debito', icon: 'credit_card', label: t('floor.drawer.methods.debito') || 'Débito' },
