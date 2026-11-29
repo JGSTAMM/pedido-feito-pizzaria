@@ -12,7 +12,10 @@ use Illuminate\Support\Str;
 
 class PrintQueueService
 {
-    public function enqueueKitchenTicket(Order $order, bool $force = false): ?PrintJob
+    /**
+     * @param  array<int, string>|null  $onlyItemIds
+     */
+    public function enqueueKitchenTicket(Order $order, bool $force = false, ?array $onlyItemIds = null): ?PrintJob
     {
         // Avoid accidental immediate duplicates
         if (! $force) {
@@ -30,6 +33,10 @@ class PrintQueueService
 
         $kitchenItems = [];
         foreach ($order->items as $item) {
+            if ($onlyItemIds !== null && ! in_array((string) $item->id, $onlyItemIds, true)) {
+                continue;
+            }
+
             $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true);
             $sizeName = $isPizza ? ($item->pizzaSize?->name ?? null) : null;
             $flavorNames = $isPizza ? $item->flavors->pluck('name')->filter()->values()->toArray() : [];

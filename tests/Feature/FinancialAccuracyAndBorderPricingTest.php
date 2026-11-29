@@ -253,4 +253,73 @@ class FinancialAccuracyAndBorderPricingTest extends TestCase
                 ->where('stats.revenue_today', 95)
             );
     }
+
+    public function test_adding_drinks_and_second_pizza_to_occupied_table_reuses_single_order_and_prints_only_new_food(): void
+    {
+        $table = \App\Models\Table::create(['name' => 'Mesa 09', 'capacity' => 4, 'status' => 'available']);
+        $grande = PizzaSize::create(['name' => 'Grande', 'slices' => 8, 'max_flavors' => 2]);
+        $broto = PizzaSize::create(['name' => 'Broto', 'slices' => 4, 'max_flavors' => 1, 'is_special_broto_rule' => true]);
+        $flavor = PizzaFlavor::create(['name' => 'Calabresa', 'base_price' => 75.00, 'is_active' => true]);
+        $soda = Product::factory()->create([
+            'name' => 'Refrigerante 600ml',
+            'category' => 'Bebidas',
+            'price' => 8.00,
+        ]);
+
+        // 1. First launch: Pizza Grande
+        $this->actingAs($this->admin)->post("/floor/{$table->id}/add-items", [
+            'items' => [[
+                'type' => 'pizza_custom',
+                'size_id' => $grande->id,
+                'flavor_ids' => [$flavor->id],
+                'quantity' => 1,
+                'price' => 75.00,
+            ]],
+        ])->assertRedirect();
+
+        $this->assertSame(1, Order::where('table_id', $table->id)->count());
+        $order = Order::where('table_id', $table->id)->firstOrFail();
+        $this->assertEquals(75.00, (float) $order->total_amount);
+        $this->assertSame(1, \App\Models\PrintJob::where('order_id', $order->id)->where('type', 'kitchen')->count());
+
+        // 2. Second launch: Drink -> must append to SAME Order and NOT enqueue kitchen ticket
+        $this->actingAs($this->admin)->post("/floor/{$table->id}/add-items", [
+            'items' => [[
+                'id' => $soda->id,
+                'type' => 'product',
+                'quantity' => 1,
+                'price' => 8.00,
+            ]],
+        ])->assertRedirect();
+
+        $this->assertSame(1, Order::where('table_id', $table->id)->count());
+        $order->refresh();
+        $this->assertEquals(83.00, (float) $order->total_amount);
+        $this->assertSame(2, $order->items()->count());
+        $this->assertSame(1, \App\Models\PrintJob::where('order_id', $order->id)->where('type', 'kitchen')->count());
+
+        // 3. Third launch: Another Pizza -> must STILL be 1 Order and 2nd kitchen job prints ONLY the new pizza
+        $this->actingAs($this->admin)->post("/floor/{$table->id}/add-items", [
+            'items' => [[
+                'type' => 'pizza_custom',
+                'size_id' => $broto->id,
+                'flavor_ids' => [$flavor->id],
+                'quantity' => 1,
+                'price' => 42.50,
+            ]],
+        ])->assertRedirect();
+
+        $this->assertSame(1, Order::where('table_id', $table->id)->count());
+        $order->refresh();
+        $this->assertEquals(125.50, (float) $order->total_amount);
+        $this->assertSame(3, $order->items()->count());
+
+        $kitchenJobs = \App\Models\PrintJob::where('order_id', $order->id)
+            ->where('type', 'kitchen')
+            ->orderBy('created_at')
+            ->get();
+        $this->assertCount(2, $kitchenJobs);
+        $this->assertCount(1, $kitchenJobs[1]->payload['items']);
+        $this->assertStringContainsStringIgnoringCase('Broto', $kitchenJobs[1]->payload['items'][0]['name']);
+    }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application\CashRegister\CashRegisterLockService;
 use App\Application\Orders\CancelOrDeleteOrderAction;
 use App\Application\Orders\OrderActionException;
+use App\Application\Printing\OrderItemClassifier;
 use App\Application\Printing\PrintQueueService;
 use App\Events\OrderCreated;
 use App\Events\OrderCreatedForPrinting;
@@ -224,6 +225,7 @@ class FloorController extends Controller
 
             $totalAmount = 0;
             $itemsData = [];
+            $hasKitchenItems = false;
             $priceService = $this->pizzaPriceService;
 
             foreach ($validated['items'] as $item) {
@@ -244,6 +246,10 @@ class FloorController extends Controller
                         }
                     }
 
+                    if (! OrderItemClassifier::isBeverage(false, $product->category, $product->name, $description)) {
+                        $hasKitchenItems = true;
+                    }
+
                     $subtotal = $unitPrice * $item['quantity'];
                     $totalAmount += $subtotal;
 
@@ -259,6 +265,7 @@ class FloorController extends Controller
                         'notes' => $observation,
                     ];
                 } elseif ($item['type'] === 'pizza_custom') {
+                    $hasKitchenItems = true;
                     $sizeId = $item['size_id'];
                     $flavorIds = $item['flavor_ids'] ?? [];
                     $borderId = $item['border_id'] ?? null;
@@ -302,6 +309,7 @@ class FloorController extends Controller
                     ];
                 } else {
                     // pizza_flavor — simple add (legacy)
+                    $hasKitchenItems = true;
                     $flavor = PizzaFlavor::findOrFail($item['id']);
                     $unitPrice = (float) $flavor->base_price;
                     $subtotal = $unitPrice * $item['quantity'];
@@ -324,18 +332,51 @@ class FloorController extends Controller
             $cleanTableName = trim((string) $table->name);
             $customerTableLabel = preg_match('/^mesa\b/i', $cleanTableName) ? $cleanTableName : 'Mesa '.$cleanTableName;
 
-            // ALWAYS create new dine_in order for this table to avoid "infinite order" bug in kitchen
-            $order = Order::create([
-                'status' => 'pending',
-                'type' => 'dine_in',
-                'total_amount' => $totalAmount,
-                'customer_name' => $customerTableLabel,
-                'table_id' => $table->id,
-                'cash_register_id' => $activeRegister?->id,
-                'user_id' => Auth::id(),
-            ]);
+            $existingOrder = $table->activeOrders()
+                ->orderBy('created_at')
+                ->lockForUpdate()
+                ->first();
+
+            $isAppended = false;
+            $previousStatus = null;
+
+            if ($existingOrder) {
+                $isAppended = true;
+                $order = $existingOrder;
+                $previousStatus = (string) $order->status;
+
+                $newTotalCents = (int) $order->getRawOriginal('total_amount') + (int) round($totalAmount * 100);
+                $updateData = [
+                    'total_amount' => round($newTotalCents / 100, 2),
+                ];
+
+                if (empty($order->cash_register_id) && $activeRegister) {
+                    $updateData['cash_register_id'] = $activeRegister->id;
+                }
+
+                if ($hasKitchenItems && in_array($order->status, ['ready', 'delivered'], true)) {
+                    $updateData['status'] = 'pending';
+                }
+
+                $order->update($updateData);
+            } else {
+                $order = Order::create([
+                    'status' => $hasKitchenItems ? 'pending' : 'delivered',
+                    'type' => 'dine_in',
+                    'total_amount' => $totalAmount,
+                    'customer_name' => $customerTableLabel,
+                    'table_id' => $table->id,
+                    'cash_register_id' => $activeRegister?->id,
+                    'user_id' => Auth::id(),
+                ]);
+            }
+
+            if ($table->status !== 'occupied') {
+                $table->update(['status' => 'occupied']);
+            }
 
             // Create order items
+            $newItemIds = [];
             foreach ($itemsData as $data) {
                 $orderItem = OrderItem::create([
                     'order_id' => $order->id,
@@ -348,6 +389,7 @@ class FloorController extends Controller
                     'description' => $data['description'] ?? null,
                     'notes' => $data['notes'],
                 ]);
+                $newItemIds[] = (string) $orderItem->id;
 
                 if (! empty($data['flavor_ids'])) {
                     $fraction = '1/'.count($data['flavor_ids']);
@@ -362,36 +404,59 @@ class FloorController extends Controller
 
             DB::commit();
 
-            // Enqueue kitchen ticket in print queue FIRST so Reverb unavailability never blocks printing
-            try {
-                $this->printQueueService->enqueueKitchenTicket($order);
-            } catch (\Throwable $queueEx) {
-                Log::warning('Failed to enqueue kitchen print job for floor order: '.$queueEx->getMessage());
+            if ($hasKitchenItems) {
+                // Enqueue kitchen ticket in print queue FIRST so Reverb unavailability never blocks printing
+                try {
+                    $this->printQueueService->enqueueKitchenTicket(
+                        $order,
+                        force: $isAppended,
+                        onlyItemIds: $isAppended ? $newItemIds : null
+                    );
+                } catch (\Throwable $queueEx) {
+                    Log::warning('Failed to enqueue kitchen print job for floor order: '.$queueEx->getMessage());
+                }
+
+                // Broadcast real-time event so KDS picks up this dine-in order or new food round instantly
+                try {
+                    if ($isAppended) {
+                        event(new OrderStatusUpdated(
+                            orderId: $order->id,
+                            status: (string) $order->status,
+                            previousStatus: $previousStatus ?? (string) $order->status,
+                            type: 'dine_in',
+                            tableId: $table->id,
+                        ));
+                    } else {
+                        event(new OrderCreated(
+                            orderId: $order->id,
+                            status: (string) $order->status,
+                            type: 'dine_in',
+                            shortCode: $order->short_code ?? '',
+                            tableId: $table->id,
+                        ));
+                    }
+                } catch (\Throwable $broadcastEx) {
+                    Log::warning('Broadcast failed after floor order creation: '.$broadcastEx->getMessage());
+                }
+
+                if (! $isAppended) {
+                    try {
+                        event(new OrderCreatedForPrinting($order->id));
+                    } catch (\Throwable $printException) {
+                        Log::warning('Automatic thermal printing dispatch failed after floor order creation.', [
+                            'order_id' => $order->id,
+                            'error' => $printException->getMessage(),
+                        ]);
+                    }
+                }
             }
 
-            // Broadcast real-time event so KDS picks up this dine-in order instantly
-            try {
-                event(new OrderCreated(
-                    orderId: $order->id,
-                    status: 'pending',
-                    type: 'dine_in',
-                    shortCode: $order->short_code ?? '',
-                    tableId: $table->id,
-                ));
-            } catch (\Throwable $broadcastEx) {
-                Log::warning('Broadcast failed after floor order creation: '.$broadcastEx->getMessage());
-            }
+            $code = $order->short_code ?: $order->id;
+            $flashMessage = $hasKitchenItems
+                ? "Itens enviados para a cozinha! Pedido #{$code}"
+                : "Bebida(s) adicionada(s) à comanda #{$code}!";
 
-            try {
-                event(new OrderCreatedForPrinting($order->id));
-            } catch (\Throwable $printException) {
-                Log::warning('Automatic thermal printing dispatch failed after floor order creation.', [
-                    'order_id' => $order->id,
-                    'error' => $printException->getMessage(),
-                ]);
-            }
-
-            return redirect()->back()->with('success', "Itens enviados para a cozinha! Pedido #{$order->id}");
+            return redirect()->back()->with('success', $flashMessage);
 
         } catch (\Exception $e) {
             DB::rollBack();
