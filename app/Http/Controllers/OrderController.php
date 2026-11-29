@@ -121,16 +121,22 @@ class OrderController extends Controller
                 ];
             });
 
-        // Stats
+        // Stats (meal/pizza order counts exclude drink-only sub-orders, while revenue_today sums 100% of paid sales)
         $stats = [
-            'total_today' => Order::whereDate('created_at', today())->count(),
+            'total_today' => Order::whereDate('created_at', today())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->excludingDrinkOnly()
+                ->count(),
             'revenue_today' => ((float) Order::whereDate('paid_at', today())
                 ->whereNotIn('status', ['cancelled', 'rejected'])
                 ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
                 ->value('net_total')) / 100,
-            'pending_count' => Order::whereIn('status', ['pending', 'preparing', 'ready'])->count(),
+            'pending_count' => Order::whereIn('status', ['pending', 'preparing', 'ready'])
+                ->excludingDrinkOnly()
+                ->count(),
             'completed_today' => Order::whereDate('paid_at', today())
                 ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->excludingDrinkOnly()
                 ->count(),
         ];
 

@@ -197,4 +197,60 @@ class FinancialAccuracyAndBorderPricingTest extends TestCase
                 ->where('stats.completed_today', 1)
             );
     }
+
+    public function test_orders_index_excludes_drink_only_orders_from_counts_while_keeping_full_revenue(): void
+    {
+        $pizzaSize = PizzaSize::create(['name' => 'Grande', 'slices' => 8, 'max_flavors' => 2]);
+        $soda = Product::factory()->create([
+            'name' => 'Refrigerante 2L',
+            'category' => 'Bebidas',
+            'price' => 15.00,
+        ]);
+
+        $mealOrder = Order::create([
+            'status' => Order::STATUS_COMPLETED,
+            'type' => 'dine_in',
+            'short_code' => 'MEAL1',
+            'total_amount' => 80.00,
+            'paid_at' => now(),
+            'cash_register_id' => $this->register->id,
+            'user_id' => $this->admin->id,
+        ]);
+        \App\Models\OrderItem::create([
+            'order_id' => $mealOrder->id,
+            'type' => 'pizza',
+            'pizza_size_id' => $pizzaSize->id,
+            'quantity' => 1,
+            'unit_price' => 80.00,
+            'subtotal' => 80.00,
+        ]);
+
+        $drinkOrder = Order::create([
+            'status' => Order::STATUS_COMPLETED,
+            'type' => 'dine_in',
+            'short_code' => 'DRK01',
+            'total_amount' => 15.00,
+            'paid_at' => now(),
+            'cash_register_id' => $this->register->id,
+            'user_id' => $this->admin->id,
+        ]);
+        \App\Models\OrderItem::create([
+            'order_id' => $drinkOrder->id,
+            'type' => 'product',
+            'product_id' => $soda->id,
+            'quantity' => 1,
+            'unit_price' => 15.00,
+            'subtotal' => 15.00,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get('/orders')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Orders/Index')
+                ->where('stats.total_today', 1)
+                ->where('stats.completed_today', 1)
+                ->where('stats.revenue_today', 95)
+            );
+    }
 }

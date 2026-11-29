@@ -23,9 +23,17 @@ class DashboardController extends Controller
                 ->whereNotIn('status', ['cancelled', 'rejected'])
                 ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
                 ->value('net_total')) / 100,
-            'orders_today' => Order::whereDate('created_at', $today)->count(),
-            'orders_yesterday' => Order::whereDate('created_at', $today->copy()->subDay())->count(),
-            'active_orders' => Order::whereIn('status', ['pending', 'preparing', 'ready'])->count(),
+            'orders_today' => Order::whereDate('created_at', $today)
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->excludingDrinkOnly()
+                ->count(),
+            'orders_yesterday' => Order::whereDate('created_at', $today->copy()->subDay())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->excludingDrinkOnly()
+                ->count(),
+            'active_orders' => Order::whereIn('status', ['pending', 'preparing', 'ready'])
+                ->excludingDrinkOnly()
+                ->count(),
             'products_count' => Product::count(),
             'flavors_count' => PizzaFlavor::count(),
             'cash_register_open' => CashRegister::where('status', 'open')->exists(),

@@ -5,7 +5,9 @@ namespace App\Application\Orders;
 use App\Application\CashRegister\CashRegisterLockService;
 use App\Events\OrderStatusUpdated;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Payment;
+use App\Models\PrintJob;
 use App\Models\Table;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -68,8 +70,9 @@ class SettleTableModule
                 $discountSupervisorId,
                 &$statusEvents
             ) {
-                /** @var \Illuminate\Database\Eloquent\Collection<Order> $orders */
+                /** @var \Illuminate\Database\Eloquent\Collection<int, Order> $orders */
                 $orders = $table->activeOrders()
+                    ->orderBy('created_at')
                     ->lockForUpdate()
                     ->get();
 
@@ -104,83 +107,76 @@ class SettleTableModule
                     throw new OrderActionException(__('order.payment.insufficient_amount'), 400);
                 }
 
-                $pIndex = 0;
-                $createdPayments = [];
+                /** @var Order $primaryOrder */
+                $primaryOrder = $orders->first();
+                $secondaryOrders = $orders->slice(1);
 
-                foreach ($orders as $index => $order) {
-                    $amountToPayForOrder = (int) $order->getRawOriginal('total_amount');
+                $mergedNotes = $orders->pluck('notes')
+                    ->map(fn ($n) => trim((string) $n))
+                    ->filter()
+                    ->unique()
+                    ->implode(' | ');
 
-                    // Waterfall payment distribution across orders in integer cents
-                    while ($amountToPayForOrder > 0 && $pIndex < count($paymentPool)) {
-                        $currentMethod = &$paymentPool[$pIndex];
-                        if ($currentMethod['amount_cents'] <= 0) {
-                            $pIndex++;
-                            continue;
-                        }
+                foreach ($secondaryOrders as $secondary) {
+                    $secPreviousStatus = $secondary->status ?? 'ready';
 
-                        $takeCents = min($currentMethod['amount_cents'], $amountToPayForOrder);
-
-                        // Payment amount mutator expects Reais (multiplies by 100 for integer storage)
-                        $payment = Payment::create([
-                            'order_id' => $order->id,
-                            'method' => $currentMethod['method'],
-                            'amount' => $takeCents / 100,
-                        ]);
-                        $createdPayments[] = $payment;
-
-                        $currentMethod['amount_cents'] -= $takeCents;
-                        $amountToPayForOrder -= $takeCents;
-
-                        if ($currentMethod['amount_cents'] <= 0) {
-                            $pIndex++;
-                        }
-                    }
-
-                    // Dump any remaining change/overpayment into the last order
-                    if ($index === $orders->count() - 1) {
-                        while ($pIndex < count($paymentPool)) {
-                            if ($paymentPool[$pIndex]['amount_cents'] > 0) {
-                                $payment = Payment::create([
-                                    'order_id' => $order->id,
-                                    'method' => $paymentPool[$pIndex]['method'],
-                                    'amount' => $paymentPool[$pIndex]['amount_cents'] / 100,
-                                ]);
-                                $createdPayments[] = $payment;
-                            }
-                            $pIndex++;
-                        }
-                    }
-
-                    $updateData = [
-                        'status' => 'completed',
-                        'paid_at' => now(),
-                        'cash_register_id' => $activeRegister->id,
-                    ];
-
-                    if ($index === 0) {
-                        $updateData['service_fee_amount'] = $serviceFeeCents;
-                        $updateData['discount_amount'] = $discountCents;
-                        $updateData['discount_approved_by'] = $discountSupervisorId;
-                    }
-
-                    $previousStatus = $order->status ?? 'ready';
-                    $order->update($updateData);
+                    OrderItem::where('order_id', $secondary->id)->update(['order_id' => $primaryOrder->id]);
+                    Payment::where('order_id', $secondary->id)->update(['order_id' => $primaryOrder->id]);
+                    PrintJob::where('order_id', $secondary->id)->update(['order_id' => $primaryOrder->id]);
 
                     $statusEvents[] = [
-                        'orderId' => $order->id,
+                        'orderId' => $secondary->id,
                         'status' => 'completed',
-                        'previousStatus' => $previousStatus,
-                        'type' => $order->type,
+                        'previousStatus' => $secPreviousStatus,
+                        'type' => $secondary->type,
                         'tableId' => $table->id,
                     ];
+
+                    $secondary->delete();
                 }
+
+                $createdPayments = [];
+                $now = now();
+                foreach ($paymentPool as $poolEntry) {
+                    if ($poolEntry['amount_cents'] > 0) {
+                        $createdPayments[] = Payment::create([
+                            'order_id' => $primaryOrder->id,
+                            'method' => $poolEntry['method'],
+                            'amount' => $poolEntry['amount_cents'] / 100,
+                            'paid_at' => $now,
+                        ]);
+                    }
+                }
+
+                $changeCents = max(0, $totalPaidCents - $expectedTotalCents);
+                $primaryPreviousStatus = $primaryOrder->status ?? 'ready';
+
+                $primaryOrder->update([
+                    'total_amount' => round($totalAmountCents / 100, 2),
+                    'service_fee_amount' => $serviceFeeCents,
+                    'discount_amount' => $discountCents,
+                    'discount_approved_by' => $discountSupervisorId,
+                    'change_amount' => round($changeCents / 100, 2),
+                    'notes' => $mergedNotes !== '' ? $mergedNotes : null,
+                    'status' => 'completed',
+                    'paid_at' => $now,
+                    'cash_register_id' => $activeRegister->id,
+                ]);
+
+                $statusEvents[] = [
+                    'orderId' => $primaryOrder->id,
+                    'status' => 'completed',
+                    'previousStatus' => $primaryPreviousStatus,
+                    'type' => $primaryOrder->type,
+                    'tableId' => $table->id,
+                ];
 
                 $table->update(['status' => 'available']);
 
                 return new SettlementResult(
                     success: true,
                     totalSettledCents: $totalPaidCents,
-                    ordersCount: $orders->count(),
+                    ordersCount: 1,
                     tableId: $table->id,
                     paymentRecords: $createdPayments,
                 );
