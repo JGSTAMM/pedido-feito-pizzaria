@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 
@@ -55,6 +55,12 @@ function shiftDate(isoDate, deltaDays) {
     return `${yyyy}-${mm}-${dd}`;
 }
 
+function formatDateBR(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+    const [y, m, d] = isoDate.split('-');
+    return `${d}/${m}/${y}`;
+}
+
 export default function Index({
     stats = {},
     topProducts = [],
@@ -64,6 +70,7 @@ export default function Index({
     dailyHistory = [],
 }) {
     const [orderFilter, setOrderFilter] = useState('all'); // 'all' | 'meals' | 'drinks'
+    const dateInputRef = useRef(null);
     const formatBRL = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;
     const maxSales = topProducts.length > 0 ? Math.max(...topProducts.map((p) => p.sales)) : 1;
     const totalDistribution = typeDistribution.reduce((sum, t) => sum + t.count, 0);
@@ -116,12 +123,31 @@ export default function Index({
                             >
                                 <span className="material-symbols-outlined text-[18px]">chevron_left</span>
                             </button>
-                            <input
-                                type="date"
-                                value={selectedDate || ''}
-                                onChange={(e) => navigateToDate(e.target.value)}
-                                className="bg-transparent text-white text-xs font-bold px-2 py-1 focus:outline-none [color-scheme:dark]"
-                            />
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (dateInputRef.current?.showPicker) {
+                                        dateInputRef.current.showPicker();
+                                    } else {
+                                        dateInputRef.current?.focus();
+                                        dateInputRef.current?.click();
+                                    }
+                                }}
+                                className="relative flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-white/10 text-white text-xs font-bold font-mono transition-colors"
+                                title="Selecionar data (dia/mês/ano)"
+                            >
+                                <span>{formatDateBR(selectedDate) || selectedDay?.date_label || '--/--/----'}</span>
+                                <span className="material-symbols-outlined text-[16px] text-text-muted">calendar_today</span>
+                                <input
+                                    ref={dateInputRef}
+                                    type="date"
+                                    lang="pt-BR"
+                                    value={selectedDate || ''}
+                                    onChange={(e) => navigateToDate(e.target.value)}
+                                    className="absolute inset-0 opacity-0 cursor-pointer [color-scheme:dark]"
+                                    aria-label="Selecionar data"
+                                />
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => navigateToDate(shiftDate(selectedDate, 1))}
