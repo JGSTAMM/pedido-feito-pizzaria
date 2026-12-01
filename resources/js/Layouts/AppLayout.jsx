@@ -104,7 +104,9 @@ export default function AppLayout({ children, topBar = null }) {
         }
     };
 
-    const menuUrl = typeof window !== 'undefined' ? `${window.location.origin}/menu` : '/menu';
+    const activeSlug = props.activeTenant?.slug;
+    const storeMenuPath = activeSlug ? `/${activeSlug}` : '/menu';
+    const menuUrl = typeof window !== 'undefined' ? `${window.location.origin}${storeMenuPath}` : storeMenuPath;
     const referralStats = props.referralStats || {};
     const referralCode = referralStats.code || `PF-${(props.auth?.user?.name || 'STORE').substring(0, 4).toUpperCase()}-15`;
     const referralUrl = typeof window !== 'undefined'
@@ -267,14 +269,15 @@ export default function AppLayout({ children, topBar = null }) {
 
                             {/* Row 4: Two Compact Action Tiles */}
                             <div className="grid grid-cols-2 gap-1.5">
-                                <Link
-                                    href="/menu"
+                                <a
+                                    href={storeMenuPath}
                                     target="_blank"
+                                    rel="noopener noreferrer"
                                     className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center"
                                 >
                                     <span className="material-symbols-outlined text-[14px] text-purple-400">menu_book</span>
                                     <span className="leading-tight">Acessar cardápio</span>
-                                </Link>
+                                </a>
                                 <button
                                     type="button"
                                     onClick={() => setShowQrModal(true)}
@@ -545,6 +548,25 @@ export default function AppLayout({ children, topBar = null }) {
 
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col h-full min-w-0 bg-background-dark relative">
+                {props.impersonatingTenant && (
+                    <div className="px-4 py-1.5 bg-purple-600/20 border-b border-purple-500/40 text-purple-200 text-xs font-semibold flex items-center justify-between gap-2 shrink-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="material-symbols-outlined text-[16px] text-purple-400 shrink-0">support_agent</span>
+                            <span className="truncate">
+                                Modo Suporte Ativo: <strong className="text-white">{props.impersonatingTenant.name}</strong>{' '}
+                                <span className="font-mono text-purple-300">(/{props.impersonatingTenant.slug})</span>
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => router.post('/saas-admin/stop-impersonation')}
+                            className="px-2.5 py-1 rounded-md bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                        >
+                            Voltar ao SaaS Admin
+                        </button>
+                    </div>
+                )}
+
                 {topBar ? (
                     topBar
                 ) : (

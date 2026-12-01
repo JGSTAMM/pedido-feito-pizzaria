@@ -2,17 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 class AiAgentConfig extends Model
 {
-    protected $primaryKey = 'agent_id';
-
-    public $incrementing = false;
-
-    protected $keyType = 'string';
+    use BelongsToTenant, HasUuids;
 
     protected $fillable = [
+        'saas_tenant_id',
         'agent_id',
         'name',
         'role',

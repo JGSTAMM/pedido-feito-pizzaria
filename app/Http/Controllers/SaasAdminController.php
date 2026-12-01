@@ -10,6 +10,7 @@ use App\Models\StoreSetting;
 use App\Models\TrialLead;
 use App\Models\User;
 use App\Services\PaymentGatewayService;
+use App\Services\TenantProvisioningService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -203,6 +204,11 @@ class SaasAdminController extends Controller
                 ]);
             }
 
+            $tenantSlug = SaasTenant::makeUniqueSlug($validated['restaurant_name']);
+            $resolvedMenuUrl = (! empty($validated['menu_url']) && trim((string) $validated['menu_url']) !== '/menu')
+                ? trim((string) $validated['menu_url'])
+                : '/'.$tenantSlug;
+
             $partner = null;
             if ($request->boolean('show_in_carousel')) {
                 $partner = PartnerRestaurant::create([
@@ -211,7 +217,7 @@ class SaasAdminController extends Controller
                     'initials' => PartnerRestaurant::deriveInitials($validated['restaurant_name']),
                     'segment' => $validated['segment'] ?? null,
                     'city' => collect([$validated['city'] ?? null, $validated['state'] ?? null])->filter()->implode(' - ') ?: null,
-                    'menu_url' => ($validated['menu_url'] ?? '') !== '' ? $validated['menu_url'] : '/menu',
+                    'menu_url' => $resolvedMenuUrl,
                     'sort_order' => PartnerRestaurant::count() + 1,
                     'is_active' => true,
                 ]);
@@ -226,12 +232,12 @@ class SaasAdminController extends Controller
 
             $tenant = SaasTenant::create([
                 'restaurant_name' => $validated['restaurant_name'],
-                'slug' => SaasTenant::makeUniqueSlug($validated['restaurant_name']),
+                'slug' => $tenantSlug,
                 'cnpj_cpf' => $validated['cnpj_cpf'] ?? null,
                 'segment' => $validated['segment'] ?? null,
                 'city' => $validated['city'] ?? null,
                 'state' => $validated['state'] ?? null,
-                'menu_url' => ($validated['menu_url'] ?? '') !== '' ? $validated['menu_url'] : '/menu',
+                'menu_url' => $resolvedMenuUrl,
                 'owner_name' => $validated['owner_name'],
                 'owner_email' => $ownerEmail,
                 'owner_phone' => $normalizedPhone,
@@ -254,6 +260,8 @@ class SaasAdminController extends Controller
             if (! $owner->is_super_admin) {
                 $owner->forceFill(['saas_tenant_id' => $tenant->id])->save();
             }
+
+            app(TenantProvisioningService::class)->provision($tenant);
 
             if ($request->boolean('create_first_invoice', $validated['subscription_status'] === 'active')) {
                 SaasInvoice::create([
@@ -406,6 +414,20 @@ class SaasAdminController extends Controller
         return redirect()->back()->with('success', "Assinatura de {$tenant->restaurant_name} suspensa. O painel do cliente exibirá a tela de regularização.");
     }
 
+    public function impersonateTenant(Request $request, SaasTenant $tenant)
+    {
+        $request->session()->put('impersonated_tenant_id', $tenant->id);
+
+        return redirect('/dashboard')->with('success', "Modo suporte ativo no painel de {$tenant->restaurant_name}.");
+    }
+
+    public function stopImpersonation(Request $request)
+    {
+        $request->session()->forget('impersonated_tenant_id');
+
+        return redirect('/saas-admin')->with('success', 'Modo suporte encerrado.');
+    }
+
     public function destroyTenant(SaasTenant $tenant)
     {
         User::where('saas_tenant_id', $tenant->id)
@@ -530,10 +552,11 @@ class SaasAdminController extends Controller
             }
 
             $trialEnds = now()->addDays($plan->trial_days ?: 15);
+            $tenantSlug = SaasTenant::makeUniqueSlug($lead->restaurant_name);
 
             $tenant = SaasTenant::create([
                 'restaurant_name' => $lead->restaurant_name,
-                'slug' => SaasTenant::makeUniqueSlug($lead->restaurant_name),
+                'slug' => $tenantSlug,
                 'owner_name' => $lead->name,
                 'owner_email' => $ownerEmail,
                 'owner_phone' => $normalizedPhone,
@@ -546,12 +569,14 @@ class SaasAdminController extends Controller
                 'trial_ends_at' => $trialEnds,
                 'started_at' => now()->toDateString(),
                 'next_due_date' => $trialEnds->toDateString(),
-                'menu_url' => '/menu',
+                'menu_url' => '/'.$tenantSlug,
             ]);
 
             if (! $owner->is_super_admin) {
                 $owner->forceFill(['saas_tenant_id' => $tenant->id])->save();
             }
+
+            app(TenantProvisioningService::class)->provision($tenant);
 
             $lead->update([
                 'status' => 'converted',

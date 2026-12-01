@@ -7,6 +7,7 @@ use App\Models\PrinterSetting;
 use App\Models\PrintJob;
 use App\Models\StoreSetting;
 use App\Models\Table;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -383,14 +384,21 @@ class PrintQueueService
             return (string) $setting->value;
         }
 
+        $cacheKey = app(TenantContext::class)->cacheKey('printer_settings');
         $envToken = env('PRINT_AGENT_TOKEN');
-        if (! empty($envToken)) {
+        $envTokenAlreadyClaimed = ! empty($envToken)
+            && PrinterSetting::withoutGlobalScopes()
+                ->where('key', 'print_agent_token')
+                ->where('value', (string) $envToken)
+                ->exists();
+
+        if (! empty($envToken) && ! $envTokenAlreadyClaimed) {
             $seeded = (string) $envToken;
             PrinterSetting::updateOrCreate(
                 ['key' => 'print_agent_token'],
                 ['value' => $seeded]
             );
-            Cache::forget('printer_settings');
+            Cache::forget($cacheKey);
 
             return $seeded;
         }
@@ -400,7 +408,7 @@ class PrintQueueService
             ['key' => 'print_agent_token'],
             ['value' => $generated]
         );
-        Cache::forget('printer_settings');
+        Cache::forget($cacheKey);
 
         return $generated;
     }
@@ -412,7 +420,7 @@ class PrintQueueService
             ['key' => 'print_agent_token'],
             ['value' => $generated]
         );
-        Cache::forget('printer_settings');
+        Cache::forget(app(TenantContext::class)->cacheKey('printer_settings'));
 
         return $generated;
     }
@@ -421,13 +429,15 @@ class PrintQueueService
     {
         $meta['last_seen'] = now()->toIso8601String();
         $meta['last_seen_timestamp'] = now()->timestamp;
-        Cache::put('print_agent_heartbeat', $meta, now()->addSeconds(20));
+        $heartbeatKey = app(TenantContext::class)->cacheKey('print_agent_heartbeat');
+        Cache::put($heartbeatKey, $meta, now()->addSeconds(20));
     }
 
     public function getAgentStatus(): array
     {
-        $isOnline = Cache::has('print_agent_heartbeat');
-        $meta = Cache::get('print_agent_heartbeat', []);
+        $heartbeatKey = app(TenantContext::class)->cacheKey('print_agent_heartbeat');
+        $isOnline = Cache::has($heartbeatKey);
+        $meta = Cache::get($heartbeatKey, []);
 
         return [
             'is_online' => $isOnline,

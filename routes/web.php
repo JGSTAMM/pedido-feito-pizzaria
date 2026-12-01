@@ -71,6 +71,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/tenants', [SaasAdminController::class, 'storeTenant'])->name('saas-admin.tenants.store');
         Route::put('/tenants/{tenant}', [SaasAdminController::class, 'updateTenant'])->name('saas-admin.tenants.update');
         Route::patch('/tenants/{tenant}/toggle-suspension', [SaasAdminController::class, 'toggleSuspension'])->name('saas-admin.tenants.toggle-suspension');
+        Route::post('/tenants/{tenant}/impersonate', [SaasAdminController::class, 'impersonateTenant'])->name('saas-admin.tenants.impersonate');
+        Route::post('/stop-impersonation', [SaasAdminController::class, 'stopImpersonation'])->name('saas-admin.stop-impersonation');
         Route::delete('/tenants/{tenant}', [SaasAdminController::class, 'destroyTenant'])->name('saas-admin.tenants.destroy');
 
         Route::post('/invoices', [SaasAdminController::class, 'storeInvoice'])->name('saas-admin.invoices.store');
@@ -285,7 +287,14 @@ Route::middleware(['auth'])->group(function () {
     });
 });
 
-// Store slug menu route (e.g. www.pedidofeito.tech/sresralucchese) — kept last to avoid route collisions
-Route::get('/{storeSlug}', [CustomerMenuController::class, 'storeBySlug'])
-    ->where('storeSlug', '[a-z0-9-]+')
-    ->name('customer-menu.store-slug');
+// Store slug menu routes (e.g. www.pedidofeito.tech/sresralucchese) — kept last to avoid route collisions
+Route::prefix('{storeSlug}')
+    ->where(['storeSlug' => '[a-z0-9-]+'])
+    ->group(function () {
+        Route::get('/', [CustomerMenuController::class, 'storeBySlug'])->name('customer-menu.store-slug');
+        Route::get('/checkout', [CustomerMenuController::class, 'checkoutBySlug'])->name('customer-menu.slug.checkout');
+        Route::get('/orders', [CustomerMenuController::class, 'ordersBySlug'])->name('customer-menu.slug.orders');
+        Route::get('/cart', [CustomerMenuController::class, 'cartBySlug'])->name('customer-menu.slug.cart');
+        Route::get('/store-profile', [CustomerMenuController::class, 'storeProfileBySlug'])->name('customer-menu.slug.store-profile');
+        Route::get('/order/{order}/status', [CustomerMenuController::class, 'statusBySlug'])->name('customer-menu.slug.status');
+    });

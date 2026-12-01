@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureSubscriptionIsActive;
 use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\ResolveTenantContext;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetRequestLocale;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -34,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureUserHasRole::class,
             'super_admin' => EnsureSuperAdmin::class,
             'subscription.active' => EnsureSubscriptionIsActive::class,
+            'tenant.context' => ResolveTenantContext::class,
         ]);
 
         $trustedProxies = array_values(array_filter(array_map(
@@ -51,14 +53,20 @@ return Application::configure(basePath: dirname(__DIR__))
             append: [
                 SecurityHeaders::class,
                 AuthenticateSession::class,
+                ResolveTenantContext::class,
                 SetRequestLocale::class,
                 HandleInertiaRequests::class,
             ],
         );
-        $middleware->api(prepend: [
-            HandleCors::class,
-            SecurityHeaders::class,
-        ]);
+        $middleware->api(
+            prepend: [
+                HandleCors::class,
+                SecurityHeaders::class,
+            ],
+            append: [
+                ResolveTenantContext::class,
+            ],
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (PostTooLargeException $exception, Request $request) {

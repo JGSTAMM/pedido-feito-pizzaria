@@ -6,8 +6,10 @@ use App\Application\Printing\PrintAgentPackageBuilder;
 use App\Application\Printing\PrintQueueService;
 use App\Http\Controllers\Controller;
 use App\Models\Printer;
+use App\Models\PrinterSetting;
 use App\Models\PrintJob;
 use App\Services\PrintService;
+use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,10 +28,29 @@ class PrintAgentController extends Controller
             return false;
         }
 
-        $token = substr($header, 7);
-        $expectedToken = $this->printQueueService->getOrCreateAgentToken();
+        $token = trim(substr($header, 7));
+        if ($token === '') {
+            return false;
+        }
 
-        return hash_equals($expectedToken, $token);
+        $matchedSetting = PrinterSetting::withoutGlobalScopes()
+            ->where('key', 'print_agent_token')
+            ->get(['saas_tenant_id', 'value'])
+            ->first(fn (PrinterSetting $s) => ! empty($s->value) && hash_equals((string) $s->value, $token));
+
+        if ($matchedSetting) {
+            app(TenantContext::class)->setById($matchedSetting->saas_tenant_id);
+
+            return true;
+        }
+
+        if (! PrinterSetting::withoutGlobalScopes()->where('key', 'print_agent_token')->exists()) {
+            $expectedToken = $this->printQueueService->getOrCreateAgentToken();
+
+            return hash_equals($expectedToken, $token);
+        }
+
+        return false;
     }
 
     public function poll(Request $request): JsonResponse
@@ -88,7 +109,7 @@ class PrintAgentController extends Controller
         ]);
     }
 
-    public function ack(Request $request, PrintJob $printJob): JsonResponse
+    public function ack(Request $request, string $printJob): JsonResponse
     {
         if (! $this->authenticateAgent($request)) {
             return response()->json(['error' => 'Unauthorized'], 401);
@@ -102,7 +123,7 @@ class PrintAgentController extends Controller
 
         return DB::transaction(function () use ($printJob, $success, $printerName, $error): JsonResponse {
             /** @var PrintJob|null $lockedJob */
-            $lockedJob = PrintJob::where('id', $printJob->id)->lockForUpdate()->first();
+            $lockedJob = PrintJob::where('id', $printJob)->lockForUpdate()->first();
             if (! $lockedJob) {
                 return response()->json(['error' => 'Print job not found'], 404);
             }

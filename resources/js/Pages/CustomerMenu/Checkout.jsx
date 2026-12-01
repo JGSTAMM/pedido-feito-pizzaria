@@ -6,6 +6,7 @@ import { useDigitalMenuQuery } from './hooks/useDigitalMenuQuery';
 import CheckoutFormPremium from './components/checkout/CheckoutFormPremium';
 import StoreClosedBanner from './components/shared/StoreClosedBanner';
 import { luccheseMenuTheme } from './theme/luccheseMenuTheme';
+import { menuPath } from './utils/menuHelpers';
 import { useEffect, useState } from 'react';
 import { initMetaPixel, trackPixelEvent } from '@/utils/metaPixel';
 
@@ -164,7 +165,7 @@ export default function Checkout() {
         <main className="min-h-screen bg-[#0D0D12] text-white pb-20">
             <header className={`${luccheseMenuTheme.glass} sticky top-0 z-30 flex items-center gap-4 px-6 py-4 border-b border-white/5`}>
                 <Link 
-                    href="/menu/cart" 
+                    href={menuPath('/cart')} 
                     className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors"
                     aria-label={t('digital_menu.common.back')}
                 >
@@ -217,7 +218,7 @@ export default function Checkout() {
                     <div className="flex items-center justify-between mb-4">
                         <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-primary italic">{t('digital_menu.checkout.summary')}</h3>
                         <Link
-                            href="/menu"
+                            href={menuPath('')}
                             className="flex items-center gap-1.5 text-[10px] font-black text-primary hover:text-primary-hover uppercase tracking-widest transition-colors"
                         >
                             <span className="material-symbols-outlined text-[14px]">add_circle</span>
@@ -363,7 +364,7 @@ export default function Checkout() {
                     </button>
 
                     <Link
-                        href="/menu"
+                        href={menuPath('')}
                         className="w-full mt-3 block text-center rounded-full bg-white/5 py-4 font-bold border border-white/10 uppercase tracking-widest text-white text-xs hover:bg-white/10 transition-colors"
                     >
                         {t('digital_menu.cart.continue_shopping')}

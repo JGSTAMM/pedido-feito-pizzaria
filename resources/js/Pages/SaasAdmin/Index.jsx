@@ -522,6 +522,15 @@ export default function Index({
                                                     <tr key={tenant.id} className="hover:bg-surface-hover transition-colors">
                                                         <td className="px-5 py-4">
                                                             <p className="text-sm font-bold text-white">{tenant.restaurant_name}</p>
+                                                            <a
+                                                                href={`/${tenant.slug}`}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="text-[11px] font-mono text-purple-400 hover:underline inline-flex items-center gap-1"
+                                                            >
+                                                                /{tenant.slug}
+                                                                <span className="material-symbols-outlined text-[12px]">open_in_new</span>
+                                                            </a>
                                                             <p className="text-[11px] text-text-muted">
                                                                 {[tenant.city, tenant.state].filter(Boolean).join(' - ') || 'Brasil'}
                                                                 {tenant.cnpj_cpf ? ` · ${tenant.cnpj_cpf}` : ''}
@@ -557,6 +566,15 @@ export default function Index({
                                                         </td>
                                                         <td className="px-5 py-4 text-right">
                                                             <div className="flex items-center justify-end gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => router.post(`/saas-admin/tenants/${tenant.id}/impersonate`)}
+                                                                    className="h-8 px-2.5 rounded-lg bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                                                    title={`Acessar painel administrativo de ${tenant.restaurant_name} (Modo Suporte)`}
+                                                                >
+                                                                    <span className="material-symbols-outlined text-[15px]">login</span>
+                                                                    Painel
+                                                                </button>
                                                                 {tenant.open_invoice && (
                                                                     <button
                                                                         type="button"

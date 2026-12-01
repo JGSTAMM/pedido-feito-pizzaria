@@ -3,6 +3,21 @@
  * None of these use React hooks — they are deterministic transformers.
  */
 
+export function menuPath(subPath = '') {
+    const cleanSub = subPath ? (subPath.startsWith('/') ? subPath : `/${subPath}`) : '';
+    if (typeof window !== 'undefined') {
+        const pathname = window.location.pathname || '';
+        if (pathname === '/menu' || pathname.startsWith('/menu/')) {
+            return `/menu${cleanSub}`;
+        }
+        if (window.__PF_STORE_SLUG) {
+            return `/${window.__PF_STORE_SLUG}${cleanSub}`;
+        }
+    }
+
+    return `/menu${cleanSub}`;
+}
+
 export function translateCategoryName(name, t) {
     if (!name) return '';
     const normalized = String(name || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_');

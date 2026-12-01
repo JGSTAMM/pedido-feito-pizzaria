@@ -3,6 +3,7 @@
 namespace App\Application\Security;
 
 use App\Models\User;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -52,8 +53,10 @@ class AdminPinAuthorizationService
             ];
         }
 
+        $tenantId = app(TenantContext::class)->id();
         $admins = User::query()
             ->whereRaw('LOWER(TRIM(role)) = ?', ['admin'])
+            ->when($tenantId !== null, fn ($q) => $q->where('saas_tenant_id', $tenantId))
             ->whereNotNull('pin_hash')
             ->get();
 

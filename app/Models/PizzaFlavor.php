@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -9,16 +10,17 @@ use Illuminate\Database\Eloquent\Model;
 
 class PizzaFlavor extends Model
 {
-    use HasFactory, HasUuids;
+    use BelongsToTenant, HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'description', 'ingredients', 'ingredients_json', 'flavor_category', 'base_price', 'is_active', 'is_active_delivery', 'is_active_pos', 'show_on_digital_menu', 'image'];
+    protected $fillable = ['saas_tenant_id',
+        'name', 'description', 'ingredients', 'ingredients_json', 'flavor_category', 'base_price', 'is_active', 'is_active_delivery', 'is_active_pos', 'show_on_digital_menu', 'image'];
 
     protected $casts = [
-        'is_active'            => 'boolean',
-        'is_active_delivery'   => 'boolean',
-        'is_active_pos'        => 'boolean',
+        'is_active' => 'boolean',
+        'is_active_delivery' => 'boolean',
+        'is_active_pos' => 'boolean',
         'show_on_digital_menu' => 'boolean',
-        'ingredients_json'     => 'array',
+        'ingredients_json' => 'array',
     ];
 
     protected $appends = ['image_url'];

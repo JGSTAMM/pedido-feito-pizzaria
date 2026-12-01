@@ -50,6 +50,31 @@ class CustomerMenuController extends Controller
         return $this->index($request);
     }
 
+    public function checkoutBySlug(Request $request, string $storeSlug): Response
+    {
+        return $this->checkout($request);
+    }
+
+    public function ordersBySlug(Request $request, string $storeSlug): Response
+    {
+        return $this->orders($request);
+    }
+
+    public function cartBySlug(string $storeSlug): Response
+    {
+        return $this->cart();
+    }
+
+    public function storeProfileBySlug(string $storeSlug): Response
+    {
+        return $this->storeProfile();
+    }
+
+    public function statusBySlug(Request $request, string $storeSlug, Order $order): Response
+    {
+        return $this->status($request, $order);
+    }
+
     public function index(Request $request): Response
     {
         $utmCampaign = trim((string) $request->query('utm_campaign', ''));

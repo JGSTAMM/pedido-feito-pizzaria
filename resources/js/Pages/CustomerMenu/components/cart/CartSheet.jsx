@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import useI18n from '@/hooks/useI18n';
+import { menuPath } from '../../utils/menuHelpers';
 
 export default function CartSheet({
     isOpen,
@@ -115,7 +116,7 @@ export default function CartSheet({
                                 {t('digital_menu.cart.clear_action')}
                             </button>
                             <Link
-                                href="/menu/checkout"
+                                href={menuPath('/checkout')}
                                 className="inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-primary to-primary-dark px-4 text-sm font-bold text-white shadow-[0_0_24px_rgba(139,92,246,0.35)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background-dark"
                             >
                                 {t('digital_menu.cart.sticky_checkout_cta')}

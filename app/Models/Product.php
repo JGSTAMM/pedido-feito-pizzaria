@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -9,9 +10,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
-    use HasFactory, HasUuids;
+    use BelongsToTenant, HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'variations', 'show_on_digital_menu', 'image'];
+    protected $fillable = ['saas_tenant_id',
+        'name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'variations', 'show_on_digital_menu', 'image'];
 
     protected $casts = [
         'is_active' => 'boolean',

@@ -1,19 +1,16 @@
 import { useEffect, useCallback } from 'react';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { getEcho } from '@/echo';
 
 /**
- * useOrderChannel — subscribes to the public 'orders' WebSocket channel
+ * useOrderChannel — subscribes to the tenant-scoped 'orders.{tenantId}' WebSocket channel
  * and triggers an Inertia partial reload when any order event fires.
- *
- * Replaces the manual F5 / "polling every 10s" anti-pattern.
- * Works for KDS (orders + counts) and Floor (tables + stats).
- *
- * @param {Object} options
- * @param {string[]} options.only     - Inertia page props to reload, e.g. ['orders', 'counts']
- * @param {Function} [options.onEvent] - Optional callback: (eventName, payload) => void
  */
 export function useOrderChannel({ only = [], onEvent } = {}) {
+    const page = usePage();
+    const tenantId = page?.props?.activeTenant?.id || page?.props?.auth?.user?.saas_tenant_id || null;
+    const channelName = tenantId ? `orders.${tenantId}` : 'orders';
+
     const handleReload = useCallback(() => {
         router.reload({
             only,
@@ -26,7 +23,7 @@ export function useOrderChannel({ only = [], onEvent } = {}) {
         const echo = window.Echo || getEcho();
         if (!echo) return;
 
-        const channel = echo.private('orders');
+        const channel = echo.private(channelName);
 
         channel
             .listen('.order.created', (e) => {
@@ -43,10 +40,10 @@ export function useOrderChannel({ only = [], onEvent } = {}) {
 
         return () => {
             try {
-                echo.leaveChannel('orders');
+                echo.leaveChannel(channelName);
             } catch {
                 // ignore if already disconnected
             }
         };
-    }, [handleReload, onEvent]);
+    }, [channelName, handleReload, onEvent]);
 }

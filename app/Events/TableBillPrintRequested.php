@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Support\TenantContext;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -12,20 +13,27 @@ class TableBillPrintRequested implements ShouldBroadcastNow
 {
     use InteractsWithSockets, SerializesModels;
 
+    public ?string $tenantId = null;
+
     public function __construct(
         public readonly string $tableId,
         public readonly string $tableName,
         public readonly array $order,
-    ) {}
+        ?string $tenantId = null,
+    ) {
+        $this->tenantId = $tenantId ?? app(TenantContext::class)->id();
+    }
 
     /**
-     * Broadcast on the private 'orders' channel (for authenticated KDS and POS staff).
+     * Broadcast on the tenant-scoped private 'orders.{tenantId}' channel.
      *
      * @return array<Channel>
      */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel('orders')];
+        $ordersChannel = $this->tenantId ? "orders.{$this->tenantId}" : 'orders';
+
+        return [new PrivateChannel($ordersChannel)];
     }
 
     /**
@@ -44,9 +52,9 @@ class TableBillPrintRequested implements ShouldBroadcastNow
     public function broadcastWith(): array
     {
         return [
-            'table_id'   => $this->tableId,
+            'table_id' => $this->tableId,
             'table_name' => $this->tableName,
-            'order'      => $this->order,
+            'order' => $this->order,
         ];
     }
 }

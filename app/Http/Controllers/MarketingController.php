@@ -14,8 +14,10 @@ use App\Models\StoreSetting;
 use App\Services\LoyaltyService;
 use App\Services\MetaAdsService;
 use App\Services\WhatsAppDispatchService;
+use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -442,7 +444,7 @@ class MarketingController extends Controller
             'meta_ads_auto_pilot' => ['nullable', 'boolean'],
         ]);
 
-        $settings = StoreSetting::firstOrCreate([], ['store_name' => 'Pedido Feito', 'is_open' => true]);
+        $settings = StoreSetting::current();
         $settings->update([
             'cashback_enabled' => (bool) $validated['cashback_enabled'],
             'cashback_percentage' => (float) $validated['cashback_percentage'],
@@ -460,8 +462,14 @@ class MarketingController extends Controller
 
     public function storeCoupon(Request $request)
     {
+        $tenantId = app(TenantContext::class)->id();
+        $uniqueCodeRule = Rule::unique('coupons', 'code');
+        if ($tenantId !== null) {
+            $uniqueCodeRule = $uniqueCodeRule->where(fn ($q) => $q->where('saas_tenant_id', $tenantId));
+        }
+
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:40', 'unique:coupons,code'],
+            'code' => ['required', 'string', 'max:40', $uniqueCodeRule],
             'description' => ['nullable', 'string', 'max:255'],
             'discount_type' => ['required', 'in:percentage,fixed,free_shipping'],
             'discount_value' => ['required', 'numeric', 'min:0'],
@@ -491,8 +499,14 @@ class MarketingController extends Controller
 
     public function updateCoupon(Request $request, Coupon $coupon)
     {
+        $tenantId = app(TenantContext::class)->id();
+        $uniqueCodeRule = Rule::unique('coupons', 'code')->ignore($coupon->id);
+        if ($tenantId !== null) {
+            $uniqueCodeRule = $uniqueCodeRule->where(fn ($q) => $q->where('saas_tenant_id', $tenantId));
+        }
+
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:40', 'unique:coupons,code,'.$coupon->id],
+            'code' => ['required', 'string', 'max:40', $uniqueCodeRule],
             'description' => ['nullable', 'string', 'max:255'],
             'discount_type' => ['required', 'in:percentage,fixed,free_shipping'],
             'discount_value' => ['required', 'numeric', 'min:0'],

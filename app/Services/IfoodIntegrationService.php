@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -50,7 +51,7 @@ class IfoodIntegrationService
             return null;
         }
 
-        $cacheKey = 'ifood_oauth_token:'.md5($creds['client_id'].':'.$creds['merchant_id']);
+        $cacheKey = app(TenantContext::class)->cacheKey('ifood_oauth_token:'.md5($creds['client_id'].':'.$creds['merchant_id']));
         if (! $forceRefresh && Cache::has($cacheKey)) {
             $cached = (string) Cache::get($cacheKey);
             if ($cached !== '') {

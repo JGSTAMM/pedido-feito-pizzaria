@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, usePage, router } from '@inertiajs/react';
 import useI18n from '@/hooks/useI18n';
 import { useCart } from '../../hooks/useCart';
+import { menuPath } from '../../utils/menuHelpers';
 
 export default function BottomNav({ onOpenProfile }) {
     const { t } = useI18n();
@@ -9,9 +10,14 @@ export default function BottomNav({ onOpenProfile }) {
     const { cartItemCount } = useCart();
 
     const cleanUrl = url.split('?')[0];
+    const homeHref = menuPath('');
+    const ordersHref = menuPath('/orders');
+    const cartHref = menuPath('/cart');
+    const profileHref = menuPath('/store-profile');
+
     const isActive = (path) => {
-        if (path === '/menu') {
-            return cleanUrl === '/menu';
+        if (path === homeHref) {
+            return cleanUrl === homeHref;
         }
         return cleanUrl.startsWith(path);
     };
@@ -42,8 +48,8 @@ export default function BottomNav({ onOpenProfile }) {
         <div className="fixed bottom-0 left-0 right-0 z-40 pb-safe w-full border-t border-white/5 bg-[#131118]/90 backdrop-blur-xl supports-[backdrop-filter]:bg-[#131118]/70">
             <nav className="mx-auto flex h-16 max-w-lg items-center justify-around px-4">
                 <Link
-                    href="/menu"
-                    className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive('/menu') ? 'text-primary' : 'text-text-muted hover:text-white'
+                    href={homeHref}
+                    className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive(homeHref) ? 'text-primary' : 'text-text-muted hover:text-white'
                         }`}
                 >
                     <span className="material-symbols-outlined text-[22px] font-light leading-none block">home</span>
@@ -51,8 +57,8 @@ export default function BottomNav({ onOpenProfile }) {
                 </Link>
 
                 <Link
-                    href="/menu/orders"
-                    className={`relative flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive('/menu/orders') ? 'text-primary' : 'text-text-muted hover:text-white'
+                    href={ordersHref}
+                    className={`relative flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive(ordersHref) ? 'text-primary' : 'text-text-muted hover:text-white'
                         }`}
                 >
                     <div className="relative flex flex-col items-center justify-center">
@@ -67,8 +73,8 @@ export default function BottomNav({ onOpenProfile }) {
                 </Link>
 
                 <Link
-                    href="/menu/cart"
-                    className={`relative flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive('/menu/cart') ? 'text-primary' : 'text-text-muted hover:text-white'
+                    href={cartHref}
+                    className={`relative flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive(cartHref) ? 'text-primary' : 'text-text-muted hover:text-white'
                         }`}
                 >
                     <div className="relative flex flex-col items-center justify-center">
@@ -83,8 +89,8 @@ export default function BottomNav({ onOpenProfile }) {
                 </Link>
 
                 <Link
-                    href="/menu/store-profile"
-                    className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive('/menu/store-profile') ? 'text-primary' : 'text-text-muted hover:text-white'
+                    href={profileHref}
+                    className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${isActive(profileHref) ? 'text-primary' : 'text-text-muted hover:text-white'
                         }`}
                 >
                     <span className="material-symbols-outlined text-[22px] font-light leading-none block">person</span>

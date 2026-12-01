@@ -8,6 +8,7 @@ use App\Application\Printing\Formatters\ReceiptFormatter;
 use App\Models\Order;
 use App\Models\Printer as PrinterModel;
 use App\Models\PrinterSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
@@ -57,7 +58,7 @@ class PrintService
 
     protected function getSetting($key, $default = null)
     {
-        $settings = Cache::remember('printer_settings', 86400, function () {
+        $settings = Cache::remember(app(TenantContext::class)->cacheKey('printer_settings'), 86400, function () {
             return PrinterSetting::pluck('value', 'key')->toArray();
         });
 

@@ -15,6 +15,7 @@ use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
 use App\Services\PrintService;
 use App\Services\WhatsAppDispatchService;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
@@ -36,9 +37,12 @@ class SettingsController extends Controller
 
         $currentUser = $request->user();
         $isAdmin = $currentUser && strtolower((string) $currentUser->role) === 'admin';
+        $activeTenantId = app(TenantContext::class)->id() ?: $currentUser?->saas_tenant_id;
 
         $supervisors = $isAdmin
             ? User::whereIn('role', ['admin', 'supervisor'])
+                ->when($activeTenantId !== null, fn ($q) => $q->where('saas_tenant_id', $activeTenantId))
+                ->where(fn ($q) => $q->where('is_super_admin', false)->orWhereNull('is_super_admin'))
                 ->orderBy('name')
                 ->get(['id', 'name', 'email', 'role', 'pin_hash'])
                 ->map(fn (User $supervisor) => [
@@ -750,9 +754,20 @@ class SettingsController extends Controller
             'pin.confirmed' => 'A confirmação do PIN não confere.',
         ]);
 
+        $actor = $request->user();
+        $activeTenantId = app(TenantContext::class)->id() ?: $actor?->saas_tenant_id;
+
         $targetUser = ! empty($validated['user_id'])
             ? User::findOrFail($validated['user_id'])
-            : $request->user();
+            : $actor;
+
+        if (
+            $targetUser
+            && ! (bool) ($actor?->is_super_admin ?? false)
+            && (string) $targetUser->saas_tenant_id !== (string) $activeTenantId
+        ) {
+            abort(403, 'Você só pode gerenciar PINs da sua própria loja.');
+        }
 
         if (! $targetUser || ! in_array(strtolower((string) $targetUser->role), ['admin', 'supervisor'], true)) {
             return redirect()->back()->withErrors([
@@ -762,6 +777,7 @@ class SettingsController extends Controller
 
         $duplicatePinExists = User::whereIn('role', ['admin', 'supervisor'])
             ->where('id', '!=', $targetUser->id)
+            ->when($activeTenantId !== null, fn ($q) => $q->where('saas_tenant_id', $activeTenantId))
             ->whereNotNull('pin_hash')
             ->get()
             ->contains(fn (User $other) => Hash::check($validated['pin'], $other->pin_hash));
@@ -778,8 +794,14 @@ class SettingsController extends Controller
         return redirect()->back()->with('success', 'PIN do supervisor atualizado com sucesso.');
     }
 
-    public function clearSupervisorPin(User $user)
+    public function clearSupervisorPin(Request $request, User $user)
     {
+        $actor = $request->user();
+        $activeTenantId = app(TenantContext::class)->id() ?: $actor?->saas_tenant_id;
+        if (! (bool) ($actor?->is_super_admin ?? false) && (string) $user->saas_tenant_id !== (string) $activeTenantId) {
+            abort(403, 'Você só pode gerenciar PINs da sua própria loja.');
+        }
+
         if (! in_array(strtolower((string) $user->role), ['admin', 'supervisor'], true)) {
             abort(422, 'Apenas administradores ou supervisores possuem PIN de autorização.');
         }

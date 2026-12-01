@@ -2,13 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const CART_STORAGE_KEY = 'customer-menu-cart-v1';
 
+function getCartStorageKey() {
+    if (typeof window !== 'undefined' && window.__PF_STORE_SLUG) {
+        return `${CART_STORAGE_KEY}:${window.__PF_STORE_SLUG}`;
+    }
+    return CART_STORAGE_KEY;
+}
+
 function readCartFromStorage() {
     if (typeof window === 'undefined') {
         return [];
     }
 
     try {
-        const storedValue = window.localStorage.getItem(CART_STORAGE_KEY);
+        const storedValue = window.localStorage.getItem(getCartStorageKey());
 
         if (!storedValue) {
             return [];
@@ -34,12 +41,13 @@ export function useCart() {
             return;
         }
 
-        const currentStored = window.localStorage.getItem(CART_STORAGE_KEY);
+        const storageKey = getCartStorageKey();
+        const currentStored = window.localStorage.getItem(storageKey);
         const nextStored = JSON.stringify(items);
 
         // Only update and emit if actual changes occurred to prevent infinite loops
         if (currentStored !== nextStored) {
-            window.localStorage.setItem(CART_STORAGE_KEY, nextStored);
+            window.localStorage.setItem(storageKey, nextStored);
             window.dispatchEvent(new CustomEvent('local-cart-updated'));
         }
     }, [items]);

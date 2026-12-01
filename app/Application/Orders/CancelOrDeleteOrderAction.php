@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\PrintJob;
 use App\Models\Table;
 use App\Models\User;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -46,8 +47,10 @@ class CancelOrDeleteOrderAction
             ];
         }
 
+        $tenantId = app(TenantContext::class)->id();
         $supervisors = User::query()
             ->whereRaw('LOWER(TRIM(role)) IN (?, ?)', ['admin', 'supervisor'])
+            ->when($tenantId !== null, fn ($q) => $q->where('saas_tenant_id', $tenantId))
             ->whereNotNull('pin_hash')
             ->get();
 
@@ -111,9 +114,11 @@ class CancelOrDeleteOrderAction
 
         $supervisor = User::find($approval['supervisor_id']);
         $expectedDigest = (string) ($approval['pin_digest'] ?? '');
+        $tenantId = app(TenantContext::class)->id();
 
         if (
             $supervisor
+            && ($tenantId === null || (string) $supervisor->saas_tenant_id === $tenantId || (bool) ($supervisor->is_super_admin ?? false))
             && in_array(strtolower(trim((string) $supervisor->role)), ['admin', 'supervisor'], true)
             && ! empty($supervisor->pin_hash)
             && hash_equals(hash('sha256', (string) $supervisor->pin_hash), $expectedDigest)
@@ -160,7 +165,7 @@ class CancelOrDeleteOrderAction
                 }
             }
 
-            Cache::forget('dashboard_stats');
+            Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
             $orderId = $lockedOrder->id;
             $orderType = (string) $lockedOrder->type;
@@ -225,7 +230,7 @@ class CancelOrDeleteOrderAction
                     }
                 }
 
-                Cache::forget('dashboard_stats');
+                Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
                 $orderId = $lockedOrder->id;
                 $orderType = (string) $lockedOrder->type;
@@ -257,7 +262,7 @@ class CancelOrDeleteOrderAction
                 'total_amount' => $newTotalReais,
             ]);
 
-            Cache::forget('dashboard_stats');
+            Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
             Log::warning('Order item deleted with supervisor PIN', [
                 'order_id' => $lockedOrder->id,
@@ -333,7 +338,7 @@ class CancelOrDeleteOrderAction
             }
 
             $table->update(['status' => 'available']);
-            Cache::forget('dashboard_stats');
+            Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
             DB::afterCommit(function () use ($eventsPayload): void {
                 foreach ($eventsPayload as $payload) {

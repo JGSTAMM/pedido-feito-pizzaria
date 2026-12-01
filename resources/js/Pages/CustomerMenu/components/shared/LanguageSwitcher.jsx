@@ -1,13 +1,15 @@
 import { usePage, Link } from '@inertiajs/react';
 import { useState } from 'react';
 import { luccheseMenuTheme } from '../../theme/luccheseMenuTheme';
+import { menuPath } from '../../utils/menuHelpers';
 
 export default function LanguageSwitcher({ scrolled }) {
     const { props, url } = usePage();
     const rawLocale = props.locale || 'pt-BR';
     const currentLocale = rawLocale.replace('_', '-');
     const [isOpen, setIsOpen] = useState(false);
-    const basePath = (url || '/').split('?')[0] === '/menu' ? '/menu' : '/';
+    const cleanUrl = (url || '/').split('?')[0];
+    const basePath = cleanUrl && cleanUrl !== '/' ? cleanUrl : menuPath('');
 
     const languages = [
         { code: 'pt-BR', label: 'PT', flag: 'https://flagcdn.com/w40/br.png' },

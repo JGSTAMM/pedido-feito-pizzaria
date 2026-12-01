@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link } from '@inertiajs/react';
 import LanguageSwitcher from '../shared/LanguageSwitcher';
+import { menuPath } from '../../utils/menuHelpers';
 import { resolveMediaPath } from '@/utils/media';
 import AppImage from '@/Components/AppImage';
 
@@ -266,7 +267,7 @@ export default function MenuHeader({ storeSetting, storeAvailability, t, todayHo
                         </p>
                         <div className="flex items-center justify-center gap-4">
                             <Link
-                                href="/menu/store-profile"
+                                href={menuPath('/store-profile')}
                                 className="flex items-center justify-center transition-all group active:scale-95 shadow-xl px-8 py-3.5 rounded-full bg-white/[0.03] border border-white/10 text-white"
                             >
                                 <span className="material-symbols-outlined text-primary text-lg">info</span>
@@ -315,7 +316,7 @@ export default function MenuHeader({ storeSetting, storeAvailability, t, todayHo
                     </div>
                     <div className="flex items-center gap-2">
                         <Link
-                            href="/menu/store-profile"
+                            href={menuPath('/store-profile')}
                             className="p-2.5 rounded-full bg-white/5 border border-white/10 text-white/70 active:scale-95 transition-all"
                         >
                             <span className="material-symbols-outlined text-primary text-xl">info</span>

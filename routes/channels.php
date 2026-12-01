@@ -1,35 +1,45 @@
 <?php
 
+use App\Models\Table;
 use Illuminate\Support\Facades\Broadcast;
 
-/*
-|--------------------------------------------------------------------------
-| Broadcast Channels
-|--------------------------------------------------------------------------
-|
-| Here you may register all of the event broadcasting channels that your
-| application supports. The given channel authorization callbacks are
-| used to check if an authenticated user can listen to the channel.
-|
-| Channel Security Strategy:
-|   - 'orders'          → Public  (KDS runs on kitchen tablets, may be unauthenticated)
-|   - 'order.{orderId}' → Public  (UUID orderId is not guessable; no PII in payload)
-|   - 'tables.{id}'     → Private (Waiter App requires authenticated session)
-|
-*/
+$allowedStaffRoles = ['admin', 'supervisor', 'cashier', 'caixa', 'waiter', 'garcom'];
 
-// Default Laravel user model channel (strict string UUID comparison)
 Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
     return (string) $user->id === (string) $id;
 });
 
-// Private channel for authenticated staff (KDS, Floor, Orders, Print Agent notifications)
-Broadcast::channel('orders', function ($user) {
-    return $user !== null && in_array(strtolower(trim((string) $user->role)), ['admin', 'cashier', 'caixa', 'waiter', 'garcom'], true);
+Broadcast::channel('orders', function ($user) use ($allowedStaffRoles) {
+    return $user !== null
+        && empty($user->saas_tenant_id)
+        && in_array(strtolower(trim((string) $user->role)), $allowedStaffRoles, true);
 });
 
-// Private channel for Waiter App — per-table real-time updates.
-// Any authenticated staff member can subscribe to any table channel.
-Broadcast::channel('tables.{tableId}', function ($user, $tableId) {
-    return $user !== null && in_array(strtolower(trim((string) $user->role)), ['admin', 'cashier', 'caixa', 'waiter', 'garcom'], true);
+Broadcast::channel('orders.{tenantId}', function ($user, $tenantId) use ($allowedStaffRoles) {
+    if ($user === null || ! in_array(strtolower(trim((string) $user->role)), $allowedStaffRoles, true)) {
+        return false;
+    }
+
+    if ((bool) ($user->is_super_admin ?? false)) {
+        return true;
+    }
+
+    return (string) $user->saas_tenant_id === (string) $tenantId;
+});
+
+Broadcast::channel('tables.{tableId}', function ($user, $tableId) use ($allowedStaffRoles) {
+    if ($user === null || ! in_array(strtolower(trim((string) $user->role)), $allowedStaffRoles, true)) {
+        return false;
+    }
+
+    if ((bool) ($user->is_super_admin ?? false)) {
+        return true;
+    }
+
+    $table = Table::withoutGlobalScopes()->find($tableId);
+    if (! $table) {
+        return false;
+    }
+
+    return $table->saas_tenant_id === null || (string) $table->saas_tenant_id === (string) $user->saas_tenant_id;
 });

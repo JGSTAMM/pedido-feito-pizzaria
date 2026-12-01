@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\SaasInvoice;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -22,12 +23,31 @@ class PaymentGatewayService
 {
     public function __construct()
     {
-        // Read access token from database first (set via admin Settings page),
-        // falling back to .env config for backward compatibility.
+        $this->syncAccessToken();
+    }
+
+    private function syncAccessToken(): void
+    {
+        // Read access token from active tenant's StoreSetting first, falling back to .env config.
         $dbToken = StoreSetting::first()?->mercadopago_access_token;
         $token = $dbToken ?: (string) config('services.mercadopago.access_token', '');
 
         MercadoPagoConfig::setAccessToken($token);
+    }
+
+    private function resolveNotificationUrl(): ?string
+    {
+        $webhookUrl = rtrim((string) config('services.mercadopago.webhook_url', ''), '/');
+        if ($webhookUrl === '' || ! str_starts_with($webhookUrl, 'https://')) {
+            return null;
+        }
+
+        $slug = app(TenantContext::class)->tenant()?->slug;
+        if (! empty($slug) && ! str_ends_with($webhookUrl, '/'.$slug)) {
+            return $webhookUrl.'/'.rawurlencode($slug);
+        }
+
+        return $webhookUrl;
     }
 
     public function extractNotificationId(Request $request): ?string
@@ -48,6 +68,7 @@ class PaymentGatewayService
 
     public function validateWebhookSignature(Request $request): bool
     {
+        $this->syncAccessToken();
         $secret = (string) config('services.mercadopago.webhook_secret');
         if ($secret === '') {
             if (app()->isProduction()) {
@@ -130,13 +151,16 @@ class PaymentGatewayService
      */
     public function createPixPayment(Order $order, string $payerEmail, ?float $amount = null, int $maxRetries = 3): array
     {
+        $this->syncAccessToken();
+        $storeName = StoreSetting::first()?->store_name ?: 'Pedido Feito';
+
         for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
             try {
                 $client = new PaymentClient;
 
                 $requestBody = [
                     'transaction_amount' => $amount !== null ? (float) $amount : (float) $order->total_amount,
-                    'description' => "Pedido #{$order->id} - Pedido Feito Pizzaria",
+                    'description' => "Pedido #{$order->id} - {$storeName}",
                     'payment_method_id' => 'pix',
                     'payer' => [
                         'email' => $payerEmail,
@@ -146,8 +170,8 @@ class PaymentGatewayService
                     'external_reference' => (string) $order->id.'_'.time(),
                 ];
 
-                $webhookUrl = config('services.mercadopago.webhook_url');
-                if ($webhookUrl && str_starts_with($webhookUrl, 'https://')) {
+                $webhookUrl = $this->resolveNotificationUrl();
+                if ($webhookUrl !== null) {
                     $requestBody['notification_url'] = $webhookUrl;
                 }
 
@@ -260,6 +284,7 @@ class PaymentGatewayService
         string $payerEmail = 'pagamento@pedidofeito.com',
         int $maxRetries = 3
     ): array {
+        $this->syncAccessToken();
         $reference = 'pos_'.uniqid('', true);
 
         for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
@@ -278,8 +303,8 @@ class PaymentGatewayService
                     'external_reference' => $reference,
                 ];
 
-                $webhookUrl = config('services.mercadopago.webhook_url');
-                if ($webhookUrl && str_starts_with($webhookUrl, 'https://')) {
+                $webhookUrl = $this->resolveNotificationUrl();
+                if ($webhookUrl !== null) {
                     $requestBody['notification_url'] = $webhookUrl;
                 }
 
@@ -386,12 +411,15 @@ class PaymentGatewayService
         int $installments = 1,
         string $onlineMethod = 'credito_online'
     ): array {
+        $this->syncAccessToken();
+        $storeName = StoreSetting::first()?->store_name ?: 'Pedido Feito';
+
         try {
             $client = new PaymentClient;
 
             $requestBody = [
                 'transaction_amount' => (float) $order->total_amount,
-                'description' => "Pedido #{$order->id} - Pedido Feito Pizzaria",
+                'description' => "Pedido #{$order->id} - {$storeName}",
                 'token' => $token,
                 'installments' => $installments,
                 'payer' => [
@@ -400,8 +428,8 @@ class PaymentGatewayService
                 'external_reference' => (string) $order->id.'_'.time(),
             ];
 
-            $webhookUrl = config('services.mercadopago.webhook_url');
-            if ($webhookUrl && str_starts_with($webhookUrl, 'https://')) {
+            $webhookUrl = $this->resolveNotificationUrl();
+            if ($webhookUrl !== null) {
                 $requestBody['notification_url'] = $webhookUrl;
             }
 
@@ -625,6 +653,7 @@ class PaymentGatewayService
      */
     public function fetchPaymentFromGateway(string|int $paymentId): object
     {
+        $this->syncAccessToken();
         $client = new PaymentClient;
 
         return $client->get($paymentId);
@@ -746,6 +775,8 @@ class PaymentGatewayService
             return ['success' => false, 'error' => 'Pedido não possui pagamento online.'];
         }
 
+        $this->syncAccessToken();
+
         try {
             $client = new PaymentRefundClient;
             $refund = $client->refundTotal((int) $order->payment_gateway_id);
@@ -770,6 +801,8 @@ class PaymentGatewayService
         if (! $order->payment_gateway_id) {
             return null;
         }
+
+        $this->syncAccessToken();
 
         try {
             $client = new PaymentClient;

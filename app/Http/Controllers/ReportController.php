@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -50,9 +51,11 @@ class ReportController extends Controller
         // Top products by sales (last 30 days)
         $topFlavors = collect([]);
         try {
+            $tenantId = app(TenantContext::class)->id();
             $topFlavors = DB::table('order_items')
                 ->join('products', 'order_items.product_id', '=', 'products.id')
                 ->join('orders', 'order_items.order_id', '=', 'orders.id')
+                ->when($tenantId !== null, fn ($q) => $q->where('orders.saas_tenant_id', $tenantId))
                 ->whereNull('orders.deleted_at')
                 ->whereNull('order_items.deleted_at')
                 ->whereNotNull('orders.paid_at')

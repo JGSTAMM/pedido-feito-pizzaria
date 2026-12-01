@@ -6,6 +6,7 @@ use App\Models\CashRegister;
 use App\Models\Order;
 use App\Models\PizzaFlavor;
 use App\Models\Product;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 
@@ -15,7 +16,7 @@ class DashboardController extends Controller
     {
         $today = today();
 
-        $stats = Cache::remember('dashboard_stats', 60, fn () => [
+        $stats = Cache::remember(app(TenantContext::class)->cacheKey('dashboard_stats'), 60, fn () => [
             'revenue_today' => ((float) Order::whereDate('paid_at', $today)
                 ->whereNotIn('status', ['cancelled', 'rejected'])
                 ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')

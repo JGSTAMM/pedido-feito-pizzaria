@@ -1,7 +1,35 @@
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
+import axios from 'axios';
 import './echo';
 import '../css/app.css';
+
+function syncActiveTenantSlug(pageProps) {
+    if (typeof window === 'undefined') return;
+    const slug = pageProps?.activeTenant?.slug || null;
+    window.__PF_STORE_SLUG = slug;
+    if (slug) {
+        axios.defaults.headers.common['X-Store-Slug'] = slug;
+    } else {
+        delete axios.defaults.headers.common['X-Store-Slug'];
+    }
+}
+
+if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+        const slug = window.__PF_STORE_SLUG;
+        const urlStr = typeof input === 'string' ? input : (input?.url || '');
+        if (slug && (urlStr.startsWith('/api/') || urlStr.includes('/api/digital-menu') || urlStr.includes('/api/customers'))) {
+            const headers = new Headers(init?.headers || {});
+            if (!headers.has('X-Store-Slug')) {
+                headers.set('X-Store-Slug', slug);
+            }
+            return nativeFetch(input, { ...init, headers });
+        }
+        return nativeFetch(input, init);
+    };
+}
 
 // Global error filter for benign third-party browser extensions (e.g. background.js disconnected port errors)
 if (typeof window !== 'undefined') {
@@ -37,6 +65,10 @@ createInertiaApp({
         return pages[`./Pages/${name}.jsx`];
     },
     setup({ el, App, props }) {
+        syncActiveTenantSlug(props?.initialPage?.props);
+        router.on('navigate', (event) => {
+            syncActiveTenantSlug(event?.detail?.page?.props);
+        });
         createRoot(el).render(<App {...props} />);
     },
 });

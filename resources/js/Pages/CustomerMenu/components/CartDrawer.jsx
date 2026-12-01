@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Link } from '@inertiajs/react';
+import { menuPath } from '../utils/menuHelpers';
 
 export default function CartDrawer({
     isOpen,
@@ -127,7 +128,7 @@ export default function CartDrawer({
                                 {t('digital_menu.cart.clear_action')}
                             </button>
                             <Link
-                                href="/menu/checkout"
+                                href={menuPath('/checkout')}
                                 className="w-full h-12 inline-flex items-center justify-center rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-colors focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900"
                             >
                                 {t('digital_menu.cart.checkout_action')}

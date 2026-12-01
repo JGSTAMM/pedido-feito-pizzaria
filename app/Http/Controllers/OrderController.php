@@ -14,6 +14,7 @@ use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Services\IfoodIntegrationService;
 use App\Services\OrderNotificationService;
+use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -431,7 +432,7 @@ class OrderController extends Controller
 
                 $lockedOrder->update($updatePayload);
 
-                Cache::forget('dashboard_stats');
+                Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
                 $orderId = $lockedOrder->id;
                 $orderType = (string) $lockedOrder->type;
@@ -496,7 +497,7 @@ class OrderController extends Controller
         }
 
         $order->forceFill($updates)->save();
-        Cache::forget('dashboard_stats');
+        Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
         try {
             event(new OrderStatusUpdated(
@@ -544,7 +545,7 @@ class OrderController extends Controller
             'status' => Order::STATUS_DISPATCHED,
         ])->save();
 
-        Cache::forget('dashboard_stats');
+        Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
         try {
             event(new OrderStatusUpdated(

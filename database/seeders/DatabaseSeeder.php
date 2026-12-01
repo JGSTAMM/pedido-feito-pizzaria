@@ -7,14 +7,12 @@ use App\Models\SaasPlan;
 use App\Models\SaasTenant;
 use App\Models\StoreSetting;
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Services\TenantProvisioningService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     /**
      * Clean bootstrap seeder for Pedido Feito 2.0 (zero mockups, zero sample catalog).
      */
@@ -132,15 +130,16 @@ class DatabaseSeeder extends Seeder
         }
 
         // ── Link Official Partner as Initial Active SaaS Client ──
+        $flagshipTenant = null;
         if ($fullPlan) {
-            SaasTenant::firstOrCreate(
+            $flagshipTenant = SaasTenant::firstOrCreate(
                 ['slug' => 'sr-sra-lucchese-pizzaria'],
                 [
                     'restaurant_name' => 'Sr. & Sra. Lucchese Pizzaria',
                     'segment' => 'Pizzaria Artesanal',
                     'city' => 'Torres',
                     'state' => 'RS',
-                    'menu_url' => '/menu',
+                    'menu_url' => '/sresralucchese',
                     'owner_name' => 'Sr. & Sra. Lucchese',
                     'owner_email' => 'contato@pedidofeito.tech',
                     'partner_restaurant_id' => $partner->id,
@@ -155,7 +154,15 @@ class DatabaseSeeder extends Seeder
             );
         }
 
-        // ── Clean Singleton StoreSetting ──
-        StoreSetting::current();
+        if ($flagshipTenant) {
+            User::where('is_super_admin', false)
+                ->whereNull('saas_tenant_id')
+                ->update(['saas_tenant_id' => $flagshipTenant->id]);
+
+            app(TenantProvisioningService::class)->provision($flagshipTenant);
+        } else {
+            // ── Clean Singleton StoreSetting ──
+            StoreSetting::current();
+        }
     }
 }

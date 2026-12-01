@@ -5,6 +5,7 @@ import useI18n from '@/hooks/useI18n';
 import BottomNav from './components/navigation/BottomNav';
 import ProfileModal from './components/identity/ProfileModal';
 import { luccheseMenuTheme } from './theme/luccheseMenuTheme';
+import { menuPath } from './utils/menuHelpers';
 
 export default function StoreProfile() {
     const { data: catalogData, isLoading } = useDigitalMenuQuery();
@@ -41,7 +42,7 @@ export default function StoreProfile() {
         <main className="min-h-screen bg-[#0D0D12] text-white pb-32 relative">
             <header className={`${luccheseMenuTheme.glass} sticky top-0 z-30 flex items-center justify-between px-6 py-4 border-b border-white/5`}>
                 <div className="flex items-center gap-4">
-                    <Link href="/menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors">
+                    <Link href={menuPath('')} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
                     </Link>
                     <h1 className="text-xl font-black italic tracking-tight">{t('digital_menu.store.profile')}</h1>

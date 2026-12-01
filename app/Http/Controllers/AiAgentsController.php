@@ -17,6 +17,7 @@ use App\Services\MetaSocialPublishService;
 use App\Services\OmnichannelAiService;
 use App\Services\OmnichannelDispatchService;
 use App\Services\WhatsAppDispatchService;
+use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -354,13 +355,15 @@ class AiAgentsController extends Controller
         ]);
 
         $baseUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/');
+        $slug = app(TenantContext::class)->tenant()?->slug;
+        $menuPath = $slug ? "/{$slug}" : '/menu';
         SocialPost::create([
             'platform' => $validated['platform'],
             'post_type' => $validated['post_type'],
             'title' => $validated['title'],
             'caption' => $validated['caption'],
             'hashtags' => $validated['hashtags'] ?? '#pizzaria #delivery #pedidofeito',
-            'cta_url' => ($validated['cta_url'] ?? '') ?: "{$baseUrl}/menu?utm_source={$validated['platform']}&utm_campaign=social_post",
+            'cta_url' => ($validated['cta_url'] ?? '') ?: "{$baseUrl}{$menuPath}?utm_source={$validated['platform']}&utm_campaign=social_post",
             'status' => 'scheduled',
             'scheduled_for' => now()->addHours(2),
             'likes_count' => 0,
@@ -391,34 +394,93 @@ class AiAgentsController extends Controller
         return redirect()->back()->with('success', 'Publicação removida.');
     }
 
+    private function resolveWebhookTenantId(Request $request, ?string $tenantSlug = null): ?string
+    {
+        $tenantContext = app(TenantContext::class);
+        if ($tenantSlug !== null && trim($tenantSlug) !== '') {
+            return $tenantContext->resolveBySlug($tenantSlug)?->id;
+        }
+
+        if ($tenantContext->id() !== null) {
+            return $tenantContext->id();
+        }
+
+        $phoneNumberId = trim((string) (
+            $request->input('phone_number_id')
+            ?? $request->input('entry.0.changes.0.value.metadata.phone_number_id')
+            ?? ''
+        ));
+        if ($phoneNumberId !== '') {
+            $byPhoneId = StoreSetting::withoutGlobalScopes()
+                ->where('whatsapp_gateway_instance', $phoneNumberId)
+                ->value('saas_tenant_id');
+            if ($byPhoneId !== null) {
+                return (string) $byPhoneId;
+            }
+        }
+
+        $entryId = trim((string) ($request->input('entry.0.id') ?? ''));
+        if ($entryId !== '') {
+            $byMetaEntry = StoreSetting::withoutGlobalScopes()
+                ->where(function ($q) use ($entryId) {
+                    $q->where('meta_page_id', $entryId)
+                        ->orWhere('meta_ig_user_id', $entryId);
+                })
+                ->value('saas_tenant_id');
+            if ($byMetaEntry !== null) {
+                return (string) $byMetaEntry;
+            }
+        }
+
+        return StoreSetting::withoutGlobalScopes()
+            ->orderBy('created_at')
+            ->value('saas_tenant_id');
+    }
+
     /**
      * Official Meta Webhook GET Challenge Verification (WhatsApp, Messenger & Instagram Messaging).
      */
-    public function verifyWebhookChallenge(Request $request): HttpResponse
+    public function verifyWebhookChallenge(Request $request, ?string $tenantSlug = null): HttpResponse
     {
-        $query = $request->query();
-        $mode = (string) ($query['hub_mode'] ?? $query['hub.mode'] ?? '');
-        $token = (string) ($query['hub_verify_token'] ?? $query['hub.verify_token'] ?? '');
-        $challenge = (string) ($query['hub_challenge'] ?? $query['hub.challenge'] ?? '');
+        $resolvedTenantId = $this->resolveWebhookTenantId($request, $tenantSlug);
+        $runner = function () use ($request): HttpResponse {
+            $query = $request->query();
+            $mode = (string) ($query['hub_mode'] ?? $query['hub.mode'] ?? '');
+            $token = (string) ($query['hub_verify_token'] ?? $query['hub.verify_token'] ?? '');
+            $challenge = (string) ($query['hub_challenge'] ?? $query['hub.challenge'] ?? '');
 
-        $settings = StoreSetting::first();
-        $expectedToken = trim((string) ($settings?->meta_webhook_verify_token ?: config('services.meta.webhook_verify_token', 'pedidofeito_meta_verify')));
-        if ($expectedToken === '') {
-            $expectedToken = 'pedidofeito_meta_verify';
-        }
+            $settings = StoreSetting::first();
+            $expectedToken = trim((string) ($settings?->meta_webhook_verify_token ?: config('services.meta.webhook_verify_token', 'pedidofeito_meta_verify')));
+            if ($expectedToken === '') {
+                $expectedToken = 'pedidofeito_meta_verify';
+            }
 
-        if ($mode === 'subscribe' && $token !== '' && hash_equals($expectedToken, $token)) {
-            return response($challenge, 200)->header('Content-Type', 'text/plain');
-        }
+            if ($mode === 'subscribe' && $token !== '' && hash_equals($expectedToken, $token)) {
+                return response($challenge, 200)->header('Content-Type', 'text/plain');
+            }
 
-        return response('Forbidden', 403);
+            return response('Forbidden', 403);
+        };
+
+        return $resolvedTenantId !== null
+            ? app(TenantContext::class)->runForTenant($resolvedTenantId, $runner)
+            : $runner();
     }
 
     /**
      * Public Webhook for real external WhatsApp (Coexy Meta Cloud API / Evolution API),
      * Instagram Direct, Facebook Messenger, and Google Business Messages.
      */
-    public function webhookOmnichannel(Request $request): JsonResponse
+    public function webhookOmnichannel(Request $request, ?string $tenantSlug = null): JsonResponse
+    {
+        $resolvedTenantId = $this->resolveWebhookTenantId($request, $tenantSlug);
+
+        return $resolvedTenantId !== null
+            ? app(TenantContext::class)->runForTenant($resolvedTenantId, fn (): JsonResponse => $this->handleWebhookOmnichannel($request))
+            : $this->handleWebhookOmnichannel($request);
+    }
+
+    private function handleWebhookOmnichannel(Request $request): JsonResponse
     {
         $rawBody = $request->getContent();
         $hmacSecret = trim((string) config('services.coexy.hmac_secret', ''));

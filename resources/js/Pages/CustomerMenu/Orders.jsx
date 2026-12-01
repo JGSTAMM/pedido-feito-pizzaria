@@ -5,6 +5,7 @@ import IdentityModal from './components/identity/IdentityModal';
 import ProfileModal from './components/identity/ProfileModal';
 import BottomNav from './components/navigation/BottomNav';
 import { luccheseMenuTheme } from './theme/luccheseMenuTheme';
+import { menuPath } from './utils/menuHelpers';
 
 const TYPE_CONFIG = {
     pickup: { label: 'Retirada no Balcão', icon: '🏪' },
@@ -58,7 +59,7 @@ function OrderCard({ order, t, formatCurrency }) {
 
     return (
         <Link
-            href={`/menu/order/${order.id}/status`}
+            href={menuPath(`/order/${order.id}/status`)}
             className={`${luccheseMenuTheme.glass} block rounded-3xl p-5 hover:border-primary/40 hover:scale-[1.01] transition-all`}
         >
             {/* Header */}
@@ -141,7 +142,7 @@ export default function Orders({ orders = [] }) {
         <main className="min-h-screen bg-[#0D0D12] text-white pb-32">
             <header className={`${luccheseMenuTheme.glass} sticky top-0 z-30 flex items-center justify-between px-6 py-4 border-b border-white/5`}>
                 <div className="flex items-center gap-4">
-                    <Link href="/menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors">
+                    <Link href={menuPath('')} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
                     </Link>
                     <div>
@@ -177,7 +178,7 @@ export default function Orders({ orders = [] }) {
                         </div>
                         <h2 className="text-2xl font-black italic tracking-tight mb-2">Nenhum pedido ainda</h2>
                         <p className="text-sm font-semibold text-text-muted max-w-[250px]">Seus pedidos aparecerão aqui assim que você fizer um</p>
-                        <Link href="/menu" className="mt-8 rounded-full border border-white/20 px-8 py-4 font-black uppercase tracking-widest text-white hover:bg-white/5 hover:border-white/40 transition-all">
+                        <Link href={menuPath('')} className="mt-8 rounded-full border border-white/20 px-8 py-4 font-black uppercase tracking-widest text-white hover:bg-white/5 hover:border-white/40 transition-all">
                             Ver Cardápio
                         </Link>
                     </div>

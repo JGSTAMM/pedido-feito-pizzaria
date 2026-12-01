@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PartnerRestaurant;
 use App\Models\User;
+use App\Support\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,6 +21,7 @@ class UserController extends Controller
         abort_if(strtolower((string) $actor->role) !== 'admin', 403, 'Acesso Negado: Apenas Administradores podem gerenciar logins e usuários.');
 
         $isSuperAdmin = (bool) ($actor->is_super_admin ?? false);
+        $activeTenantId = app(TenantContext::class)->id() ?: $actor->saas_tenant_id;
 
         $sessionCounts = DB::table('sessions')
             ->whereNotNull('user_id')
@@ -27,11 +29,13 @@ class UserController extends Controller
             ->groupBy('user_id')
             ->pluck('total', 'user_id');
 
-        $users = User::when(! $isSuperAdmin, function ($query) use ($actor) {
-            $query->where('is_super_admin', false);
-            if (! empty($actor->saas_tenant_id)) {
-                $query->where('saas_tenant_id', $actor->saas_tenant_id);
-            } else {
+        $users = User::when(! $isSuperAdmin || ! empty($activeTenantId), function ($query) use ($isSuperAdmin, $activeTenantId) {
+            if (! $isSuperAdmin) {
+                $query->where('is_super_admin', false);
+            }
+            if (! empty($activeTenantId)) {
+                $query->where('saas_tenant_id', $activeTenantId);
+            } elseif (! $isSuperAdmin) {
                 $query->whereNull('saas_tenant_id');
             }
         })
@@ -100,6 +104,8 @@ class UserController extends Controller
             ]);
         }
 
+        $targetTenantId = app(TenantContext::class)->id() ?: ((bool) ($actor->is_super_admin ?? false) ? null : $actor->saas_tenant_id);
+
         $pinHash = null;
         if (! empty($validated['pin'])) {
             if (! in_array($validated['role'], ['admin', 'supervisor'], true)) {
@@ -107,7 +113,7 @@ class UserController extends Controller
                     'pin' => 'Apenas Administrador e Supervisor utilizam PIN de autorização.',
                 ]);
             }
-            if ($this->pinInUseByAnotherUser($validated['pin'])) {
+            if ($this->pinInUseByAnotherUser($validated['pin'], null, $targetTenantId)) {
                 return redirect()->back()->withErrors([
                     'pin' => 'Este PIN já está em uso por outro supervisor/admin.',
                 ]);
@@ -123,7 +129,7 @@ class UserController extends Controller
             'role' => $validated['role'],
             'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true,
             'is_super_admin' => false,
-            'saas_tenant_id' => (bool) ($actor->is_super_admin ?? false) ? null : $actor->saas_tenant_id,
+            'saas_tenant_id' => $targetTenantId,
         ]);
 
         if ($pinHash) {
@@ -187,7 +193,7 @@ class UserController extends Controller
         if (! in_array(strtolower(trim((string) $user->role)), ['admin', 'supervisor'], true)) {
             $user->forceFill(['pin_hash' => null])->save();
         } elseif (! empty($validated['pin'])) {
-            if ($this->pinInUseByAnotherUser($validated['pin'], $user->id)) {
+            if ($this->pinInUseByAnotherUser($validated['pin'], $user->id, $user->saas_tenant_id)) {
                 return redirect()->back()->withErrors([
                     'pin' => 'Este PIN já está em uso por outro supervisor/admin.',
                 ]);
@@ -310,10 +316,11 @@ class UserController extends Controller
         }
     }
 
-    private function pinInUseByAnotherUser(string $pin, ?string $ignoreUserId = null): bool
+    private function pinInUseByAnotherUser(string $pin, ?string $ignoreUserId = null, ?string $tenantId = null): bool
     {
         return User::whereIn('role', ['admin', 'supervisor'])
             ->when($ignoreUserId, fn ($q) => $q->where('id', '!=', $ignoreUserId))
+            ->when($tenantId !== null, fn ($q) => $q->where('saas_tenant_id', $tenantId), fn ($q) => $q->whereNull('saas_tenant_id'))
             ->whereNotNull('pin_hash')
             ->get(['id', 'pin_hash'])
             ->contains(fn (User $other) => Hash::check($pin, $other->pin_hash));

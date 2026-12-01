@@ -2,15 +2,17 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Table extends Model
 {
-    use HasFactory, HasUuids;
+    use BelongsToTenant, HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'status', 'position_x', 'position_y', 'width', 'height'];
+    protected $fillable = ['saas_tenant_id',
+        'name', 'status', 'position_x', 'position_y', 'width', 'height'];
 
     public function orders()
     {

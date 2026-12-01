@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { submitOrder } from '../services/customerMenuApi';
+import { menuPath } from '../utils/menuHelpers';
 import { trackPixelEvent } from '@/utils/metaPixel';
 
 const INITIAL_FORM_VALUES = {
@@ -209,7 +210,7 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
                 sessionStorage.setItem('checkout_completed', 'true');
             }
             
-            router.visit(`/menu/order/${response.order_id}/status`);
+            router.visit(menuPath(`/order/${response.order_id}/status`));
         } catch (error) {
             const serverError = error?.response?.data?.message || error?.response?.data?.error;
             if (error?.response?.status === 422) {

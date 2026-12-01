@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import useI18n from '@/hooks/useI18n';
 import { usePaymentStatusPolling } from './hooks/usePaymentStatusPolling';
 import { luccheseMenuTheme } from './theme/luccheseMenuTheme';
+import { menuPath } from './utils/menuHelpers';
 import { resolveStatusKey, resolveActiveStep, getStatusConfig } from './utils/orderStatusHelpers';
 
 // Components
@@ -40,7 +41,7 @@ export default function PaymentStatus() {
             <header className={`${luccheseMenuTheme.glass} sticky top-0 z-30 flex items-center justify-between px-6 py-4 border-b border-white/5`}>
                 <div className="flex items-center gap-4">
                     <Link 
-                        href="/menu/orders" 
+                        href={menuPath('/orders')} 
                         className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors"
                         aria-label={t('digital_menu.identity.back_action')}
                     >

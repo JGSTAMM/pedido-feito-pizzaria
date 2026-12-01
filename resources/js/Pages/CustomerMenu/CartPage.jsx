@@ -8,6 +8,7 @@ import ProfileModal from './components/identity/ProfileModal';
 import BottomNav from './components/navigation/BottomNav';
 import StoreClosedBanner from './components/shared/StoreClosedBanner';
 import { luccheseMenuTheme } from './theme/luccheseMenuTheme';
+import { menuPath } from './utils/menuHelpers';
 
 export default function CartPage() {
     const { t, formatCurrency } = useI18n();
@@ -39,7 +40,7 @@ export default function CartPage() {
         if (!identity) {
             setIsIdentityModalOpen(true);
         } else {
-            router.visit('/menu/checkout');
+            router.visit(menuPath('/checkout'));
         }
     };
 
@@ -48,7 +49,7 @@ export default function CartPage() {
         setIsIdentityModalOpen(false);
         // After identity is confirmed, redirect to checkout
         setTimeout(() => {
-            router.visit('/menu/checkout');
+            router.visit(menuPath('/checkout'));
         }, 300);
     };
 
@@ -64,7 +65,7 @@ export default function CartPage() {
             {/* Header */}
             <header className={`${luccheseMenuTheme.glass} sticky top-0 z-30 flex items-center justify-between px-6 py-4 border-b border-white/5`}>
                 <div className="flex items-center gap-4">
-                    <Link href="/menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors">
+                    <Link href={menuPath('')} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 hover:bg-white/10 transition-colors">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
                     </Link>
                     <div>
@@ -87,7 +88,7 @@ export default function CartPage() {
                             {t('digital_menu.cart.empty_message') || 'Você ainda não adicionou nenhum item. Que tal explorar nosso cardápio?'}
                         </p>
                         <Link
-                            href="/menu"
+                            href={menuPath('')}
                             className="mt-8 rounded-full bg-primary px-8 py-4 font-black uppercase tracking-widest text-[#0D0D12] hover:bg-primary-dark hover:scale-[1.02] active:scale-[0.98] transition-all shadow-[0_0_24px_rgba(90,90,246,0.3)]"
                         >
                             {t('digital_menu.cart.view_menu') || 'Ver Cardápio'}
@@ -184,7 +185,7 @@ export default function CartPage() {
                         </button>
 
                         <Link
-                            href="/menu"
+                            href={menuPath('')}
                             className="w-full mt-4 block text-center rounded-full bg-white/5 py-4 font-bold border border-white/10 uppercase tracking-widest text-white text-xs hover:bg-white/10 transition-colors"
                         >
                             {t('digital_menu.cart.continue_shopping')}

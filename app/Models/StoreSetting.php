@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
+use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -10,9 +12,10 @@ use Illuminate\Support\Facades\Crypt;
 
 class StoreSetting extends Model
 {
-    use HasUuids;
+    use BelongsToTenant, HasUuids;
 
     protected $fillable = [
+        'saas_tenant_id',
         'store_name',
         'cnpj',
         'cover_image',
@@ -333,9 +336,13 @@ class StoreSetting extends Model
             return $existing;
         }
 
+        $tenant = app(TenantContext::class)->tenant();
+
         return static::create([
-            'store_name' => 'Pedido Feito',
-            'cnpj' => '00.000.000/0001-00',
+            'store_name' => $tenant?->restaurant_name ?: 'Pedido Feito',
+            'cnpj' => $tenant?->cnpj_cpf ?: '00.000.000/0001-00',
+            'phone' => $tenant?->owner_phone ?: null,
+            'whatsapp_phone_number' => $tenant?->owner_phone ?: null,
             'is_open' => true,
             'payment_methods' => ['PIX', 'Cartão de Crédito', 'Cartão de Débito', 'Dinheiro'],
             'opening_hours' => [
@@ -369,11 +376,11 @@ class StoreSetting extends Model
     protected static function booted()
     {
         static::saved(function ($setting) {
-            Cache::forget('printer_settings');
+            Cache::forget(app(TenantContext::class)->cacheKey('printer_settings'));
         });
 
         static::deleted(function ($setting) {
-            Cache::forget('printer_settings');
+            Cache::forget(app(TenantContext::class)->cacheKey('printer_settings'));
         });
     }
 }

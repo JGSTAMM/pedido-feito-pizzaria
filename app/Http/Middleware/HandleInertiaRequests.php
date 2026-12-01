@@ -7,6 +7,7 @@ use App\Models\SaasTenant;
 use App\Models\StoreSetting;
 use App\Models\TrialLead;
 use App\Services\StoreAvailabilityService;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -74,6 +75,17 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
+        $tenantCtx = app(TenantContext::class);
+        $activeTenant = $tenantCtx->tenant();
+        $impersonatingTenant = null;
+        if ($user && (bool) ($user->is_super_admin ?? false) && $request->hasSession() && $request->session()->has('impersonated_tenant_id') && $activeTenant) {
+            $impersonatingTenant = [
+                'id' => $activeTenant->id,
+                'name' => $activeTenant->restaurant_name,
+                'slug' => $activeTenant->slug,
+            ];
+        }
+
         return [
             ...parent::share($request),
             'auth' => [
@@ -83,9 +95,15 @@ class HandleInertiaRequests extends Middleware
                     'email' => $user->email,
                     'role' => $user->role,
                     'is_super_admin' => (bool) ($user->is_super_admin ?? false),
-                    'saas_tenant_id' => $user->saas_tenant_id,
+                    'saas_tenant_id' => $user->saas_tenant_id ?: $activeTenant?->id,
                 ] : null,
             ],
+            'activeTenant' => $activeTenant ? [
+                'id' => $activeTenant->id,
+                'slug' => $activeTenant->slug,
+                'name' => $activeTenant->restaurant_name,
+            ] : null,
+            'impersonatingTenant' => $impersonatingTenant,
             'subscriptionAlert' => $subscriptionAlert,
             'appName' => $storeSetting?->store_name ?? config('app.name', 'Pedido Feito'),
             'locale' => app()->getLocale(),

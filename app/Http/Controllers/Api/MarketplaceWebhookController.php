@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -21,7 +22,32 @@ class MarketplaceWebhookController extends Controller
      * Receives real external marketplace orders (iFood / 99Food / Keeta)
      * with optional HMAC-SHA256 verification and idempotency deduplication.
      */
-    public function receive(Request $request): JsonResponse
+    public function receive(Request $request, ?string $tenantSlug = null): JsonResponse
+    {
+        $tenantContext = app(TenantContext::class);
+        $resolvedTenantId = $tenantSlug
+            ? $tenantContext->resolveBySlug($tenantSlug)?->id
+            : $tenantContext->id();
+
+        if ($resolvedTenantId === null) {
+            $merchantId = trim((string) ($request->input('merchantId') ?? $request->input('merchant_id') ?? ''));
+            if ($merchantId !== '') {
+                $resolvedTenantId = StoreSetting::withoutGlobalScopes()
+                    ->where('ifood_merchant_id', $merchantId)
+                    ->value('saas_tenant_id');
+            }
+        }
+
+        if ($resolvedTenantId === null) {
+            $resolvedTenantId = StoreSetting::withoutGlobalScopes()
+                ->orderBy('created_at')
+                ->value('saas_tenant_id');
+        }
+
+        return $tenantContext->runForTenant($resolvedTenantId, fn (): JsonResponse => $this->handleWebhookPayload($request));
+    }
+
+    private function handleWebhookPayload(Request $request): JsonResponse
     {
         $settings = StoreSetting::current();
         $secret = trim((string) ($settings->ifood_webhook_secret ?: config('services.ifood.webhook_secret', '')));
@@ -46,7 +72,8 @@ class MarketplaceWebhookController extends Controller
             $externalId = 'MKT-'.Str::upper(Str::random(8));
         }
 
-        if (! Cache::add("marketplace_order:{$provider}:{$externalId}", true, now()->addDays(7))) {
+        $dedupKey = app(TenantContext::class)->cacheKey("marketplace_order:{$provider}:{$externalId}");
+        if (! Cache::add($dedupKey, true, now()->addDays(7))) {
             return response()->json([
                 'success' => true,
                 'deduplicated' => true,

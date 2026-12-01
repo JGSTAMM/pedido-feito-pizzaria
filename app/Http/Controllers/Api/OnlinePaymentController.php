@@ -7,9 +7,12 @@ use App\Application\Checkout\ProcessPaymentWebhookAction;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\PaymentGatewayService;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 class OnlinePaymentController extends Controller
 {
@@ -18,6 +21,16 @@ class OnlinePaymentController extends Controller
         private readonly ProcessOnlineCheckoutAction $processOnlineCheckoutAction,
         private readonly ProcessPaymentWebhookAction $processPaymentWebhookAction,
     ) {}
+
+    private function tenantExists(string $table): Exists
+    {
+        $tenantId = app(TenantContext::class)->id();
+        $rule = Rule::exists($table, 'id');
+
+        return $tenantId !== null
+            ? $rule->where(fn ($query) => $query->where('saas_tenant_id', $tenantId))
+            : $rule;
+    }
 
     /**
      * POST /api/online-orders
@@ -35,21 +48,21 @@ class OnlinePaymentController extends Controller
             'payment_method' => 'required|in:pix,credit_card,debit_card,cash',
             'items' => 'required|array|min:1|max:50',
             'items.*.type' => 'required|in:product,pizza',
-            'items.*.product_id' => 'required_if:items.*.type,product|nullable|uuid|exists:products,id',
+            'items.*.product_id' => ['required_if:items.*.type,product', 'nullable', 'uuid', $this->tenantExists('products')],
             'items.*.quantity' => 'required|integer|min:1|max:50',
-            'items.*.pizza_size_id' => 'required_if:items.*.type,pizza|nullable|uuid|exists:pizza_sizes,id',
+            'items.*.pizza_size_id' => ['required_if:items.*.type,pizza', 'nullable', 'uuid', $this->tenantExists('pizza_sizes')],
             'items.*.flavor_ids' => 'required_if:items.*.type,pizza|nullable|array|min:1',
-            'items.*.flavor_ids.*' => 'uuid|exists:pizza_flavors,id',
-            'items.*.border_id' => 'nullable|uuid|exists:products,id',
+            'items.*.flavor_ids.*' => ['uuid', $this->tenantExists('pizza_flavors')],
+            'items.*.border_id' => ['nullable', 'uuid', $this->tenantExists('products')],
             'items.*.notes' => 'nullable|string|max:500',
             'items.*.description' => 'nullable|string|max:500',
             // Delivery — either a registered neighborhood OR a custom one typed by the customer
-            'neighborhood_id' => 'nullable|string|exists:neighborhoods,id',
+            'neighborhood_id' => ['nullable', 'string', $this->tenantExists('neighborhoods')],
             'custom_neighborhood' => 'nullable|string|max:100',
             'delivery_address' => 'required_if:type,delivery|nullable|string|max:500',
             'delivery_complement' => 'nullable|string|max:255',
             // Dine-in fields
-            'table_id' => 'required_if:type,dine_in|nullable|string|exists:tables,id',
+            'table_id' => ['required_if:type,dine_in', 'nullable', 'string', $this->tenantExists('tables')],
             'table_code' => 'required_if:type,dine_in|nullable|string|max:50',
             // Card fields (only meaningful for credit_card method)
             'card_token' => 'nullable|string',
@@ -105,15 +118,31 @@ class OnlinePaymentController extends Controller
     }
 
     /**
-     * POST /api/payments/webhook
+     * POST /api/payments/webhook/{tenantSlug?}
      *
      * Receives payment notifications from Mercado Pago.
      */
-    public function webhook(Request $request)
+    public function webhook(Request $request, ?string $tenantSlug = null)
     {
         Log::info('Mercado Pago webhook received', $request->all());
 
-        $result = $this->processPaymentWebhookAction->execute($request);
+        $tenantContext = app(TenantContext::class);
+        $resolvedTenantId = $tenantSlug
+            ? $tenantContext->resolveBySlug($tenantSlug)?->id
+            : $tenantContext->id();
+
+        if ($resolvedTenantId === null) {
+            $notificationId = $this->paymentGatewayService->extractNotificationId($request);
+            if ($notificationId !== null) {
+                $resolvedTenantId = Order::withoutGlobalScopes()
+                    ->where('payment_gateway_id', (string) $notificationId)
+                    ->value('saas_tenant_id');
+            }
+        }
+
+        $result = $resolvedTenantId !== null
+            ? $tenantContext->runForTenant($resolvedTenantId, fn () => $this->processPaymentWebhookAction->execute($request))
+            : $this->processPaymentWebhookAction->execute($request);
 
         return response()->json($result['payload'], $result['status']);
     }
@@ -152,27 +181,36 @@ class OnlinePaymentController extends Controller
 
         // Check directly with gateway if still pending
         if ($order->status === Order::STATUS_AWAITING_PAYMENT && $order->payment_gateway_id) {
-            try {
-                $gatewayStatus = $this->paymentGatewayService->checkPaymentStatus($order);
+            $pollGateway = function () use ($order, &$gatewayError): void {
+                try {
+                    $gatewayStatus = $this->paymentGatewayService->checkPaymentStatus($order);
 
-                if (
-                    $gatewayStatus &&
-                    ! in_array($gatewayStatus, ['pending', 'in_process']) &&
-                    $gatewayStatus !== $order->online_payment_status
-                ) {
-                    // Webhook may have been delayed — process ANY conclusive status now
-                    $this->paymentGatewayService->handleWebhook([
-                        'type' => 'payment',
-                        'data' => ['id' => $order->payment_gateway_id],
+                    if (
+                        $gatewayStatus &&
+                        ! in_array($gatewayStatus, ['pending', 'in_process']) &&
+                        $gatewayStatus !== $order->online_payment_status
+                    ) {
+                        // Webhook may have been delayed — process ANY conclusive status now
+                        $this->paymentGatewayService->handleWebhook([
+                            'type' => 'payment',
+                            'data' => ['id' => $order->payment_gateway_id],
+                        ]);
+                        $order->refresh();
+                    }
+                } catch (\Throwable $e) {
+                    $gatewayError = true;
+                    Log::error('Gateway polling failed: '.$e->getMessage(), [
+                        'order_id' => $order->id,
+                        'trace' => $e->getTraceAsString(),
                     ]);
-                    $order->refresh();
                 }
-            } catch (\Throwable $e) {
-                $gatewayError = true;
-                Log::error('Gateway polling failed: '.$e->getMessage(), [
-                    'order_id' => $order->id,
-                    'trace' => $e->getTraceAsString(),
-                ]);
+            };
+
+            $tenantContext = app(TenantContext::class);
+            if ($tenantContext->id() === null && ! empty($order->saas_tenant_id)) {
+                $tenantContext->runForTenant((string) $order->saas_tenant_id, $pollGateway);
+            } else {
+                $pollGateway();
             }
         }
 

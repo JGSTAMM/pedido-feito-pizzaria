@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Support\TenantContext;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -12,17 +13,22 @@ class OrderStatusUpdated implements ShouldBroadcastNow
 {
     use InteractsWithSockets, SerializesModels;
 
+    public ?string $tenantId = null;
+
     public function __construct(
         public readonly string $orderId,
         public readonly string $status,
         public readonly string $previousStatus,
         public readonly string $type,
         public readonly ?string $tableId = null,
-    ) {}
+        ?string $tenantId = null,
+    ) {
+        $this->tenantId = $tenantId ?? app(TenantContext::class)->id();
+    }
 
     /**
      * Broadcast to:
-     * - public 'orders' channel  → KDS + Floor overview
+     * - private 'orders.{tenantId}' channel → KDS + Floor overview
      * - public 'order.{id}' channel → Customer order tracking (UUID, not guessable)
      * - private 'tables.{id}' channel → Waiter App (when table order)
      *
@@ -30,8 +36,9 @@ class OrderStatusUpdated implements ShouldBroadcastNow
      */
     public function broadcastOn(): array
     {
+        $ordersChannel = $this->tenantId ? "orders.{$this->tenantId}" : 'orders';
         $channels = [
-            new PrivateChannel('orders'),
+            new PrivateChannel($ordersChannel),
             new Channel("order.{$this->orderId}"),
         ];
 
@@ -58,11 +65,11 @@ class OrderStatusUpdated implements ShouldBroadcastNow
     public function broadcastWith(): array
     {
         return [
-            'order_id'        => $this->orderId,
-            'status'          => $this->status,
+            'order_id' => $this->orderId,
+            'status' => $this->status,
             'previous_status' => $this->previousStatus,
-            'type'            => $this->type,
-            'table_id'        => $this->tableId,
+            'type' => $this->type,
+            'table_id' => $this->tableId,
         ];
     }
 }

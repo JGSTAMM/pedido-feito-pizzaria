@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 // ROTAS PÚBLICAS (com rate limiting)
 // ═══════════════════════════════════════════
 
-Route::middleware(['throttle:public-menu', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class])->group(function () {
+Route::middleware(['throttle:public-menu', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, 'tenant.context'])->group(function () {
     Route::get('/digital-menu', [DigitalMenuController::class, 'index']);
     Route::post('/digital-menu/delivery-quote', [DigitalMenuController::class, 'deliveryQuote']);
     Route::post('/digital-menu/validate-coupon', [MarketingController::class, 'validateCouponApi']);
@@ -32,10 +32,10 @@ Route::middleware(['throttle:public-menu', EncryptCookies::class, AddQueuedCooki
 });
 
 Route::post('/customers/identify', [CustomerIdentityController::class, 'identify'])
-    ->middleware(['throttle:15,1', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class]);
+    ->middleware(['throttle:15,1', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, 'tenant.context']);
 
 // Payment status polling — relaxed throttle to prevent 429 on 5-second intervals
-Route::middleware(['throttle:payment-status', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class])->group(function () {
+Route::middleware(['throttle:payment-status', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, 'tenant.context'])->group(function () {
     Route::get('/orders/{order}/payment-status', [OnlinePaymentController::class, 'paymentStatus']);
 });
 
@@ -43,22 +43,22 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,
 
 // Online Payment (público — o cliente faz o pedido sem login, rate limiter isolado)
 Route::post('/online-orders', [OnlinePaymentController::class, 'store'])
-    ->middleware(['throttle:online-orders', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class]);
+    ->middleware(['throttle:online-orders', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, 'tenant.context']);
 
-Route::post('/payments/webhook', [OnlinePaymentController::class, 'webhook'])
+Route::post('/payments/webhook/{tenantSlug?}', [OnlinePaymentController::class, 'webhook'])
     ->middleware('throttle:60,1');
 
-Route::get('/webhooks/omnichannel', [AiAgentsController::class, 'verifyWebhookChallenge'])
+Route::get('/webhooks/omnichannel/{tenantSlug?}', [AiAgentsController::class, 'verifyWebhookChallenge'])
     ->middleware('throttle:120,1');
-Route::post('/webhooks/omnichannel', [AiAgentsController::class, 'webhookOmnichannel'])
-    ->middleware('throttle:120,1');
-
-Route::get('/webhooks/coexy', [AiAgentsController::class, 'verifyWebhookChallenge'])
-    ->middleware('throttle:120,1');
-Route::post('/webhooks/coexy', [AiAgentsController::class, 'webhookOmnichannel'])
+Route::post('/webhooks/omnichannel/{tenantSlug?}', [AiAgentsController::class, 'webhookOmnichannel'])
     ->middleware('throttle:120,1');
 
-Route::post('/webhooks/marketplace', [MarketplaceWebhookController::class, 'receive'])
+Route::get('/webhooks/coexy/{tenantSlug?}', [AiAgentsController::class, 'verifyWebhookChallenge'])
+    ->middleware('throttle:120,1');
+Route::post('/webhooks/coexy/{tenantSlug?}', [AiAgentsController::class, 'webhookOmnichannel'])
+    ->middleware('throttle:120,1');
+
+Route::post('/webhooks/marketplace/{tenantSlug?}', [MarketplaceWebhookController::class, 'receive'])
     ->middleware('throttle:120,1');
 
 // ═══════════════════════════════════════════
@@ -69,7 +69,7 @@ Route::middleware('throttle:print-agent')->group(function () {
     Route::post('/print-agent/jobs/{printJob}/ack', [PrintAgentController::class, 'ack']);
 });
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/user', function (Request $request) {
         return $request->user();

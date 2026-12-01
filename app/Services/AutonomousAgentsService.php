@@ -197,7 +197,7 @@ class AutonomousAgentsService
     public function toggleAutonomy(string $agentId): AiAgentConfig
     {
         $this->getSyncedAgents();
-        $config = AiAgentConfig::findOrFail($agentId);
+        $config = AiAgentConfig::where('agent_id', $agentId)->firstOrFail();
         $config->update([
             'is_autonomous' => ! $config->is_autonomous,
         ]);
@@ -212,7 +212,7 @@ class AutonomousAgentsService
     {
         $this->getSyncedAgents();
         $settings = StoreSetting::current();
-        $config = AiAgentConfig::find($agentId);
+        $config = AiAgentConfig::where('agent_id', $agentId)->first();
 
         switch ($agentId) {
             case 'bia':

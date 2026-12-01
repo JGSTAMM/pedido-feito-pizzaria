@@ -2,17 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 class CategoryStatus extends Model
 {
-    protected $primaryKey = 'category_name';
-
-    public $incrementing = false;
-
-    protected $keyType = 'string';
+    use BelongsToTenant, HasUuids;
 
     protected $fillable = [
+        'saas_tenant_id',
         'category_name',
         'is_active',
     ];

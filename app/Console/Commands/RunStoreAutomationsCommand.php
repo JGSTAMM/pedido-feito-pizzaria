@@ -4,14 +4,17 @@ namespace App\Console\Commands;
 
 use App\Models\AbandonedCart;
 use App\Models\MarketingCampaign;
+use App\Models\SaasTenant;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
 use App\Services\IfoodIntegrationService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
 use App\Services\WhatsAppDispatchService;
+use App\Support\TenantContext;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 class RunStoreAutomationsCommand extends Command
 {
@@ -25,6 +28,55 @@ class RunStoreAutomationsCommand extends Command
         MetaAdsService $metaAdsService,
         IfoodIntegrationService $ifoodService,
     ): int {
+        $totals = [
+            'carts' => 0,
+            'campaigns' => 0,
+            'posts' => 0,
+            'ads' => 0,
+            'ifood_orders' => 0,
+        ];
+
+        $tenants = Schema::hasTable('saas_tenants')
+            ? SaasTenant::whereIn('subscription_status', ['trial', 'active', 'past_due'])->get()
+            : collect();
+
+        if ($tenants->isNotEmpty()) {
+            $tenantContext = app(TenantContext::class);
+            foreach ($tenants as $tenant) {
+                $metrics = $tenantContext->runForTenant($tenant, fn () => $this->runAutomationsForCurrentScope(
+                    $dispatchService,
+                    $socialPublishService,
+                    $metaAdsService,
+                    $ifoodService,
+                ));
+
+                foreach ($totals as $k => $v) {
+                    $totals[$k] += $metrics[$k];
+                }
+            }
+        } else {
+            $totals = $this->runAutomationsForCurrentScope(
+                $dispatchService,
+                $socialPublishService,
+                $metaAdsService,
+                $ifoodService,
+            );
+        }
+
+        $this->info("Automations complete: carts={$totals['carts']}, campaigns={$totals['campaigns']}, posts={$totals['posts']}, ads={$totals['ads']}, ifood_orders={$totals['ifood_orders']}");
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * @return array{carts: int, campaigns: int, posts: int, ads: int, ifood_orders: int}
+     */
+    private function runAutomationsForCurrentScope(
+        WhatsAppDispatchService $dispatchService,
+        MetaSocialPublishService $socialPublishService,
+        MetaAdsService $metaAdsService,
+        IfoodIntegrationService $ifoodService,
+    ): array {
         $settings = StoreSetting::current();
         $cartsRecovered = 0;
         $campaignsSent = 0;
@@ -88,8 +140,9 @@ class RunStoreAutomationsCommand extends Command
 
         // 4. Periodic Meta Ads Insights Sync (every 15 min)
         if ($metaAdsService->isConfigured($settings)) {
+            $lockKey = app(TenantContext::class)->cacheKey('pf_meta_insights_sync_lock');
             $shouldSync = $this->option('force-sync')
-                || Cache::add('pf_meta_insights_sync_lock', true, now()->addMinutes(15));
+                || Cache::add($lockKey, true, now()->addMinutes(15));
 
             if ($shouldSync) {
                 $syncResult = $metaAdsService->syncAllInsights($settings);
@@ -103,8 +156,12 @@ class RunStoreAutomationsCommand extends Command
             $ifoodImported = (int) ($pollResult['orders_imported'] ?? 0);
         }
 
-        $this->info("Automations complete: carts={$cartsRecovered}, campaigns={$campaignsSent}, posts={$postsPublished}, ads={$adsSynced}, ifood_orders={$ifoodImported}");
-
-        return self::SUCCESS;
+        return [
+            'carts' => $cartsRecovered,
+            'campaigns' => $campaignsSent,
+            'posts' => $postsPublished,
+            'ads' => $adsSynced,
+            'ifood_orders' => $ifoodImported,
+        ];
     }
 }

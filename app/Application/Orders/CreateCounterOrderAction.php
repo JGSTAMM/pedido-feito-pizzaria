@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\LoyaltyService;
 use App\Services\PaymentGatewayService;
 use App\Services\PizzaPriceService;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -175,7 +176,7 @@ class CreateCounterOrderAction
                     }
                 }
 
-                Cache::forget('dashboard_stats');
+                Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 
                 return $order;
             });
