@@ -21,26 +21,214 @@
         : ($isPublicMenu ? '/manifest.webmanifest?v=2' : '/manifest-staff.webmanifest?v=1');
     $themeColor = $isWaiterApp ? '#8B5CF6' : ($isLandingPage ? '#7C3AED' : '#0D0D12');
     $appleTitle = $isWaiterApp ? 'Garçom' : 'Pedido Feito';
-    $baseUrl = rtrim(config('app.url', 'https://pedidofeito.tech'), '/');
+    $baseUrl = rtrim(config('app.url', 'https://www.pedidofeito.tech'), '/');
     $canonicalUrl = $baseUrl . (request()->getPathInfo() === '/' ? '/' : request()->getPathInfo());
     $seoTitle = $customSeoTitle ?? ($isLandingPage
-        ? 'Pedido Feito 2.0 | Sistema de Delivery, Salão e IA'
+        ? 'Sistema para Delivery, Cardápio Digital e IA | Pedido Feito'
         : ($isAuthPage
             ? 'Entrar no Pedido Feito | Painel Delivery, Salão e IA 2.0'
             : 'Pedido Feito 2.0 | Cardápio Digital Online e Delivery'));
     $seoDescription = $customSeoDescription ?? ($isLandingPage
-        ? 'Sistema de delivery próprio, cardápio digital, PDV, salão e agentes de IA no WhatsApp com 0% de comissão em Torres-RS por Pixirica Tecnologias.'
+        ? 'Sistema para restaurante, pizzaria e delivery próprio com cardápio digital 0% comissão, PDV, salão, KDS e IA no WhatsApp em Torres-RS. Pixirica Tecnologias.'
         : ($isAuthPage
             ? 'Acesse o painel Pedido Feito por e-mail ou celular para gerenciar delivery, PDV, cozinha, mesas e agentes de IA. Pixirica Tecnologias.'
             : 'Faça seu pedido online pelo Cardápio Digital Pedido Feito com pagamento via PIX instantâneo, entrega rápida, retirada e cashback. Pixirica Tecnologias.'));
+    $seoKeywords = $customSeoKeywords ?? ($isLandingPage
+        ? 'sistema para delivery, sistema para restaurante, sistema para pizzaria, cardápio digital sem comissão, pdv frente de caixa, atendimento whatsapp ia, kds cozinha, gestão de salão, torres rs, pixirica tecnologias'
+        : 'cardápio digital online, pedido online pix, delivery pizzaria, entrega rápida, pedido feito 2.0');
     $ogCover = $baseUrl . '/images/og-cover.jpg';
     $ogSquare = $baseUrl . '/images/og-square.jpg';
+
+    $googleSiteVerification = config('services.seo.google_site_verification');
+    $ga4Id = config('services.seo.ga4_measurement_id');
+    $gbpMapsUrl = config('services.seo.gbp_maps_url');
+    $gbpStreet = config('services.seo.gbp_street');
+    $gbpPostalCode = config('services.seo.gbp_postal_code');
+    $gbpCity = config('services.seo.gbp_city', 'Torres');
+    $gbpState = config('services.seo.gbp_state', 'RS');
+    $gbpLat = config('services.seo.gbp_lat', '-29.3389');
+    $gbpLng = config('services.seo.gbp_lng', '-49.7267');
+
+    $orgAddress = array_filter([
+        '@type' => 'PostalAddress',
+        'streetAddress' => $gbpStreet ?: null,
+        'postalCode' => $gbpPostalCode ?: null,
+        'addressLocality' => $gbpCity,
+        'addressRegion' => $gbpState,
+        'addressCountry' => 'BR',
+    ]);
+
+    $graphNodes = [
+        array_filter([
+            '@type' => 'Organization',
+            '@id' => $baseUrl . '/#organization',
+            'name' => 'Pedido Feito',
+            'alternateName' => 'Pedido Feito 2.0',
+            'url' => $baseUrl . '/',
+            'logo' => $baseUrl . '/icon.png',
+            'sameAs' => $gbpMapsUrl ? [$gbpMapsUrl] : null,
+            'contactPoint' => [
+                '@type' => 'ContactPoint',
+                'telephone' => '+55-51-99700-4459',
+                'contactType' => 'customer service',
+                'areaServed' => 'BR',
+                'availableLanguage' => ['Portuguese', 'English', 'Spanish'],
+            ],
+            'address' => $orgAddress,
+            'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+            'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+        ]),
+        [
+            '@type' => 'WebSite',
+            '@id' => $baseUrl . '/#website',
+            'url' => $baseUrl . '/',
+            'name' => 'Pedido Feito 2.0 — Sistema de Delivery, Salão e IA',
+            'inLanguage' => 'pt-BR',
+            'potentialAction' => [
+                '@type' => 'SearchAction',
+                'target' => $baseUrl . '/funcionalidades/{search_term_string}',
+                'query-input' => 'required name=search_term_string',
+            ],
+            'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+            'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+        ],
+    ];
+
+    if ($isLandingPage) {
+        $graphNodes[] = array_filter([
+            '@type' => 'LocalBusiness',
+            '@id' => $baseUrl . '/#localbusiness',
+            'name' => 'Pedido Feito 2.0 — Pixirica Tecnologias',
+            'image' => $ogCover,
+            'url' => $baseUrl . '/',
+            'telephone' => '+55-51-99700-4459',
+            'priceRange' => 'R$ 120 - R$ 300',
+            'address' => $orgAddress,
+            'geo' => [
+                '@type' => 'GeoCoordinates',
+                'latitude' => (float) $gbpLat,
+                'longitude' => (float) $gbpLng,
+            ],
+            'hasMap' => $gbpMapsUrl ?: null,
+            'areaServed' => [
+                ['@type' => 'City', 'name' => $gbpCity],
+                ['@type' => 'State', 'name' => 'Rio Grande do Sul'],
+                ['@type' => 'Country', 'name' => 'Brasil'],
+            ],
+            'openingHoursSpecification' => [
+                '@type' => 'OpeningHoursSpecification',
+                'dayOfWeek' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+                'opens' => '08:00',
+                'closes' => '22:00',
+            ],
+            'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+            'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+        ]);
+
+        $graphNodes[] = [
+            '@type' => 'SoftwareApplication',
+            '@id' => $baseUrl . '/#software',
+            'name' => 'Pedido Feito 2.0',
+            'applicationCategory' => 'BusinessApplication',
+            'operatingSystem' => 'Web, Windows, Linux, Android, iOS',
+            'url' => $baseUrl . '/',
+            'image' => $ogCover,
+            'featureList' => 'Cardápio Digital Próprio 0% Comissão, Atendimento WhatsApp 24h com IA, PDV Frente de Caixa, Mapa de Salão e QR Mesa, App Garçom, KDS Cozinha, Despacho GPS Motoboys, Blindagem de Caixa Box Lock, Calculadora CMV, Cashback e Cupons, Integração PIX Mercado Pago e iFood',
+            'offers' => [
+                '@type' => 'AggregateOffer',
+                'lowPrice' => '120.00',
+                'highPrice' => '300.00',
+                'priceCurrency' => 'BRL',
+                'offerCount' => '3',
+                'description' => 'Plano Único por faturamento de R$ 120 a R$ 300/mês com 15 dias grátis e 0% de comissão por pedido',
+            ],
+            'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+            'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+        ];
+
+        $graphNodes[] = [
+            '@type' => 'FAQPage',
+            '@id' => $baseUrl . '/#faq',
+            'mainEntity' => [
+                [
+                    '@type' => 'Question',
+                    'name' => 'O Pedido Feito cobra comissão por pedido no cardápio digital?',
+                    'acceptedAnswer' => [
+                        '@type' => 'Answer',
+                        'text' => 'Não. Todos os pedidos feitos pelo seu cardápio digital próprio ou pelo WhatsApp têm 0% de comissão. Você paga apenas o Plano Único mensal conforme o faturamento (de R$ 120 a no máximo R$ 300/mês).',
+                    ],
+                ],
+                [
+                    '@type' => 'Question',
+                    'name' => 'Como funciona o atendimento automático no WhatsApp com IA?',
+                    'acceptedAnswer' => [
+                        '@type' => 'Answer',
+                        'text' => 'A Maya IA atende seus clientes 24 horas por dia no WhatsApp oficial (Coexy/Meta), entende áudios e textos, monta pizzas com múltiplos sabores, sugere adicionais, envia o PIX dinâmico e lança o pedido direto no Kanban e no KDS.',
+                    ],
+                ],
+                [
+                    '@type' => 'Question',
+                    'name' => 'O sistema funciona para salão, garçom, PDV e impressão térmica?',
+                    'acceptedAnswer' => [
+                        '@type' => 'Answer',
+                        'text' => 'Sim. O Pedido Feito 2.0 inclui Mapa Visual de Salão, App do Garçom, QR Code na mesa, PDV balcão, KDS para cozinha e Agente de Impressão ESC/POS compatível com impressoras térmicas 58mm e 80mm USB ou TCP/IP.',
+                    ],
+                ],
+                [
+                    '@type' => 'Question',
+                    'name' => 'Posso testar gratuitamente antes de contratar?',
+                    'acceptedAnswer' => [
+                        '@type' => 'Answer',
+                        'text' => 'Sim, você tem 15 dias de teste gratuito com todos os recursos e os 11 agentes de IA liberados, sem precisar cadastrar cartão de crédito e sem multa de cancelamento.',
+                    ],
+                ],
+            ],
+        ];
+
+        if (! empty($customBreadcrumbs) && is_array($customBreadcrumbs)) {
+            $graphNodes[] = [
+                '@type' => 'BreadcrumbList',
+                'itemListElement' => collect($customBreadcrumbs)->values()->map(fn ($b, $idx) => [
+                    '@type' => 'ListItem',
+                    'position' => $idx + 1,
+                    'name' => $b['name'],
+                    'item' => $b['url'],
+                ])->all(),
+            ];
+        }
+    } elseif ($isPublicMenu) {
+        $graphNodes[] = [
+            '@type' => 'FAQPage',
+            '@id' => $baseUrl . '/#faq',
+            'mainEntity' => [
+                [
+                    '@type' => 'Question',
+                    'name' => 'Como montar uma pizza com múltiplos sabores no cardápio digital?',
+                    'acceptedAnswer' => [
+                        '@type' => 'Answer',
+                        'text' => 'Selecione a opção de montar pizza, escolha o tamanho Grande (até 3 sabores) ou Broto, personalize os ingredientes por fração e adicione borda recheada opcional.',
+                    ],
+                ],
+                [
+                    '@type' => 'Question',
+                    'name' => 'Quais formas de pagamento estão disponíveis no pedido online?',
+                    'acceptedAnswer' => [
+                        '@type' => 'Answer',
+                        'text' => 'Aceitamos PIX dinâmico online com confirmação automática, cartão de crédito e opções presenciais na entrega ou retirada conforme configuração da loja.',
+                    ],
+                ],
+            ],
+        ];
+    }
 @endphp
 <!DOCTYPE html>
 <html class="dark" lang="pt-BR">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    @if (! empty($googleSiteVerification))
+        <meta name="google-site-verification" content="{{ $googleSiteVerification }}" />
+    @endif
     <script>
         (function() {
             try {
@@ -61,10 +249,11 @@
 
     <title data-inertia>{{ $seoTitle }}</title>
     <meta name="description" content="{{ $seoDescription }}" />
+    <meta name="keywords" content="{{ $seoKeywords }}" />
     <meta name="author" content="Pixirica Tecnologias" />
     <meta name="creator" content="Pixirica Tecnologias" />
     <meta name="publisher" content="Pixirica Tecnologias" />
-    <meta name="robots" content="{{ $isSeoIndexable ? 'index, follow' : 'noindex, nofollow' }}" />
+    <meta name="robots" content="{{ $isSeoIndexable ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1' : 'noindex, nofollow' }}" />
 
     @if ($isSeoIndexable)
         <link rel="canonical" href="{{ $canonicalUrl }}" />
@@ -72,10 +261,10 @@
         <link rel="alternate" hreflang="x-default" href="{{ $canonicalUrl }}" />
 
         {{-- Geo-SEO Local --}}
-        <meta name="geo.region" content="BR-RS" />
-        <meta name="geo.placename" content="Torres, Rio Grande do Sul, Brasil" />
-        <meta name="geo.position" content="-29.3389;-49.7267" />
-        <meta name="ICBM" content="-29.3389, -49.7267" />
+        <meta name="geo.region" content="BR-{{ $gbpState }}" />
+        <meta name="geo.placename" content="{{ $gbpCity }}, Rio Grande do Sul, Brasil" />
+        <meta name="geo.position" content="{{ $gbpLat }};{{ $gbpLng }}" />
+        <meta name="ICBM" content="{{ $gbpLat }}, {{ $gbpLng }}" />
 
         {{-- OpenGraph (WhatsApp / Instagram / Facebook / LinkedIn) --}}
         <meta property="og:type" content="website" />
@@ -113,97 +302,48 @@
     <meta name="apple-mobile-web-app-title" content="{{ $appleTitle }}" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-    {{-- Google Fonts: DM Sans, Fraunces (Editorial Italic), JetBrains Mono & Work Sans --}}
+    {{-- Non-blocking Google Fonts & Material Symbols --}}
     <link href="https://fonts.googleapis.com" rel="preconnect" />
     <link crossorigin href="https://fonts.gstatic.com" rel="preconnect" />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,500;1,9..144,600&family=JetBrains+Mono:wght@500;600&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,500;1,9..144,600&family=JetBrains+Mono:wght@500;600&family=Work+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+        media="print"
+        onload="this.media='all'"
+    />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+        rel="stylesheet"
+        media="print"
+        onload="this.media='all'"
+    />
+    <noscript>
+        <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,500;1,9..144,600&family=JetBrains+Mono:wght@500;600&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+    </noscript>
 
-    {{-- Material Symbols Outlined Icons --}}
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+    @if ($isSeoIndexable && ! empty($ga4Id))
+        <script async src="https://www.googletagmanager.com/gtag/js?id={{ $ga4Id }}"></script>
+        <script>
+            window.dataLayer = window.dataLayer || [];
+            function gtag(){dataLayer.push(arguments);}
+            gtag('js', new Date());
+            gtag('config', '{{ $ga4Id }}', { send_page_view: true });
+            window.pfTrackEvent = function(eventName, params) {
+                try {
+                    if (typeof window.gtag === 'function') {
+                        window.gtag('event', eventName, params || {});
+                    }
+                } catch (e) {}
+            };
+        </script>
+    @endif
 
     @if ($isPublicMenu)
         <script type="application/ld+json">
         {!! json_encode([
             '@context' => 'https://schema.org',
-            '@graph' => [
-                [
-                    '@type' => 'Organization',
-                    '@id' => $baseUrl . '/#organization',
-                    'name' => 'Pedido Feito',
-                    'url' => $baseUrl . '/',
-                    'logo' => $baseUrl . '/icon.png',
-                    'contactPoint' => [
-                        '@type' => 'ContactPoint',
-                        'telephone' => '+55-51-99700-4459',
-                        'contactType' => 'customer service',
-                        'areaServed' => 'BR',
-                        'availableLanguage' => ['Portuguese', 'English', 'Spanish'],
-                    ],
-                    'address' => [
-                        '@type' => 'PostalAddress',
-                        'addressLocality' => 'Torres',
-                        'addressRegion' => 'RS',
-                        'addressCountry' => 'BR',
-                    ],
-                    'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
-                    'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
-                ],
-                [
-                    '@type' => 'WebSite',
-                    '@id' => $baseUrl . '/#website',
-                    'url' => $baseUrl . '/',
-                    'name' => 'Pedido Feito 2.0 — Sistema de Delivery, Salão e IA',
-                    'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
-                    'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
-                ],
-                [
-                    '@type' => 'SoftwareApplication',
-                    '@id' => $baseUrl . '/#software',
-                    'name' => 'Pedido Feito 2.0',
-                    'applicationCategory' => 'BusinessApplication',
-                    'operatingSystem' => 'Web, Android, iOS',
-                    'url' => $baseUrl . '/',
-                    'image' => $ogCover,
-                    'offers' => [
-                        '@type' => 'Offer',
-                        'price' => '0',
-                        'priceCurrency' => 'BRL',
-                        'description' => 'Teste gratuito por 15 dias com 0% de comissão por pedido',
-                    ],
-                    'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
-                    'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
-                ],
-                [
-                    '@type' => 'FAQPage',
-                    '@id' => $baseUrl . '/#faq',
-                    'mainEntity' => [
-                        [
-                            '@type' => 'Question',
-                            'name' => 'Como montar uma pizza com múltiplos sabores no cardápio digital?',
-                            'acceptedAnswer' => [
-                                '@type' => 'Answer',
-                                'text' => 'Selecione a opção de montar pizza, escolha o tamanho Grande (até 3 sabores) ou Broto (1 sabor), personalize os ingredientes por fração e adicione borda recheada opcional.',
-                            ],
-                        ],
-                        [
-                            '@type' => 'Question',
-                            'name' => 'Quais formas de pagamento estão disponíveis no pedido online?',
-                            'acceptedAnswer' => [
-                                '@type' => 'Answer',
-                                'text' => 'Aceitamos PIX dinâmico online com confirmação automática, cartão de crédito e opções presenciais na entrega ou retirada conforme configuração da loja.',
-                            ],
-                        ],
-                        [
-                            '@type' => 'Question',
-                            'name' => 'Como acompanhar o status do pedido após finalizar?',
-                            'acceptedAnswer' => [
-                                '@type' => 'Answer',
-                                'text' => 'Após confirmar o pedido, você acompanha em tempo real as etapas de recebimento, preparo na cozinha e entrega diretamente pela página de pedidos.',
-                            ],
-                        ],
-                    ],
-                ],
-            ],
+            '@graph' => $graphNodes,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
         </script>
     @endif
@@ -217,23 +357,33 @@
     @if ($isPublicMenu)
         <noscript>
             <section aria-label="Informações do Pedido Feito">
-                <h2>Pedido Feito 2.0 — Sistema de Delivery, Salão, PDV e IA</h2>
-                <p>Plataforma completa para restaurantes e pizzarias com cardápio digital próprio (0% de comissão), pagamento via PIX online, PDV, salão, KDS e 11 agentes de IA.</p>
+                <h1>Pedido Feito 2.0 — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA</h1>
+                <p>Plataforma completa para restaurantes, pizzarias, hamburguerias e lanchonetes operarem com canal próprio de vendas (0% de comissão), atendimento automatizado no WhatsApp 24h com IA, PDV frente de caixa, mapa visual de salão com QR Code por mesa, App do Garçom, monitor de cozinha KDS, despacho com GPS para motoboys, blindagem financeira de caixa (Box Lock) e calculadora de CMV.</p>
+                <h2>Principais Recursos do Sistema para Restaurantes e Pizzarias</h2>
                 <ul>
-                    <li>Cardápio digital próprio com montador de pizzas, cupons e cashback.</li>
-                    <li>Delivery por bairro, retirada no balcão e consumo na mesa com QR Code.</li>
-                    <li>Acompanhamento de preparo em tempo real no KDS e despacho para motoboys.</li>
+                    <li>Cardápio digital próprio multilíngue (Português, Inglês e Espanhol) com montador de pizzas até 3 sabores, bordas recheadas, cupons inteligentes e cashback automático.</li>
+                    <li>Atendimento 24h no WhatsApp com a Maya IA: interpreta áudios e textos, sugere adicionais, gera PIX dinâmico Mercado Pago e lança o pedido direto no Gestor Kanban e no KDS.</li>
+                    <li>Gestão completa de salão e balcão: PDV ágil, mapa de mesas, comanda eletrônica no celular do garçom, taxa de serviço opcional e impressão térmica ESC/POS em 58mm ou 80mm.</li>
+                    <li>Time de 11 Agentes de IA integrados: Maya (WhatsApp), Bia (Gestora), Clara (Cardápio), Enzo (Checkout), Lucas (KDS), Theo (Meta Ads), Samuel (Motoboys), Lorena (Recuperação), Davi (Financeiro/CMV), Otávio (Salão) e Rafael (Suporte).</li>
+                    <li>Plano Único transparente por faturamento: mínimo de R$ 120/mês até R$ 3.000 de faturamento, 4% entre R$ 3.000 e R$ 7.500, e teto fixo de R$ 300/mês com 15 dias grátis e 0% de comissão.</li>
                 </ul>
+                <h2>Comparativo: Canal Próprio Pedido Feito 2.0 vs Marketplaces</h2>
                 <table>
                     <thead>
-                        <tr><th>Módulo</th><th>Benefício</th><th>Comissão</th></tr>
+                        <tr><th>Recurso Operacional</th><th>Pedido Feito 2.0</th><th>Marketplaces Tradicionais</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Cardápio Digital &amp; Delivery</td><td>Canal próprio com PIX instantâneo</td><td>0%</td></tr>
-                        <tr><td>PDV, Salão &amp; 11 IAs</td><td>Operação completa e atendimento 24h</td><td>0%</td></tr>
+                        <tr><td>Comissão por pedido próprio</td><td>0% de comissão</td><td>12% a 27% por pedido</td></tr>
+                        <tr><td>Atendimento WhatsApp 24h com IA</td><td>Nativo (Maya IA + Coexy/Meta)</td><td>Não possui</td></tr>
+                        <tr><td>PDV, Salão, QR Mesa, Garçom e KDS</td><td>Tudo integrado em tempo real</td><td>Não possui</td></tr>
+                        <tr><td>Blindagem de Caixa (Box Lock) e CMV</td><td>Auditoria e controle de margem</td><td>Não possui</td></tr>
+                        <tr><td>Base de clientes, Cashback e Disparos</td><td>100% do restaurante</td><td>Base retida na plataforma</td></tr>
                     </tbody>
                 </table>
-                <p>Desenvolvido por Pixirica Tecnologias.</p>
+                <h2>Perguntas Frequentes (FAQ)</h2>
+                <p><strong>O Pedido Feito cobra taxa por pedido?</strong> Não. Todos os pedidos no cardápio digital próprio e no WhatsApp têm 0% de comissão.</p>
+                <p><strong>Posso testar grátis antes de assinar?</strong> Sim, são 15 dias grátis sem cartão de crédito e sem multa de cancelamento.</p>
+                <p><strong>Onde fica a sede e qual o contato?</strong> Desenvolvido por Pixirica Tecnologias em Torres - RS, Brasil. Atendimento via WhatsApp: +55 (51) 99700-4459.</p>
             </section>
         </noscript>
     @endif

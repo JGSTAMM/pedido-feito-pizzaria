@@ -19,73 +19,90 @@ class LandingController extends Controller
         'time-de-agentes' => [
             'title' => 'Time de 11 Agentes IA no Delivery | Pedido Feito 2.0',
             'description' => 'Conheça os 11 agentes de IA do Pedido Feito 2.0 que automatizam WhatsApp, tráfego pago, KDS, motoboys e caixa blindado por Pixirica Tecnologias.',
+            'keywords' => 'agentes de ia para restaurante, automação delivery ia, atendimento whatsapp ia restaurante, gestor ia pizzaria, sistema ia food service, pedido feito 2.0',
         ],
         'atendimento-whatsapp' => [
             'title' => 'Atendimento WhatsApp IA 24h | Pedido Feito 2.0 Brasil',
             'description' => 'Atendimento automático no WhatsApp 24h com a Maya IA: entende áudios, sugere adicionais, fecha pedidos e envia PIX sem botão. Pixirica Tecnologias.',
+            'keywords' => 'robô atendimento whatsapp restaurante, bot whatsapp pizzaria, pedido automático whatsapp ia, api oficial whatsapp delivery, maya ia pedido feito',
         ],
         'cardapio-digital' => [
             'title' => 'Cardápio Digital Próprio 0% Taxa | Pedido Feito 2.0',
             'description' => 'Venda no seu cardápio digital sem pagar comissão por pedido, com montador de pizzas até 3 sabores, PIX instantâneo e cashback. Pixirica Tecnologias.',
+            'keywords' => 'cardápio digital próprio sem comissão, cardápio online pizzaria, sistema delivery sem taxa, montador de pizza online, cardápio digital pix',
         ],
         'trafego-pago' => [
             'title' => 'Tráfego Pago Local com Meta Ads | Pedido Feito 2.0',
             'description' => 'Atraia clientes novos no Instagram e Facebook com gestão do Theo IA, rastreamento Meta Pixel, GTM e pedidos diretos sem comissão. Pixirica Tecnologias.',
+            'keywords' => 'tráfego pago para delivery, meta ads restaurante, pixel facebook cardápio digital, anúncios instagram pizzaria, capi meta ads delivery',
         ],
         'disparos-whatsapp' => [
             'title' => 'Disparos no WhatsApp com IA | Pedido Feito 2.0 Brasil',
             'description' => 'Envie campanhas segmentadas no WhatsApp com o nome de cada cliente e cupom rastreável para multiplicar recompras no seu delivery. Pixirica Tecnologias.',
+            'keywords' => 'disparos whatsapp restaurante, campanha whatsapp delivery, remarketing clientes pizzaria, crm whatsapp food service, aumentar recompra delivery',
         ],
         'recuperador-clientes' => [
             'title' => 'Recuperador Automático Clientes | Pedido Feito 2.0',
             'description' => 'Identifique clientes inativos há mais de 15 dias e reative vendas automaticamente com cashback e cupons no WhatsApp pela Lorena IA. Pixirica Tecnologias.',
+            'keywords' => 'recuperar clientes inativos restaurante, reativação whatsapp delivery, carrinho abandonado cardápio digital, fidelização clientes pizzaria',
         ],
         'programa-fidelidade' => [
             'title' => 'Fidelidade e Cashback Automático | Pedido Feito 2.0',
             'description' => 'Crie seu programa de cashback e pontuação por real gasto para fidelizar clientes sem planilhas direto no seu canal próprio. Pixirica Tecnologias.',
+            'keywords' => 'programa fidelidade restaurante, cashback cardápio digital, pontos para pizzaria, retenção clientes delivery próprio',
         ],
         'cupons-inteligentes' => [
             'title' => 'Cupons com Margem Protegida | Pedido Feito 2.0 Brasil',
             'description' => 'Gere cupons percentuais, fixos ou de frete grátis com pedido mínimo e limite de uso para vender mais protegendo seu lucro. Pixirica Tecnologias.',
+            'keywords' => 'cupom desconto cardápio digital, frete grátis delivery próprio, promoção restaurante margem lucro, cupom primeira compra pizzaria',
         ],
         'relatorios-lucro' => [
             'title' => 'Relatórios de Lucro e Box Lock | Pedido Feito 2.0 App',
             'description' => 'Audite CMV, lucro líquido real e proteja seu caixa com sangria, suprimento e fechamento blindado pelo Davi IA financeiro. Pixirica Tecnologias.',
+            'keywords' => 'controle financeiro restaurante, blindagem de caixa pdv, fechamento de caixa pizzaria, relatório cmv restaurante, lucro líquido delivery',
         ],
         'gestor-pedidos' => [
             'title' => 'Gestor Kanban KDS e Motoboys GPS | Pedido Feito 2.0',
             'description' => 'Controle seu delivery em 5 etapas ao vivo, tela KDS na cozinha e despacho para motoboys com link GPS direto no WhatsApp. Pixirica Tecnologias.',
+            'keywords' => 'gestor de pedidos kanban, kds monitor cozinha restaurante, aplicativo motoboy entrega gps, controle entregas delivery, despacho motoboy whatsapp',
         ],
         'gestao-restaurante' => [
             'title' => 'Gestão de Salão QR Mesa e PDV | Pedido Feito 2.0 Brasil',
             'description' => 'Opere salão com mapa visual de mesas, App do Garçom, QR Code por mesa, divisão de 10% e impressão térmica ESC/POS rápida. Pixirica Tecnologias.',
+            'keywords' => 'sistema pdv frente de caixa restaurante, mapa de mesas salão, comanda eletrônica garçom, cardápio qr code mesa, impressão térmica esc pos',
         ],
     ];
 
     public const PAGE_SEO = [
         'home' => [
-            'title' => 'Pedido Feito 2.0 | Sistema de Delivery, Salão e IA',
-            'description' => 'Sistema de delivery próprio, cardápio digital, PDV, salão e agentes de IA no WhatsApp com 0% de comissão em Torres-RS por Pixirica Tecnologias.',
+            'title' => 'Sistema para Delivery, Cardápio Digital e IA | Pedido Feito',
+            'description' => 'Sistema para restaurante, pizzaria e delivery próprio com cardápio digital 0% comissão, PDV, salão, KDS e IA no WhatsApp em Torres-RS. Pixirica Tecnologias.',
+            'keywords' => 'sistema para delivery, sistema para restaurante, sistema para pizzaria, cardápio digital sem comissão, pdv frente de caixa restaurante, atendimento whatsapp ia, kds cozinha, gestão de salão qr mesa, calculadora cmv, torres rs, pixirica tecnologias',
         ],
         'plans' => [
-            'title' => 'Plano Único por Faturamento | Pedido Feito 2.0 Brasil',
+            'title' => 'Preços e Plano Único Sem Comissão | Pedido Feito 2.0 Brasil',
             'description' => 'Confira o Plano Único transparente do Pedido Feito 2.0 de R$ 120 até o teto de R$ 300/mês com todos os recursos e 0% de comissão. Pixirica Tecnologias.',
+            'keywords' => 'preço sistema delivery, plano único cardápio digital, sistema restaurante sem comissão, software pizzaria mensalidade fixa, alternativa ifood sem taxa',
         ],
         'cmv' => [
-            'title' => 'Calculadora de CMV Grátis Online | Pedido Feito 2.0',
+            'title' => 'Calculadora de CMV Grátis para Restaurante | Pedido Feito',
             'description' => 'Calcule o CMV percentual e total do seu restaurante grátis, descubra sua margem real de lucro e simule economia sem comissões. Pixirica Tecnologias.',
+            'keywords' => 'calculadora cmv grátis, como calcular cmv restaurante, custo mercadoria vendida pizzaria, margem de lucro food service, ficha técnica restaurante',
         ],
         'integrations' => [
             'title' => 'Integrações Delivery WhatsApp PDV | Pedido Feito 2.0',
             'description' => 'Conecte WhatsApp IA, PIX Mercado Pago, iFood, 99Food, Google Maps, Meta Pixel, GTM e impressoras térmicas ESC/POS no Pedido Feito. Pixirica Tecnologias.',
+            'keywords' => 'integração mercado pago pix delivery, integração ifood pdv, impressora térmica esc pos restaurante, meta pixel cardápio digital, google analytics delivery',
         ],
         'about' => [
             'title' => 'Sobre o Pedido Feito 2.0 | Pixirica Tecnologias Brasil',
             'description' => 'Conheça a história, a identidade visual Rubber Hose e os pilares do sistema Pedido Feito 2.0 desenvolvido em Torres-RS por Pixirica Tecnologias.',
+            'keywords' => 'pixirica tecnologias torres rs, sobre pedido feito 2.0, empresa tecnologia food service rio grande do sul, software gestão restaurantes brasil',
         ],
         'partners' => [
             'title' => 'Restaurantes Parceiros Oficiais | Pedido Feito 2.0',
             'description' => 'Veja restaurantes e pizzarias que automatizaram salão e delivery com 0% de comissão usando o Pedido Feito 2.0 por Pixirica Tecnologias.',
+            'keywords' => 'restaurantes parceiros pedido feito, sr e sra lucchese pizzaria torres, case sucesso delivery próprio, pizzarias usando pedido feito',
         ],
     ];
 
@@ -174,11 +191,25 @@ class LandingController extends Controller
 
     private function renderLandingPage(string $component, array $seo, array $extraProps = []): Response
     {
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $path = request()->getPathInfo();
+        $breadcrumbs = [
+            ['name' => 'Início', 'url' => $baseUrl.'/'],
+        ];
+        if ($path !== '/') {
+            if (str_starts_with($path, '/funcionalidades/')) {
+                $breadcrumbs[] = ['name' => 'Funcionalidades', 'url' => $baseUrl.'/funcionalidades/time-de-agentes'];
+            }
+            $breadcrumbs[] = ['name' => $seo['title'], 'url' => $baseUrl.$path];
+        }
+
         return Inertia::render($component, array_merge($this->sharedLandingProps(), [
             'seo' => $seo,
         ], $extraProps))->withViewData([
             'customSeoTitle' => $seo['title'],
             'customSeoDescription' => $seo['description'],
+            'customSeoKeywords' => $seo['keywords'] ?? null,
+            'customBreadcrumbs' => $breadcrumbs,
         ]);
     }
 

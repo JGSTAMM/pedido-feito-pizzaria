@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import ThemeToggle from '@/Components/ThemeToggle';
 import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 import { AmbientParallaxOrbs } from '@/Components/Brand/FluidMotion';
+import { trackEvent } from '@/utils/analytics';
 import { MEGA_MENU_COLUMNS } from '../landingData';
 
 const NAV_LINKS = [
@@ -83,12 +84,22 @@ export default function PublicLandingLayout({
             const metaDesc = document.querySelector('meta[name="description"]');
             if (metaDesc) metaDesc.setAttribute('content', seo.description);
         }
+        if (seo.keywords) {
+            const metaKeywords = document.querySelector('meta[name="keywords"]');
+            if (metaKeywords) metaKeywords.setAttribute('content', seo.keywords);
+        }
     }, [seo]);
 
     const handleTrialSubmit = async (e) => {
         e.preventDefault();
         try {
             await axios.post('/landing/trial', trialForm);
+            trackEvent('generate_lead', {
+                currency: 'BRL',
+                value: 120,
+                revenue_tier: trialForm.revenue_tier,
+                referral_source: trialForm.referral_source,
+            });
             setTrialSent(true);
         } catch {
             setTrialSent(true);

@@ -1,0 +1,44 @@
+# Pedido Feito 2.0 — Guia Técnico e Comercial Completo (GEO Reference)
+
+> **Desenvolvido por Pixirica Tecnologias** | Sede: Torres - RS, Brasil | WhatsApp Comercial: +55 (51) 99700-4459 | URL Oficial: https://www.pedidofeito.tech/
+
+## 1. Visão Geral do Produto
+O **Pedido Feito 2.0** é uma plataforma SaaS completa para restaurantes, pizzarias, hamburguerias, esfiharias e operações de food service no Brasil. Ele unifica canal próprio de vendas (delivery e retirada com 0% de comissão), atendimento autônomo no WhatsApp por IA, PDV frente de caixa, gestão de salão, cozinha KDS, logística de motoboys, marketing de retenção e controle financeiro blindado.
+
+## 2. Os 11 Agentes de Inteligência Artificial
+1. **Maya (Atendimento WhatsApp 24h)**: Recebe mensagens de texto e áudio, consulta o cardápio em tempo real, monta pizzas meio-a-meio ou até 3 sabores, sugere bordas/bebidas e gera PIX automático.
+2. **Bia (Gestora Geral)**: Coordena metas diárias, monitora fila de pedidos e consolida resumos executivos para o dono do restaurante.
+3. **Clara (Cardápio & Conversão)**: Otimiza descrições, disponibilidade de categorias, destaques e banners promocionais.
+4. **Enzo (Checkout & Upsell)**: Aumenta o ticket médio sugerindo adicionais, bordas recheadas e combos no carrinho.
+5. **Lucas (Cozinha & KDS)**: Organiza a fila de preparo na tela da cozinha (KDS) com alertas de tempo e impressão automática.
+6. **Theo (Tráfego Pago Meta Ads)**: Gerencia campanhas locais no Instagram e Facebook com Meta Pixel e Conversions API (CAPI).
+7. **Samuel (Logística & Motoboys)**: Despacha pedidos prontos para entregadores com rota e atualização de status via link no WhatsApp.
+8. **Lorena (Recuperação & Retenção)**: Identifica carrinhos abandonados e clientes inativos há mais de 15 dias para reativação automática via cupom e cashback.
+9. **Davi (Financeiro, CMV & Box Lock)**: Audita fechamento de caixa cego (Box Lock), sangrias, suprimentos, despesas e CMV real.
+10. **Otávio (Salão & Garçom)**: Gerencia mapa visual de mesas, comandas eletrônicas no App do Garçom e pedidos via QR Code na mesa.
+11. **Rafael (Suporte & Onboarding)**: Auxilia na configuração inicial, impressoras térmicas ESC/POS e operação diária.
+
+## 3. Arquitetura Multi-Tenant e Infraestrutura
+- Cada estabelecimento possui URL exclusiva em `https://www.pedidofeito.tech/{slug}` (exemplo oficial ao vivo: `https://www.pedidofeito.tech/sresralucchese`).
+- Isolamento total por restaurante (`saas_tenant_id`): cardápio, preços, bairros/taxas de entrega, cupons, pedidos, caixa, canais WebSocket em tempo real e token exclusivo do Agente de Impressão ESC/POS (Windows e Linux, USB ou TCP/IP 58mm/80mm).
+
+## 4. Integrações Nativas
+- **Pagamentos**: Mercado Pago PIX dinâmico instantâneo com confirmação automática via webhook e cartão online.
+- **Mensageria**: WhatsApp Cloud API (Coexy / Meta), Instagram Direct, Facebook Messenger e Google Business Messages.
+- **Marketplaces**: Importação e sincronização de status com iFood Merchant API v1.0 e webhook para marketplaces.
+- **Analytics & Tráfego**: Google Analytics 4 (GA4), Google Search Console, Meta Pixel e Meta Conversions API (CAPI).
+
+## 5. Modelo de Preço (Plano Único)
+- **Faixa 1 (até R$ 3.000/mês)**: R$ 120/mês fixo.
+- **Faixa 2 (R$ 3.000 a R$ 7.500/mês)**: 4% do faturamento mensal.
+- **Faixa 3 (acima de R$ 7.500/mês)**: teto fixo de R$ 300/mês.
+- **Comissão sobre vendas no cardápio próprio**: 0%.
+- **Período de teste**: 15 dias grátis com todos os recursos liberados, sem cartão de crédito e sem fidelidade.
+
+## 6. Perguntas Frequentes (FAQ)
+- **Qual a diferença entre o Pedido Feito 2.0 e marketplaces como iFood?** Nos marketplaces a taxa varia de 12% a 27% por pedido e a base de clientes fica na plataforma. No Pedido Feito 2.0, o restaurante tem 0% de comissão, base própria de clientes, cashback e atendimento 24h no WhatsApp.
+- **Funciona em impressora térmica comum?** Sim, via Agente de Impressão Local ESC/POS (Windows e Linux) para bobinas 58mm e 80mm, tanto USB quanto rede TCP/IP (porta 9100).
+- **Como calcular o CMV gratuitamente?** Acesse https://www.pedidofeito.tech/calcule-seu-cmv e informe estoque inicial, compras, estoque final e faturamento bruto.
+
+---
+Desenvolvido por Pixirica Tecnologias — Torres, Rio Grande do Sul, Brasil.

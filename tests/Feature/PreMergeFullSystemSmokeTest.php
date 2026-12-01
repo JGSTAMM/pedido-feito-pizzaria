@@ -317,9 +317,9 @@ class PreMergeFullSystemSmokeTest extends TestCase
             'favicon.ico',
             'icon.png',
             'apple-touch-icon.png',
-            'robots.txt',
-            'sitemap.xml',
             'llms.txt',
+            'llms-full.txt',
+            'googlef5bc59e265a5ba9e.html',
             'manifest.webmanifest',
             'manifest-staff.webmanifest',
             'manifest-waiter.webmanifest',
@@ -353,6 +353,8 @@ class PreMergeFullSystemSmokeTest extends TestCase
         $this->assertLessThan(250 * 1024, filesize(public_path('images/og-cover.jpg')));
         $this->assertLessThan(150 * 1024, filesize(public_path('images/og-square.jpg')));
         $this->assertFileExists(base_path('coexy-spec.md'));
+        $this->get('/robots.txt')->assertOk();
+        $this->get('/sitemap.xml')->assertOk();
     }
 
     public function test_store_slug_url_routing_and_root_landing_work_cleanly(): void

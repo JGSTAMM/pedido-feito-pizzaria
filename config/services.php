@@ -99,4 +99,17 @@ return [
         'api_key' => env('GOOGLE_MAPS_API_KEY'),
     ],
 
+    'seo' => [
+        'google_site_verification' => env('GOOGLE_SITE_VERIFICATION'),
+        'ga4_measurement_id' => env('GA4_MEASUREMENT_ID'),
+        'gtm_container_id' => env('GTM_CONTAINER_ID'),
+        'gbp_maps_url' => env('GOOGLE_BUSINESS_MAPS_URL'),
+        'gbp_street' => env('GOOGLE_BUSINESS_STREET'),
+        'gbp_postal_code' => env('GOOGLE_BUSINESS_POSTAL_CODE'),
+        'gbp_city' => env('GOOGLE_BUSINESS_CITY', 'Torres'),
+        'gbp_state' => env('GOOGLE_BUSINESS_STATE', 'RS'),
+        'gbp_lat' => env('GOOGLE_BUSINESS_LAT', '-29.3389'),
+        'gbp_lng' => env('GOOGLE_BUSINESS_LNG', '-49.7267'),
+    ],
+
 ];

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import axios from 'axios';
 import './echo';
 import '../css/app.css';
+import { trackPageView } from './utils/analytics';
 
 function syncActiveTenantSlug(pageProps) {
     if (typeof window === 'undefined') return;
@@ -60,14 +61,21 @@ if (typeof window !== 'undefined') {
 }
 
 createInertiaApp({
-    resolve: name => {
-        const pages = import.meta.glob(['./Pages/**/*.jsx', '!./Pages/**/__tests__/**'], { eager: true });
-        return pages[`./Pages/${name}.jsx`];
+    resolve: (name) => {
+        const pages = import.meta.glob(['./Pages/**/*.jsx', '!./Pages/**/__tests__/**']);
+        const importer = pages[`./Pages/${name}.jsx`];
+        if (!importer) {
+            throw new Error(`Inertia page not found: ./Pages/${name}.jsx`);
+        }
+
+        return importer();
     },
     setup({ el, App, props }) {
         syncActiveTenantSlug(props?.initialPage?.props);
         router.on('navigate', (event) => {
             syncActiveTenantSlug(event?.detail?.page?.props);
+            const targetUrl = event?.detail?.page?.url || window.location.pathname;
+            trackPageView(targetUrl, document.title);
         });
         createRoot(el).render(<App {...props} />);
     },
