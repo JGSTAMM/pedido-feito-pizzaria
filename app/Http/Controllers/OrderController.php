@@ -44,21 +44,39 @@ class OrderController extends Controller
             ->orderByDesc('updated_at')
             ->paginate(60)
             ->through(function (Order $order) {
-                $mappedItems = $order->items->map(function ($item) {
-                    $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true);
-                    $sizeName = $isPizza ? ($item->pizzaSize?->name ?? null) : null;
-                    $flavorNames = $isPizza ? $item->flavors->pluck('name')->filter()->values()->toArray() : [];
-                    $flavorsCount = count($flavorNames);
+                $grossTotal = (float) $order->total_amount;
+                $deliveryFee = (float) ($order->delivery_fee ?? 0);
+                $serviceFee = round(($order->service_fee_amount ?? 0) / 100, 2);
+                $discountAmount = round(($order->discount_amount ?? 0) / 100, 2);
+                $netTotal = max(0.0, round($grossTotal + $deliveryFee + $serviceFee - $discountAmount, 2));
+
+                $items = $order->items->map(function ($item) {
+                    $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true) || $item->pizzaSize !== null || $item->flavors->isNotEmpty();
+                    $sizeName = $item->pizzaSize?->name;
+                    $flavors = $item->flavors;
+                    $flavorNames = $isPizza ? $flavors->pluck('name')->filter()->values()->toArray() : [];
+                    $flavorCount = $flavors->count();
                     $productName = $item->product?->name;
 
-                    $displayTitle = $isPizza
-                        ? OrderItemClassifier::formatPizzaTitle($sizeName, $flavorsCount, $item->description)
-                        : ($productName ?: ($item->description ?: 'Item Customizado'));
+                    $name = $productName
+                        ? $productName
+                        : ($sizeName
+                            ? 'Pizza '.$sizeName.($flavorCount > 0 ? ' ('.$flavors->pluck('name')->join(', ').')' : '')
+                            : ($item->description ?: 'Item Customizado'));
 
-                    $unifiedNotes = OrderItemClassifier::cleanNotes(
+                    $cleanDescription = OrderItemClassifier::cleanNotes(
                         rawCustom: $item->description,
+                        rawNotes: null,
+                        itemName: $name,
+                        productName: $productName,
+                        isPizza: $isPizza,
+                        sizeName: $sizeName
+                    );
+
+                    $cleanNotes = OrderItemClassifier::cleanNotes(
+                        rawCustom: null,
                         rawNotes: $item->notes,
-                        itemName: $displayTitle,
+                        itemName: $name,
                         productName: $productName,
                         isPizza: $isPizza,
                         sizeName: $sizeName
@@ -68,13 +86,13 @@ class OrderController extends Controller
                         isPizza: $isPizza,
                         category: $item->product?->category,
                         productName: $productName,
-                        itemName: $displayTitle
+                        itemName: $name
                     );
 
                     return [
                         'id' => $item->id,
                         'quantity' => (int) $item->quantity,
-                        'name' => $displayTitle,
+                        'name' => $name,
                         'type' => $item->type ?? 'product',
                         'is_pizza' => $isPizza,
                         'is_beverage' => $isBeverage,
@@ -83,15 +101,21 @@ class OrderController extends Controller
                         'unit_price' => (float) $item->unit_price,
                         'price' => (float) $item->unit_price,
                         'total_price' => (float) $item->subtotal,
-                        'notes' => $unifiedNotes,
-                        'description' => $item->description,
+                        'notes' => $cleanNotes,
+                        'description' => $cleanDescription,
+                        'flavors_detail' => $flavors->map(fn ($f) => [
+                            'name' => $f->name,
+                            'ingredients' => $f->ingredients,
+                            'fraction' => $flavorCount > 1 ? "1/{$flavorCount}" : '1/1',
+                        ])->values()->all(),
                     ];
-                });
+                })->values()->all();
 
-                $discountAmount = ((float) ($order->discount_amount ?? 0)) / 100;
-                $serviceFeeAmount = ((float) ($order->service_fee_amount ?? 0)) / 100;
-                $deliveryFee = (float) ($order->delivery_fee ?? 0);
-                $itemsSubtotal = (float) $mappedItems->sum('total_price');
+                $itemsSummary = array_map(
+                    fn (array $item) => "{$item['quantity']}x {$item['name']}",
+                    $items
+                );
+                $itemsSubtotal = (float) collect($items)->sum('total_price');
 
                 return [
                     'id' => $order->id,
@@ -105,14 +129,16 @@ class OrderController extends Controller
                     'delivery_address' => $order->delivery_address,
                     'delivery_complement' => $order->delivery_complement,
                     'neighborhood' => $order->neighborhood_name ?? ($order->neighborhood?->name ?? $order->custom_neighborhood),
+                    'subtotal_amount' => $grossTotal,
                     'items_subtotal' => $itemsSubtotal,
                     'delivery_fee' => $deliveryFee,
                     'discount_amount' => $discountAmount,
-                    'service_fee_amount' => $serviceFeeAmount,
+                    'service_fee_amount' => $serviceFee,
                     'change_amount' => (float) ($order->change_amount ?? 0),
-                    'total_amount' => (float) $order->total_amount,
-                    'items_count' => $order->items->sum('quantity'),
+                    'total_amount' => $netTotal,
                     'notes' => $order->notes,
+                    'items_count' => $order->items->sum('quantity'),
+                    'items_summary' => $itemsSummary,
                     'courier_id' => $order->courier_id,
                     'courier_name' => $order->courier?->name,
                     'courier_phone' => $order->courier?->phone,
@@ -137,18 +163,30 @@ class OrderController extends Controller
                     'accepted_at' => $order->accepted_at?->format('H:i'),
                     'dispatched_at' => $order->dispatched_at?->format('H:i'),
                     'paid_at' => $order->paid_at?->format('H:i'),
-                    'items' => $mappedItems,
+                    'items' => $items,
                 ];
             });
 
+        // Stats (meal/pizza order counts exclude drink-only sub-orders, while revenue_today sums 100% of paid sales)
         $stats = [
-            'total_today' => Order::whereDate('created_at', today())->count(),
-            'revenue_today' => ((float) Order::whereDate('paid_at', today())->sum('total_amount')) / 100,
-            'pending_count' => Order::whereIn('status', ['pending', 'awaiting_payment', 'paid_online'])->count(),
+            'total_today' => Order::whereDate('created_at', today())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->excludingDrinkOnly()
+                ->count(),
+            'revenue_today' => ((float) Order::whereDate('paid_at', today())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
+                ->value('net_total')) / 100,
+            'pending_count' => Order::whereIn('status', ['pending', 'awaiting_payment', 'paid_online', 'preparing', 'ready'])
+                ->excludingDrinkOnly()
+                ->count(),
             'preparing_count' => Order::whereIn('status', ['accepted', 'preparing'])->count(),
             'ready_count' => Order::where('status', 'ready')->count(),
             'dispatched_count' => Order::where('status', 'dispatched')->count(),
-            'completed_today' => Order::whereDate('paid_at', today())->count(),
+            'completed_today' => Order::whereDate('paid_at', today())
+                ->whereNotIn('status', ['cancelled', 'rejected'])
+                ->excludingDrinkOnly()
+                ->count(),
         ];
 
         return Inertia::render('Orders/Index', [
@@ -295,10 +333,34 @@ class OrderController extends Controller
     public function receivePayment(Request $request, Order $order): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([
-            'payments' => ['required', 'array', 'min:1'],
-            'payments.*.method' => ['required', 'string', 'in:dinheiro,pix,credito,debito'],
-            'payments.*.amount' => ['required', 'numeric', 'min:0.01'],
+            'payments' => ['nullable', 'array'],
+            'payments.*.method' => ['required_with:payments', 'string', 'in:dinheiro,pix,pix_balcao,credito,debito'],
+            'payments.*.amount' => ['required_with:payments', 'numeric', 'min:0.01'],
+            'discount_cents' => ['nullable', 'integer', 'min:0'],
+            'discount_supervisor_pin' => ['nullable', 'string', 'size:4', 'regex:/^\d{4}$/'],
         ]);
+
+        $discountCents = (int) ($validated['discount_cents'] ?? 0);
+        $approvedSupervisorId = null;
+
+        if ($discountCents > 0) {
+            $approvedSupervisorId = $this->cancelOrDeleteOrderAction->resolveDiscountApprovalSupervisorId(
+                $request,
+                $validated['discount_supervisor_pin'] ?? null,
+                false
+            );
+
+            if (empty($approvedSupervisorId)) {
+                $msg = 'Desconto exige autorização de um supervisor ou administrador com PIN válido.';
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'message' => $msg], 403);
+                }
+
+                return redirect()->back()->with('error', $msg);
+            }
+        } elseif ($request->hasSession()) {
+            $request->session()->forget('floor_discount_approval');
+        }
 
         try {
             $activeRegister = $this->cashRegisterLockService->requireOpenRegister();
@@ -306,7 +368,7 @@ class OrderController extends Controller
             $actor = $request->user();
             $isWaiter = $actor && in_array(strtolower(trim((string) $actor->role)), ['waiter', 'garcom'], true);
 
-            DB::transaction(function () use ($order, $validated, $activeRegister, $isWaiter): void {
+            DB::transaction(function () use ($order, $validated, $activeRegister, $isWaiter, $discountCents, $approvedSupervisorId): void {
                 /** @var Order $lockedOrder */
                 $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
 
@@ -322,14 +384,25 @@ class OrderController extends Controller
                     throw new OrderActionException('Não é possível receber pagamento manual para pedido cancelado, rejeitado ou aguardando confirmação de gateway online.', 422);
                 }
 
-                $totalAmount = (float) $lockedOrder->total_amount;
-                $totalPaid = collect($validated['payments'])->sum(fn (array $p) => (float) $p['amount']);
+                $grossTotal = (float) $lockedOrder->total_amount
+                    + (float) $lockedOrder->delivery_fee
+                    + round(($lockedOrder->service_fee_amount ?? 0) / 100, 2);
+                $discountValue = min($grossTotal, round($discountCents / 100, 2));
+                $effectiveDiscountCents = (int) round($discountValue * 100);
+                $payableTotal = max(0.0, round($grossTotal - $discountValue, 2));
 
-                if ($totalPaid < ($totalAmount - 0.01)) {
+                $payments = $validated['payments'] ?? [];
+                $totalPaid = collect($payments)->sum(fn (array $p) => (float) $p['amount']);
+
+                if ($payableTotal > 0.01 && empty($payments)) {
+                    throw new OrderActionException('Informe ao menos uma forma de pagamento.', 422);
+                }
+
+                if ($totalPaid < ($payableTotal - 0.01)) {
                     throw new OrderActionException('Valor pago insuficiente para quitar o pedido.', 422);
                 }
 
-                foreach ($validated['payments'] as $paymentData) {
+                foreach ($payments as $paymentData) {
                     Payment::create([
                         'order_id' => $lockedOrder->id,
                         'method' => (string) $paymentData['method'],
@@ -338,18 +411,25 @@ class OrderController extends Controller
                     ]);
                 }
 
-                $changeAmount = max(0.0, round($totalPaid - $totalAmount, 2));
+                $changeAmount = max(0.0, round($totalPaid - $payableTotal, 2));
                 $previousStatus = (string) $lockedOrder->status;
                 $newStatus = $lockedOrder->status === Order::STATUS_DELIVERED
                     ? Order::STATUS_COMPLETED
                     : $previousStatus;
 
-                $lockedOrder->update([
+                $updatePayload = [
                     'paid_at' => now(),
                     'cash_register_id' => $activeRegister->id,
                     'change_amount' => $changeAmount,
                     'status' => $newStatus,
-                ]);
+                ];
+
+                if ($effectiveDiscountCents > 0) {
+                    $updatePayload['discount_amount'] = $effectiveDiscountCents;
+                    $updatePayload['discount_approved_by'] = $approvedSupervisorId;
+                }
+
+                $lockedOrder->update($updatePayload);
 
                 Cache::forget('dashboard_stats');
 
@@ -371,6 +451,10 @@ class OrderController extends Controller
                     }
                 });
             });
+
+            if ($discountCents > 0 && $request->hasSession()) {
+                $request->session()->forget('floor_discount_approval');
+            }
 
             $message = 'Pagamento registrado com sucesso!';
 
@@ -497,5 +581,47 @@ class OrderController extends Controller
         }
 
         return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Enqueue a thermal bill/conference ticket for a specific order (58mm cash_register).
+     */
+    public function printBill(Request $request, Order $order): JsonResponse|RedirectResponse
+    {
+        $validated = $request->validate([
+            'discount_cents' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $overrideDiscount = array_key_exists('discount_cents', $validated) && $validated['discount_cents'] !== null
+            ? round(((int) $validated['discount_cents']) / 100, 2)
+            : null;
+
+        try {
+            $job = $this->printQueueService->enqueueOrderBill($order, $overrideDiscount);
+            $code = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+            $message = "Conta do pedido #{$code} enviada para impressão!";
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $message,
+                    'job_id' => $job->id,
+                ]);
+            }
+
+            return redirect()->back()->with('success', $message);
+        } catch (\Throwable $e) {
+            Log::error('Error printing order bill', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            $msg = 'Erro ao enviar conta do pedido para impressão.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 500);
+            }
+
+            return redirect()->back()->with('error', $msg);
+        }
     }
 }

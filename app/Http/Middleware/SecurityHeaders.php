@@ -39,12 +39,12 @@ class SecurityHeaders
         $response->headers->set(
             'Content-Security-Policy',
             "default-src 'self' data: blob:{$viteHttp}; "
-            . "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.mercadopago.com{$viteHttp}; "
-            . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com{$viteHttp}; "
-            . "font-src 'self' https://fonts.gstatic.com data:; "
-            . "img-src 'self' data: https: blob:; "
-            . "frame-src 'self' https://www.google.com https://*.google.com https://*.mercadopago.com https://*.mercadolivre.com https://*.mercadolibre.com; "
-            . "connect-src 'self' ws: wss: https:{$viteHttp}{$localWs};"
+            ."script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.mercadopago.com https://connect.facebook.net{$viteHttp}; "
+            ."style-src 'self' 'unsafe-inline' https://fonts.googleapis.com{$viteHttp}; "
+            ."font-src 'self' https://fonts.gstatic.com data:; "
+            ."img-src 'self' data: https: blob:; "
+            ."frame-src 'self' https://www.google.com https://*.google.com https://*.mercadopago.com https://*.mercadolivre.com https://*.mercadolibre.com; "
+            ."connect-src 'self' ws: wss: https:{$viteHttp}{$localWs};"
         );
 
         return $response;

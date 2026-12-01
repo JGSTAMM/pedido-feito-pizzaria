@@ -12,6 +12,7 @@ use App\Models\Neighborhood;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PizzaFlavor;
+use App\Models\PizzaSize;
 use App\Models\Product;
 use App\Models\StoreSetting;
 use App\Models\Table;
@@ -309,6 +310,27 @@ class ProcessOnlineCheckoutAction
             $item['flavor_ids']
         );
 
+        $size = PizzaSize::find($item['pizza_size_id']);
+        $notes = $item['notes'] ?? null;
+
+        if (! empty($item['border_id']) && ! ($size?->is_special_broto_rule)) {
+            $borderProd = Product::where('id', $item['border_id'])
+                ->where('category', 'Extras')
+                ->where('is_active_delivery', true)
+                ->where('show_on_digital_menu', true)
+                ->first();
+
+            if (! $borderProd) {
+                throw new \InvalidArgumentException('A borda selecionada não está disponível no cardápio digital.');
+            }
+
+            $price += (float) $borderProd->price;
+
+            if (! $notes || ! str_contains(mb_strtolower((string) $notes), 'borda:')) {
+                $notes = $notes ? "Borda: {$borderProd->name} | {$notes}" : "Borda: {$borderProd->name}";
+            }
+        }
+
         $subtotal = $price * $item['quantity'];
 
         $orderItem = OrderItem::create([
@@ -318,7 +340,7 @@ class ProcessOnlineCheckoutAction
             'unit_price' => $price,
             'subtotal' => $subtotal,
             'type' => 'pizza',
-            'notes' => $item['notes'] ?? null,
+            'notes' => $notes,
             'description' => $item['description'] ?? null,
         ]);
 

@@ -44,6 +44,9 @@ function mapCartItemsToPayload(items) {
             product_id: isPizza ? undefined : item.id,
             pizza_size_id: isPizza ? (item.pizza_size_id ?? item.pizzaSizeId ?? null) : undefined,
             flavor_ids: isPizza ? flavorIds : undefined,
+            border_id: isPizza && item.border_id && item.border_id !== 'none'
+                ? item.border_id
+                : (isPizza && item.borderId && item.borderId !== 'none' ? item.borderId : undefined),
             quantity: item.quantity,
             notes: (item.notes || item.observation || '').trim() || undefined,
             description: item.description || undefined,

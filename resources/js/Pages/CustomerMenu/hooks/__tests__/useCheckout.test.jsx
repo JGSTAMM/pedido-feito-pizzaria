@@ -126,4 +126,47 @@ describe('useCheckout', () => {
         expect(result.current.submitError).toBeTruthy();
         expect(result.current.isSubmitting).toBe(false);
     });
+
+    it('forwards border_id for custom pizza items in submitOrder payload', async () => {
+        submitOrder.mockResolvedValueOnce({ success: true, order_id: 99 });
+
+        const pizzaItems = [{
+            id: 'custom-pizza-1',
+            type: 'pizza',
+            name: 'Pizza Grande (Calabresa)',
+            price: 95,
+            quantity: 1,
+            pizza_size_id: 'size-grande',
+            flavor_instances: [{ flavorId: 'flavor-1', removed: [] }],
+            border_id: 'border-catupiry',
+            notes: 'Borda: Borda Recheada - Catupiry',
+        }];
+
+        const { result } = renderCheckout(pizzaItems);
+        const fakeEvent = { preventDefault: vi.fn() };
+
+        act(() => {
+            result.current.updateField('customerName', 'Silvia');
+            result.current.updateField('customerPhone', '51981218812');
+            result.current.updateField('paymentMethod', 'cash');
+            result.current.updateField('fulfillmentType', 'pickup');
+        });
+
+        await act(async () => {
+            await result.current.handleSubmit(fakeEvent);
+        });
+
+        expect(submitOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                items: [
+                    expect.objectContaining({
+                        type: 'pizza',
+                        pizza_size_id: 'size-grande',
+                        flavor_ids: ['flavor-1'],
+                        border_id: 'border-catupiry',
+                    }),
+                ],
+            })
+        );
+    });
 });

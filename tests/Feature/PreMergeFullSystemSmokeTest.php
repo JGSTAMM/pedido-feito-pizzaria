@@ -354,4 +354,46 @@ class PreMergeFullSystemSmokeTest extends TestCase
         $this->assertLessThan(150 * 1024, filesize(public_path('images/og-square.jpg')));
         $this->assertFileExists(base_path('coexy-spec.md'));
     }
+
+    public function test_dual_store_url_routing_supports_slug_and_subdomain_simultaneously(): void
+    {
+        // 1. www.pedidofeito.tech/sresralucchese opens Digital Menu WelcomeLanguage with menuUrl=/sresralucchese
+        $slugResp = $this->get('http://www.pedidofeito.tech/sresralucchese');
+        $slugResp->assertOk();
+        $slugResp->assertInertia(fn ($page) => $page
+            ->component('CustomerMenu/WelcomeLanguage')
+            ->where('menuUrl', '/sresralucchese')
+        );
+
+        $html = $slugResp->getContent();
+        preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $titleMatch);
+        preg_match('/<meta\s+name="description"\s+content="([^"]*)"/i', $html, $descMatch);
+        $titleLen = mb_strlen(html_entity_decode(trim($titleMatch[1] ?? '')));
+        $descLen = mb_strlen(html_entity_decode(trim($descMatch[1] ?? '')));
+        $this->assertGreaterThanOrEqual(50, $titleLen);
+        $this->assertLessThanOrEqual(60, $titleLen);
+        $this->assertGreaterThanOrEqual(120, $descLen);
+        $this->assertLessThanOrEqual(160, $descLen);
+
+        // 2. Selecting language on /sresralucchese?lang=pt-BR opens CustomerMenu/Index directly
+        $this->get('http://www.pedidofeito.tech/sresralucchese?lang=pt-BR')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('CustomerMenu/Index'));
+
+        // 3. Subdomain root (sresralucchesepizzaria.pedidofeito.tech/) still opens CustomerMenu directly
+        $this->get('http://sresralucchesepizzaria.pedidofeito.tech/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('CustomerMenu/WelcomeLanguage')
+                ->where('menuUrl', '/')
+            );
+
+        // 4. Main domain root (www.pedidofeito.tech/) opens Commercial Landing Page
+        $this->get('http://www.pedidofeito.tech/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Landing/Index'));
+
+        // 5. Unknown slug still returns 404
+        $this->get('http://www.pedidofeito.tech/slug-inexistente-404')->assertNotFound();
+    }
 }

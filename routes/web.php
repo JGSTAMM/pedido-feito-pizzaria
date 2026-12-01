@@ -25,10 +25,21 @@ use App\Http\Controllers\SizeController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WaiterController;
 use App\Models\Order;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [LandingController::class, 'index'])->name('home');
+Route::get('/', function (Request $request) {
+    $host = strtolower((string) $request->getHost());
+    $isTenantSubdomain = str_ends_with($host, '.pedidofeito.tech')
+        && ! in_array($host, ['pedidofeito.tech', 'www.pedidofeito.tech'], true);
+
+    if ($isTenantSubdomain) {
+        return app(CustomerMenuController::class)->index($request);
+    }
+
+    return app(LandingController::class)->index($request);
+})->name('home');
 Route::get('/landing', [LandingController::class, 'index'])->name('landing');
 Route::get('/planos', [LandingController::class, 'plans'])->name('landing.plans');
 Route::get('/calcule-seu-cmv', [LandingController::class, 'cmvCalculator'])->name('landing.cmv');
@@ -250,7 +261,11 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('throttle:10,1')
             ->name('orders.items.destroy-with-pin');
         Route::post('/orders/{order}/pay', [OrderController::class, 'receivePayment'])
+            ->middleware('throttle:15,1')
             ->name('orders.receive-payment');
+        Route::post('/orders/{order}/print-bill', [OrderController::class, 'printBill'])
+            ->middleware('throttle:15,1')
+            ->name('orders.print-bill');
         Route::get('/floor', [FloorController::class, 'index']);
         Route::post('/floor/{table}/add-items', [FloorController::class, 'addItems']);
         Route::post('/floor/{table}/clear-comanda', [FloorController::class, 'clearComanda'])
@@ -285,3 +300,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/waiter/profile', [WaiterController::class, 'profile']);
     });
 });
+
+// Store slug menu route (e.g. www.pedidofeito.tech/sresralucchese) — kept last to avoid route collisions
+Route::get('/{storeSlug}', [CustomerMenuController::class, 'storeBySlug'])
+    ->where('storeSlug', '[a-z0-9-]+')
+    ->name('customer-menu.store-slug');

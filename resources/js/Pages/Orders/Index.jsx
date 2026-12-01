@@ -167,6 +167,8 @@ function OrderDetailsModal({
     onAssignCourier,
     onAdvanceStatus,
     onPrintOrder,
+    onPrintBill,
+    printingOrderId,
     t,
     statusConfig,
     typeConfig,
@@ -176,7 +178,6 @@ function OrderDetailsModal({
     useEffect(() => {
         setSelectedCourier(order?.courier_id || '');
     }, [order]);
-
     if (!order) return null;
 
     const typeInfo = typeConfig[order.type] || { label: order.type, icon: 'help' };
@@ -390,6 +391,15 @@ function OrderDetailsModal({
                                 <p className="text-base font-black text-text-main uppercase tracking-wide">RETIRADA NO BALCÃO</p>
                             )}
                         </div>
+                        {order.notes && (
+                            <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-start gap-2">
+                                <span className="material-symbols-outlined text-amber-400 text-[18px] mt-0.5">sticky_note_2</span>
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Observação do Pedido</p>
+                                    <p className="text-xs text-amber-100 mt-0.5">{order.notes}</p>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Courier Dispatch */}
@@ -495,7 +505,6 @@ function OrderDetailsModal({
                             ))
                         )}
                     </div>
-
                     {/* Beverages Section */}
                     {beverages.length > 0 && (
                         <div className="space-y-2">
@@ -537,6 +546,15 @@ function OrderDetailsModal({
                                 {nextStep.label}
                             </button>
                         )}
+                        <button
+                            type="button"
+                            onClick={() => onPrintBill?.(order)}
+                            disabled={printingOrderId === order.id}
+                            className="h-9 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-sky-600 dark:text-sky-300 border border-sky-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">print</span>
+                            {printingOrderId === order.id ? 'Enviando...' : 'Imprimir Conta (58mm)'}
+                        </button>
                         {canReceivePayment && (
                             <button
                                 type="button"
@@ -590,6 +608,27 @@ export default function Index({
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [orderToDelete, setOrderToDelete] = useState(null);
     const [orderToPay, setOrderToPay] = useState(null);
+    const [printingOrderId, setPrintingOrderId] = useState(null);
+    const [printFeedback, setPrintFeedback] = useState(null);
+
+    const handlePrintOrderBill = async (order) => {
+        if (!order || printingOrderId) return;
+        setPrintingOrderId(order.id);
+        setPrintFeedback(null);
+        try {
+            const res = await axios.post(`/orders/${order.id}/print-bill`);
+            setPrintFeedback({ type: 'success', text: res?.data?.message || 'Conta enviada para impressão!' });
+            setTimeout(() => setPrintFeedback(null), 4000);
+        } catch (err) {
+            setPrintFeedback({
+                type: 'error',
+                text: err?.response?.data?.message || 'Erro ao enviar conta para impressão.',
+            });
+            setTimeout(() => setPrintFeedback(null), 4000);
+        } finally {
+            setPrintingOrderId(null);
+        }
+    };
 
     // Thermal Print Agent & Browser Print Fallback State (migrated from legacy KDS)
     const [agentStatus, setAgentStatus] = useState(printAgent || {});
@@ -1109,6 +1148,18 @@ export default function Index({
                     </div>
                 )}
             </div>
+            {printFeedback && (
+                <div className={`fixed bottom-6 right-6 z-[10060] px-4 py-3 rounded-xl border text-xs font-bold shadow-2xl flex items-center gap-2 ${
+                    printFeedback.type === 'success'
+                        ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300'
+                        : 'bg-red-950/90 border-red-500/40 text-red-300'
+                }`}>
+                    <span className="material-symbols-outlined text-[18px]">
+                        {printFeedback.type === 'success' ? 'print' : 'error'}
+                    </span>
+                    <span>{printFeedback.text}</span>
+                </div>
+            )}
 
             <OrderDetailsModal
                 order={selectedOrder}
@@ -1125,6 +1176,8 @@ export default function Index({
                 onAssignCourier={handleAssignCourier}
                 onAdvanceStatus={handleAdvanceStatus}
                 onPrintOrder={handlePrintOrder}
+                onPrintBill={handlePrintOrderBill}
+                printingOrderId={printingOrderId}
                 t={t}
                 statusConfig={statusConfig}
                 typeConfig={typeConfig}

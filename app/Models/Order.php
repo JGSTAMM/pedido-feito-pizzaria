@@ -42,6 +42,7 @@ class Order extends Model
         'service_fee_amount',
         'discount_amount',
         'discount_approved_by',
+        'notes',
         'courier_id',
         'dispatched_at',
         'scheduled_for',
@@ -235,5 +236,41 @@ class Order extends Model
             self::STATUS_PAID_ONLINE,
             self::STATUS_AWAITING_PAYMENT,
         ]);
+    }
+
+    /**
+     * Exclude orders composed exclusively of beverages when counting meals/orders.
+     * Orders without any items (e.g., minimal test fixtures) are preserved.
+     */
+    public function scopeExcludingDrinkOnly($query)
+    {
+        $beverageCategories = [
+            'bebida', 'bebidas', 'drink', 'drinks', 'suco', 'sucos',
+            'refrigerante', 'refrigerantes', 'cerveja', 'cervejas',
+            'agua', 'água', 'vinho', 'vinhos', 'chopp', 'cervejas e chopp',
+        ];
+        $beverageKeywords = [
+            '%cerveja%', '%coca%', '%guarana%', '%guaraná%', '%suco%',
+            '%agua%', '%água%', '%fanta%', '%sprite%', '%heineken%',
+            '%chopp%', '%vinho%', '%red bull%', '%monster%', '%refri%',
+        ];
+
+        return $query->where(function ($q) use ($beverageCategories, $beverageKeywords) {
+            $q->doesntHave('items')
+                ->orWhereHas('items', function ($itemQ) use ($beverageCategories, $beverageKeywords) {
+                    $itemQ->whereIn('type', ['pizza', 'pizza_custom', 'pizza_flavor'])
+                        ->orWhereNotNull('pizza_size_id')
+                        ->orWhereHas('product', function ($prodQ) use ($beverageCategories, $beverageKeywords) {
+                            $placeholders = implode(',', array_fill(0, count($beverageCategories), '?'));
+                            $prodQ->whereRaw("LOWER(TRIM(COALESCE(category, ''))) NOT IN ({$placeholders})", $beverageCategories)
+                                ->whereRaw("LOWER(COALESCE(category, '')) NOT LIKE ?", ['%bebid%'])
+                                ->whereRaw("LOWER(COALESCE(category, '')) NOT LIKE ?", ['%drink%']);
+
+                            foreach ($beverageKeywords as $kw) {
+                                $prodQ->whereRaw("LOWER(COALESCE(name, '')) NOT LIKE ?", [$kw]);
+                            }
+                        });
+                });
+        });
     }
 }

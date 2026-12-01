@@ -7,11 +7,13 @@ use App\Application\Orders\SettleTableModule;
 use App\Events\OrderStatusUpdated;
 use App\Models\CashRegister;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\Table;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class SettleTableModuleTest extends TestCase
@@ -19,7 +21,9 @@ class SettleTableModuleTest extends TestCase
     use RefreshDatabase;
 
     private SettleTableModule $module;
+
     private User $user;
+
     private CashRegister $cashRegister;
 
     protected function setUp(): void
@@ -28,7 +32,7 @@ class SettleTableModuleTest extends TestCase
         $this->module = app(SettleTableModule::class);
         $this->user = User::factory()->create([
             'role' => 'admin',
-            'pin_hash' => \Illuminate\Support\Facades\Hash::make('1234'),
+            'pin_hash' => Hash::make('1234'),
         ]);
 
         // Create an open cash register for the store
@@ -88,10 +92,10 @@ class SettleTableModuleTest extends TestCase
         });
     }
 
-    public function test_settle_table_with_multiple_orders_waterfall_distribution(): void
+    public function test_settle_table_consolidates_multiple_orders_into_single_completed_order(): void
     {
         $table = Table::create(['name' => 'Mesa 11', 'status' => 'occupied']);
-        
+
         $order1 = Order::create([
             'table_id' => $table->id,
             'user_id' => $this->user->id,
@@ -106,6 +110,25 @@ class SettleTableModuleTest extends TestCase
             'status' => Order::STATUS_READY,
             'type' => 'salon',
             'total_amount' => 20.00, // 2000 cents
+            'notes' => 'Sem gelo',
+        ]);
+
+        $item1 = OrderItem::create([
+            'order_id' => $order1->id,
+            'type' => 'pizza',
+            'quantity' => 1,
+            'unit_price' => 30.00,
+            'subtotal' => 30.00,
+            'description' => 'Pizza Calabresa',
+        ]);
+
+        $item2 = OrderItem::create([
+            'order_id' => $order2->id,
+            'type' => 'product',
+            'quantity' => 1,
+            'unit_price' => 20.00,
+            'subtotal' => 20.00,
+            'description' => 'Refrigerante 2L',
         ]);
 
         $result = $this->module->execute(
@@ -119,21 +142,20 @@ class SettleTableModuleTest extends TestCase
 
         $this->assertTrue($result->success);
         $this->assertEquals(5000, $result->totalSettledCents);
+        $this->assertEquals(1, $result->ordersCount);
 
         $this->assertDatabaseHas('payments', [
             'order_id' => $order1->id,
             'method' => 'pix',
-            'amount' => 3000,
+            'amount' => 5000,
         ]);
 
-        $this->assertDatabaseHas('payments', [
-            'order_id' => $order2->id,
-            'method' => 'pix',
-            'amount' => 2000,
-        ]);
-
+        $this->assertEquals(50.00, (float) $order1->fresh()->total_amount);
         $this->assertEquals('completed', $order1->fresh()->status);
-        $this->assertEquals('completed', $order2->fresh()->status);
+        $this->assertEquals('Sem gelo', $order1->fresh()->notes);
+        $this->assertEquals($order1->id, $item1->fresh()->order_id);
+        $this->assertEquals($order1->id, $item2->fresh()->order_id);
+        $this->assertSoftDeleted('orders', ['id' => $order2->id]);
         $this->assertEquals('available', $table->fresh()->status);
     }
 

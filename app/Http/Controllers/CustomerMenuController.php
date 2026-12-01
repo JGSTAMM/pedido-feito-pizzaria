@@ -4,12 +4,50 @@ namespace App\Http\Controllers;
 
 use App\Models\AdCampaign;
 use App\Models\Order;
+use App\Models\PartnerRestaurant;
+use App\Models\SaasTenant;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class CustomerMenuController extends Controller
 {
+    public function storeBySlug(Request $request, string $storeSlug): Response
+    {
+        $normalized = str_replace('-', '', strtolower(trim($storeSlug)));
+
+        $flagshipAliases = [
+            'sresralucchese',
+            'sresralucchesepizzaria',
+            'srsralucchese',
+            'srsralucchesepizzaria',
+        ];
+
+        $matched = in_array($normalized, $flagshipAliases, true);
+
+        if (! $matched && Schema::hasTable('saas_tenants')) {
+            $matched = SaasTenant::where('slug', $storeSlug)
+                ->orWhereRaw("REPLACE(LOWER(slug), '-', '') = ?", [$normalized])
+                ->exists();
+        }
+
+        if (! $matched && Schema::hasTable('partner_restaurants')) {
+            $matched = PartnerRestaurant::where('is_active', true)
+                ->where(function ($q) use ($storeSlug, $normalized) {
+                    $q->where('slug', $storeSlug)
+                        ->orWhereRaw("REPLACE(LOWER(slug), '-', '') = ?", [$normalized]);
+                })
+                ->exists();
+        }
+
+        if (! $matched) {
+            abort(404);
+        }
+
+        return $this->index($request);
+    }
+
     public function index(Request $request): Response
     {
         $utmCampaign = trim((string) $request->query('utm_campaign', ''));
@@ -31,7 +69,7 @@ class CustomerMenuController extends Controller
                     ['code' => 'es-ES'],
                     ['code' => 'en-US'],
                 ],
-                'menuUrl' => $request->is('/') ? '/' : '/menu',
+                'menuUrl' => $request->is('/') ? '/' : '/'.ltrim($request->path(), '/'),
             ]);
         }
 

@@ -3,6 +3,7 @@
 namespace App\Application\Orders;
 
 use App\Application\CashRegister\CashRegisterLockService;
+use App\Application\Printing\OrderItemClassifier;
 use App\Application\Printing\PrintQueueService;
 use App\Events\OrderCreated;
 use App\Events\OrderCreatedForPrinting;
@@ -13,6 +14,7 @@ use App\Models\Table;
 use App\Models\User;
 use App\Services\PizzaPriceService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -31,7 +33,14 @@ class CreateOrderAction
         DB::beginTransaction();
 
         try {
-            $order = Order::create([
+            $existingOrder = Order::where('table_id', $validated['table_id'])
+                ->whereNotIn('status', ['completed', 'paid', 'cancelled', 'rejected', 'awaiting_payment'])
+                ->orderBy('created_at')
+                ->lockForUpdate()
+                ->first();
+
+            $isAppended = (bool) $existingOrder;
+            $order = $existingOrder ?? Order::create([
                 'table_id' => $validated['table_id'],
                 'cash_register_id' => $activeRegister->id,
                 'user_id' => $user->id,
@@ -43,6 +52,8 @@ class CreateOrderAction
             Table::where('id', $validated['table_id'])->update(['status' => 'occupied']);
 
             $totalAmount = 0;
+            $newItemIds = [];
+            $hasKitchenItems = false;
 
             foreach ($validated['items'] as $item) {
                 $notes = $item['notes'] ?? null;
@@ -65,6 +76,7 @@ class CreateOrderAction
                         $price += 20.00;
                     }
 
+                    $hasKitchenItems = true;
                     $orderItem = OrderItem::create([
                         'order_id' => $order->id,
                         'pizza_size_id' => $sizeId,
@@ -74,6 +86,7 @@ class CreateOrderAction
                         'type' => 'pizza',
                         'notes' => $notes,
                     ]);
+                    $newItemIds[] = (string) $orderItem->id;
 
                     $fraction = '1/'.count($flavorIds);
                     $attachData = [];
@@ -95,7 +108,11 @@ class CreateOrderAction
                 $quantity = (int) $item['quantity'];
                 $price = (float) $product->price * $quantity;
 
-                OrderItem::create([
+                if (! OrderItemClassifier::isBeverage(false, $product->category, $product->name)) {
+                    $hasKitchenItems = true;
+                }
+
+                $orderItem = OrderItem::create([
                     'order_id' => $order->id,
                     'product_id' => $product->id,
                     'quantity' => $quantity,
@@ -104,20 +121,31 @@ class CreateOrderAction
                     'type' => 'product',
                     'notes' => $notes,
                 ]);
+                $newItemIds[] = (string) $orderItem->id;
 
                 $totalAmount += $price;
             }
 
-            $order->update(['total_amount' => $totalAmount]);
-            DB::afterCommit(function () use ($order): void {
-                try {
-                    $this->printQueueService->enqueueKitchenTicket($order);
-                } catch (\Throwable $queueEx) {
-                    \Illuminate\Support\Facades\Log::warning('Failed to enqueue kitchen print job for api order: '.$queueEx->getMessage());
+            $newTotalCents = (int) $order->getRawOriginal('total_amount') + (int) round($totalAmount * 100);
+            $order->update(['total_amount' => round($newTotalCents / 100, 2)]);
+
+            DB::afterCommit(function () use ($order, $hasKitchenItems, $isAppended, $newItemIds): void {
+                if ($hasKitchenItems) {
+                    try {
+                        $this->printQueueService->enqueueKitchenTicket(
+                            $order,
+                            force: $isAppended,
+                            onlyItemIds: $isAppended ? $newItemIds : null
+                        );
+                    } catch (Throwable $queueEx) {
+                        Log::warning('Failed to enqueue kitchen print job for api order: '.$queueEx->getMessage());
+                    }
                 }
 
                 try {
-                    event(new OrderCreatedForPrinting($order->id));
+                    if (! $isAppended) {
+                        event(new OrderCreatedForPrinting($order->id));
+                    }
                     event(new OrderCreated(
                         orderId: $order->id,
                         status: (string) $order->status,
@@ -125,8 +153,8 @@ class CreateOrderAction
                         shortCode: (string) ($order->short_code ?? ''),
                         tableId: $order->table_id,
                     ));
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('Post-commit broadcast/print event failed: '.$e->getMessage());
+                } catch (Throwable $e) {
+                    Log::warning('Post-commit broadcast/print event failed: '.$e->getMessage());
                 }
             });
             DB::commit();
