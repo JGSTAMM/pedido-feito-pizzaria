@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import MobileLayout from '@/Layouts/MobileLayout';
 import TableOrderDrawer from '@/Pages/Floor/TableOrderDrawer';
+import MascotAnimator from '@/Components/Brand/MascotAnimator';
 
 export default function Index({
     tables = [],
@@ -85,8 +86,8 @@ export default function Index({
                                     {userName.split(' ')[0]} <span className="text-primary">👋</span>
                                 </h1>
                             </div>
-                            <div className="size-12 rounded-2xl bg-gradient-to-tr from-primary to-purple-500 flex items-center justify-center text-white font-bold text-lg shadow-xl shadow-primary/20 border border-white/10">
-                                {userName?.charAt(0)?.toUpperCase()}
+                            <div className="size-14 flex items-center justify-center overflow-visible">
+                                <MascotAnimator variant="garcom" className="w-13 h-13" />
                             </div>
                         </div>
                     </div>

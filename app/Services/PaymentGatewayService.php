@@ -7,6 +7,7 @@ use App\Events\OrderCreated;
 use App\Events\OrderStatusUpdated;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\SaasInvoice;
 use App\Models\StoreSetting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -69,9 +70,11 @@ class PaymentGatewayService
 
             try {
                 $payment = $this->fetchPaymentFromGateway($notificationId);
+
                 return isset($payment->id);
             } catch (\Throwable $e) {
-                Log::error('Direct gateway payment verification failed: ' . $e->getMessage());
+                Log::error('Direct gateway payment verification failed: '.$e->getMessage());
+
                 return false;
             }
         }
@@ -140,7 +143,7 @@ class PaymentGatewayService
                         'first_name' => 'Cliente',
                         'last_name' => 'PedidoFeito',
                     ],
-                    'external_reference' => (string) $order->id . '_' . time(),
+                    'external_reference' => (string) $order->id.'_'.time(),
                 ];
 
                 $webhookUrl = config('services.mercadopago.webhook_url');
@@ -206,6 +209,7 @@ class PaymentGatewayService
                     $delay = $attempt * 2; // 2s, 4s exponential backoff
                     Log::warning("Retrying PIX payment for order #{$order->id} (attempt {$attempt}/{$maxRetries}) after {$delay}s delay");
                     sleep($delay);
+
                     continue; // Go to next loop iteration
                 }
 
@@ -230,6 +234,7 @@ class PaymentGatewayService
                     $delay = $attempt * 2;
                     Log::warning("Retrying PIX payment for order #{$order->id} due to generic exception (attempt {$attempt}/{$maxRetries}) after {$delay}s delay");
                     sleep($delay);
+
                     continue;
                 }
 
@@ -239,7 +244,7 @@ class PaymentGatewayService
                 ];
             }
         }
-        
+
         return [
             'success' => false,
             'error' => 'Erro interno ao processar pagamento.',
@@ -392,7 +397,7 @@ class PaymentGatewayService
                 'payer' => [
                     'email' => $payerEmail,
                 ],
-                'external_reference' => (string) $order->id . '_' . time(),
+                'external_reference' => (string) $order->id.'_'.time(),
             ];
 
             $webhookUrl = config('services.mercadopago.webhook_url');
@@ -550,6 +555,11 @@ class PaymentGatewayService
                 switch ($payment->status) {
                     case 'approved':
                         $this->markOrderAsPaidOnline($order, $paymentId);
+                        try {
+                            app(MetaConversionsService::class)->sendOrderPurchaseEvent($order->fresh());
+                        } catch (\Throwable $capiEx) {
+                            Log::warning('Meta CAPI dispatch failed after PIX approval: '.$capiEx->getMessage());
+                        }
                         $postCommitEvents[] = new OrderStatusUpdated(
                             orderId: $order->id,
                             status: (string) $order->fresh()->status,
@@ -718,6 +728,12 @@ class PaymentGatewayService
             } catch (\Throwable $broadcastEx) {
                 Log::warning('Broadcast failed after online payment approval: '.$broadcastEx->getMessage());
             }
+
+            try {
+                app(LoyaltyService::class)->creditForOrder($order);
+            } catch (\Throwable $loyaltyEx) {
+                Log::warning('Loyalty credit failed after online payment: '.$loyaltyEx->getMessage());
+            }
         }
     }
 
@@ -764,6 +780,70 @@ class PaymentGatewayService
             Log::error("Error checking payment status for order #{$order->id}: ".$e->getMessage());
 
             return null;
+        }
+    }
+
+    /**
+     * Create a Mercado Pago PIX payment for a monthly SaaS subscription invoice.
+     *
+     * @return array<string, mixed>
+     */
+    public function createSaasInvoicePixPayment(SaasInvoice $invoice, string $payerEmail, string $restaurantName = 'Cliente Pedido Feito'): array
+    {
+        $token = (string) (config('services.mercadopago.access_token') ?: StoreSetting::first()?->mercadopago_access_token ?: '');
+        if (trim($token) === '') {
+            return [
+                'success' => false,
+                'error' => 'Gateway PIX Mercado Pago ainda não configurado para cobrança SaaS.',
+            ];
+        }
+
+        MercadoPagoConfig::setAccessToken($token);
+
+        try {
+            $client = new PaymentClient;
+            $requestBody = [
+                'transaction_amount' => round((float) $invoice->amount, 2),
+                'description' => "Mensalidade Pedido Feito ({$invoice->reference_month}) - {$restaurantName}",
+                'payment_method_id' => 'pix',
+                'payer' => [
+                    'email' => $payerEmail,
+                    'first_name' => $restaurantName,
+                    'last_name' => 'PedidoFeito',
+                ],
+                'external_reference' => "saas_invoice_{$invoice->id}",
+            ];
+
+            $options = new RequestOptions;
+            $options->setCustomHeaders([
+                'X-Idempotency-Key: saas_inv_'.$invoice->id.'_'.time(),
+            ]);
+
+            $payment = $client->create($requestBody, $options);
+            $pixData = $payment->point_of_interaction?->transaction_data ?? null;
+
+            $invoice->update([
+                'gateway_payment_id' => (string) $payment->id,
+                'pix_qr_code' => $pixData?->qr_code ?? null,
+                'pix_qr_code_base64' => $pixData?->qr_code_base64 ?? null,
+            ]);
+
+            return [
+                'success' => true,
+                'data' => [
+                    'gateway_payment_id' => (string) $payment->id,
+                    'status' => $payment->status,
+                    'qr_code' => $pixData?->qr_code ?? null,
+                    'qr_code_base64' => $pixData?->qr_code_base64 ?? null,
+                ],
+            ];
+        } catch (\Throwable $e) {
+            Log::error("Error creating SaaS PIX invoice #{$invoice->id}: ".$e->getMessage());
+
+            return [
+                'success' => false,
+                'error' => 'Não foi possível gerar o QR Code PIX no Mercado Pago no momento.',
+            ];
         }
     }
 }

@@ -6,8 +6,11 @@ use App\Application\Orders\BuildKdsOrdersAction;
 use App\Application\Orders\UpdateKdsOrderStatusAction;
 use App\Application\Printing\PrintQueueService;
 use App\Models\Order;
+use App\Services\IfoodIntegrationService;
+use App\Services\OrderNotificationService;
 use Illuminate\Http\JsonResponse;
-use Inertia\Inertia;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class KdsController extends Controller
 {
@@ -17,34 +20,46 @@ class KdsController extends Controller
         private readonly PrintQueueService $printQueueService,
     ) {}
 
-    public function index()
+    public function index(Request $request)
     {
-        $orders = $this->buildKdsOrdersAction->execute();
-        $counts = $this->buildKdsOrdersAction->buildCounts($orders);
-
-        return Inertia::render('KDS/Index', [
-            'orders' => $orders,
-            'counts' => $counts,
-            'printAgent' => $this->printQueueService->getAgentStatus(),
-        ]);
+        return app(OrderController::class)->index($request, 'kds');
     }
 
     public function updateStatus(Order $order, $status)
     {
         $this->updateKdsOrderStatusAction->execute($order, (string) $status);
 
+        try {
+            app(OrderNotificationService::class)->notifyStatusChange($order->fresh(), (string) $status);
+        } catch (\Throwable) {
+            // Best-effort notification
+        }
+
+        try {
+            app(IfoodIntegrationService::class)->syncOrderStatus($order->fresh(), (string) $status);
+        } catch (\Throwable) {
+            // Best-effort iFood status callback
+        }
+
         return redirect()->back();
     }
 
-    public function reprint(Order $order): JsonResponse
+    public function reprint(Request $request, Order $order): JsonResponse|RedirectResponse
     {
         $job = $this->printQueueService->enqueueKitchenTicket($order, force: true);
         $agentStatus = $this->printQueueService->getAgentStatus();
+        $agentOnline = (bool) ($agentStatus['is_online'] ?? false);
+
+        if ($request->header('X-Inertia')) {
+            return redirect()->back()->with('success', $agentOnline
+                ? "Comanda #{$order->short_code} enviada para o Agente Térmico!"
+                : 'Agente offline — imprima pelo navegador.');
+        }
 
         return response()->json([
             'success' => true,
             'job_id' => $job?->id,
-            'agent_online' => $agentStatus['is_online'],
+            'agent_online' => $agentOnline,
         ]);
     }
 

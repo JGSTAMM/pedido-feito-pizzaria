@@ -1,10 +1,24 @@
-import { useEffect } from 'react';
-import { Head, useForm } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
+import { Link, useForm } from '@inertiajs/react';
+import AuthSplitShell from './AuthSplitShell';
+import { formatPhoneMask } from '@/utils/phoneMask';
 
-export default function Login({ storeName }) {
-    const { data, setData, post, processing, errors, reset } = useForm({
+export default function Login({
+    storeName = 'Pedido Feito',
+    supportWhatsapp = '5551997004459',
+    partnerTestimonial = null,
+    isWaiterApp = false,
+    status = null,
+}) {
+    const [loginMode, setLoginMode] = useState('email');
+    const [showPassword, setShowPassword] = useState(false);
+
+    const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
+        login_mode: 'email',
         email: '',
+        phone: '',
         password: '',
+        remember: false,
     });
 
     useEffect(() => {
@@ -13,126 +27,239 @@ export default function Login({ storeName }) {
         };
     }, []);
 
+    const handleSwitchMode = (mode) => {
+        setLoginMode(mode);
+        setData('login_mode', mode);
+        clearErrors();
+    };
+
     const submit = (e) => {
         e.preventDefault();
         post('/login');
     };
 
+    const activeError = loginMode === 'phone' ? errors.phone : errors.email;
+
     return (
-        <div className="min-h-screen bg-[#0A0A0B] text-white flex flex-col sm:justify-center items-center font-['Work_Sans'] sm:pt-0 relative overflow-hidden">
-            <Head title={`Login - ${storeName}`} />
-
-            {/* Fix para remover o fundo branco do Chrome Autofill e manter o Dark Theme */}
-            <style>{`
-                input:-webkit-autofill,
-                input:-webkit-autofill:hover, 
-                input:-webkit-autofill:focus, 
-                input:-webkit-autofill:active {
-                    transition: background-color 5000s ease-in-out 0s;
-                    -webkit-text-fill-color: white !important;
-                }
-            `}</style>
-
-
-            {/* Elementos visuais de fundo sutis (opcional, para dar mais profundidade) */}
-            <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-[#06b6d4]/20 rounded-full blur-[120px] pointer-events-none hidden sm:block"></div>
-            <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-[#0891b2]/10 rounded-full blur-[100px] pointer-events-none hidden sm:block"></div>
-
-            {/* Container Responsivo: Fullscreen no Mobile (sem borda/fundo), Card Glassmorphism real no Desktop */}
-            <div className="w-full sm:max-w-[440px] h-screen sm:h-auto z-10 
-                            sm:bg-white/5 sm:backdrop-blur-lg sm:border sm:border-white/10 sm:rounded-3xl sm:shadow-2xl sm:p-10
-                            p-8 flex flex-col justify-center">
-                
-                {/* Branding Dinâmico */}
-                <div className="flex flex-col items-center mb-10">
-                    <div className="w-16 h-16 bg-gradient-to-tr from-violet-600 to-violet-400 rounded-2xl flex items-center justify-center shadow-[0_0_30px_rgba(139,92,246,0.3)] mb-6">
-                        <span className="material-symbols-outlined text-white text-3xl">storefront</span>
-                    </div>
-                    {/* Tipografia Limpa */}
-                    <h1 className="text-2xl font-semibold tracking-tight text-white mb-2 text-center">
-                        {storeName}
-                    </h1>
-                    <p className="text-gray-400 text-sm text-center">
-                        Acesse sua conta para continuar.
-                    </p>
-                </div>
-
-                <form onSubmit={submit} className="flex flex-col gap-5 w-full">
-                    {/* E-mail */}
-                    <div>
-                        <label className="block text-sm font-medium text-gray-400 mb-2" htmlFor="email">
-                            E-mail
-                        </label>
-                        <input
-                            id="email"
-                            type="email"
-                            name="email"
-                            value={data.email}
-                            className={`w-full bg-white/5 border ${errors.email ? 'border-red-500 focus:border-red-500 focus:ring-red-500/50' : 'border-white/10 focus:border-violet-500 focus:ring-violet-500/50'} focus:ring-2 rounded-xl px-4 py-3.5 text-white placeholder-gray-500 outline-none transition-all`}
-                            placeholder="seu@email.com"
-                            autoComplete="username"
-                            onChange={(e) => setData('email', e.target.value)}
-                            required
-                            autoFocus
-                        />
-                        {errors.email && (
-                            <p className="text-red-400 text-xs mt-2 flex items-center gap-1">
-                                <span className="material-symbols-outlined text-[14px]">error</span>
-                                {errors.email}
-                            </p>
+        <AuthSplitShell
+            headTitle="Entrar no Pedido Feito | Painel Delivery, Salão e IA 2.0"
+            headDescription="Acesse o painel Pedido Feito por e-mail ou celular para gerenciar delivery, PDV, cozinha, mesas e agentes de IA. Pixirica Tecnologias."
+            storeName={storeName}
+            supportWhatsapp={supportWhatsapp}
+            partnerTestimonial={partnerTestimonial}
+        >
+            {() => (
+                <div className="space-y-6">
+                    {/* Header Copy (Brendi Reference Style) */}
+                    <div className="space-y-1.5 text-center lg:text-left">
+                        {isWaiterApp && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F3E8FF] dark:bg-purple-500/20 text-[#6D28D9] dark:text-purple-300 text-[10px] font-mono font-bold uppercase mb-1">
+                                App do Garçom
+                            </span>
                         )}
+                        <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            Bem-vindo de volta
+                        </h1>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                            {isWaiterApp
+                                ? 'Entre para acessar o salão e lançar comandas.'
+                                : 'Entre para acessar o painel do seu restaurante.'}
+                        </p>
                     </div>
 
-                    {/* Senha */}
-                    <div>
-                        <label className="block text-sm font-medium text-gray-400 mb-2" htmlFor="password">
-                            Senha
-                        </label>
-                        <input
-                            id="password"
-                            type="password"
-                            name="password"
-                            value={data.password}
-                            className={`w-full bg-white/5 border ${errors.password ? 'border-red-500 focus:border-red-500 focus:ring-red-500/50' : 'border-white/10 focus:border-violet-500 focus:ring-violet-500/50'} focus:ring-2 rounded-xl px-4 py-3.5 text-white placeholder-gray-500 outline-none transition-all`}
-                            placeholder="••••••••"
-                            autoComplete="current-password"
-                            onChange={(e) => setData('password', e.target.value)}
-                            required
-                        />
-                        {errors.password && (
-                            <p className="text-red-400 text-xs mt-2 flex items-center gap-1">
-                                <span className="material-symbols-outlined text-[14px]">error</span>
-                                {errors.password}
-                            </p>
-                        )}
-                    </div>
+                    {/* Status Flash Banner (after password reset) */}
+                    {status && (
+                        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+                            <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5">check_circle</span>
+                            <span>{status}</span>
+                        </div>
+                    )}
 
-                    {/* Botão de Login (Call to Action) */}
-                    <div className="mt-4">
+                    {/* Segmented Toggle: E-mail | Celular */}
+                    <div
+                        role="tablist"
+                        aria-label="Método de login"
+                        className="grid grid-cols-2 p-1 rounded-xl bg-[#F4F5F7] dark:bg-[#14141B] border border-black/8 dark:border-white/10"
+                    >
                         <button
-                            type="submit"
-                            disabled={processing}
-                            className={`w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 active:bg-violet-800 text-white font-medium py-3.5 px-4 rounded-xl transition-all shadow-lg hover:shadow-violet-600/25 ${processing ? 'opacity-70 cursor-not-allowed' : ''}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={loginMode === 'email'}
+                            onClick={() => handleSwitchMode('email')}
+                            className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                loginMode === 'email'
+                                    ? 'bg-white dark:bg-[#222230] text-slate-900 dark:text-white shadow-xs'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
                         >
-                            {processing ? (
-                                <>
-                                    <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
-                                    <span>Autenticando...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <span>ENTRAR</span>
-                                </>
-                            )}
+                            E-mail
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={loginMode === 'phone'}
+                            onClick={() => handleSwitchMode('phone')}
+                            className={`h-9 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                loginMode === 'phone'
+                                    ? 'bg-white dark:bg-[#222230] text-slate-900 dark:text-white shadow-xs'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                        >
+                            Celular
                         </button>
                     </div>
 
-                    {/* Rodapé Dinâmico */}
-                    <p className="text-center text-gray-500 text-xs mt-6">
-                        &copy; {new Date().getFullYear()} {storeName}. Todos os direitos reservados.
-                    </p>
-                </form>
-            </div>
-        </div>
+                    <form onSubmit={submit} className="space-y-4">
+                        {loginMode === 'email' ? (
+                            <div>
+                                <label
+                                    htmlFor="email"
+                                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                                >
+                                    E-mail
+                                </label>
+                                <div className="relative">
+                                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                                        mail
+                                    </span>
+                                    <input
+                                        id="email"
+                                        type="email"
+                                        name="email"
+                                        value={data.email}
+                                        onChange={(e) => setData('email', e.target.value)}
+                                        placeholder="voce@restaurante.com"
+                                        autoComplete="username"
+                                        required
+                                        autoFocus
+                                        className={`w-full h-11 rounded-xl border bg-white dark:bg-[#14141B] pl-10 pr-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-all ${
+                                            errors.email
+                                                ? 'border-red-500 focus:ring-2 focus:ring-red-500/30'
+                                                : 'border-black/15 dark:border-white/15 focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20'
+                                        }`}
+                                    />
+                                </div>
+                            </div>
+                        ) : (
+                            <div>
+                                <label
+                                    htmlFor="phone"
+                                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                                >
+                                    Celular
+                                </label>
+                                <div className="relative">
+                                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                                        smartphone
+                                    </span>
+                                    <input
+                                        id="phone"
+                                        type="tel"
+                                        name="phone"
+                                        value={data.phone}
+                                        onChange={(e) => setData('phone', formatPhoneMask(e.target.value))}
+                                        placeholder="(51) 99700-4459"
+                                        autoComplete="tel"
+                                        required
+                                        autoFocus
+                                        className={`w-full h-11 rounded-xl border bg-white dark:bg-[#14141B] pl-10 pr-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-all ${
+                                            errors.phone
+                                                ? 'border-red-500 focus:ring-2 focus:ring-red-500/30'
+                                                : 'border-black/15 dark:border-white/15 focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20'
+                                        }`}
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        {activeError && (
+                            <p className="text-red-500 text-xs flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-[15px]">error</span>
+                                <span>{activeError}</span>
+                            </p>
+                        )}
+
+                        {/* Password Field + Forgot Password Link */}
+                        <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label
+                                    htmlFor="password"
+                                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                                >
+                                    Senha
+                                </label>
+                                <Link
+                                    href="/forgot-password"
+                                    className="text-xs font-semibold text-[#7C3AED] hover:text-[#6D28D9] hover:underline"
+                                >
+                                    Esqueceu a senha?
+                                </Link>
+                            </div>
+                            <div className="relative">
+                                <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                                    lock
+                                </span>
+                                <input
+                                    id="password"
+                                    type={showPassword ? 'text' : 'password'}
+                                    name="password"
+                                    value={data.password}
+                                    onChange={(e) => setData('password', e.target.value)}
+                                    placeholder="Sua senha"
+                                    autoComplete="current-password"
+                                    required
+                                    className={`w-full h-11 rounded-xl border bg-white dark:bg-[#14141B] pl-10 pr-11 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-all ${
+                                        errors.password
+                                            ? 'border-red-500 focus:ring-2 focus:ring-red-500/30'
+                                            : 'border-black/15 dark:border-white/15 focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20'
+                                    }`}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer flex items-center justify-center"
+                                >
+                                    <span className="material-symbols-outlined text-[18px]">
+                                        {showPassword ? 'visibility_off' : 'visibility'}
+                                    </span>
+                                </button>
+                            </div>
+                            {errors.password && (
+                                <p className="text-red-500 text-xs mt-1.5 flex items-center gap-1">
+                                    <span className="material-symbols-outlined text-[15px]">error</span>
+                                    <span>{errors.password}</span>
+                                </p>
+                            )}
+                        </div>
+
+                        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer select-none">
+                            <input
+                                type="checkbox"
+                                checked={data.remember}
+                                onChange={(e) => setData('remember', e.target.checked)}
+                                className="rounded border-black/20 dark:border-white/20 text-[#7C3AED] focus:ring-[#7C3AED]"
+                            />
+                            <span>Manter conectado neste dispositivo</span>
+                        </label>
+
+                        <button
+                            type="submit"
+                            disabled={processing}
+                            className="w-full h-11 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] active:bg-[#5B21B6] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-purple-600/20 transition-all disabled:opacity-60 cursor-pointer"
+                        >
+                            {processing ? (
+                                <>
+                                    <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
+                                    <span>Entrando...</span>
+                                </>
+                            ) : (
+                                <span>Entrar</span>
+                            )}
+                        </button>
+                    </form>
+                </div>
+            )}
+        </AuthSplitShell>
     );
 }

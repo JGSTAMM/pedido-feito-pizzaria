@@ -2,6 +2,7 @@
 
 namespace App\Application\CashRegister;
 
+use App\Models\CashMovement;
 use App\Models\CashRegister;
 use App\Models\Order;
 
@@ -55,13 +56,31 @@ class BuildCashRegisterSummaryAction
                 - (int) ($order->discount_amount ?? 0);
         });
 
+        $movements = CashMovement::where('cash_register_id', $register->id)
+            ->with('user:id,name')
+            ->orderByDesc('created_at')
+            ->get();
+
+        $totalSangrias = (float) $movements->where('type', 'sangria')->sum('amount');
+        $totalSuprimentos = (float) $movements->where('type', 'suprimento')->sum('amount');
+
         return [
             'opening_balance' => (float) $register->opening_balance,
             'total_sales' => max(0.0, round($netSalesCents / 100, 2)),
             'order_count' => $orders->count(),
             'methods' => $methods,
             'total_change' => $totalChange,
-            'total_in_drawer' => (float) $register->opening_balance + $cashPayments - $totalChange,
+            'total_sangrias' => round($totalSangrias, 2),
+            'total_suprimentos' => round($totalSuprimentos, 2),
+            'movements' => $movements->map(fn (CashMovement $m) => [
+                'id' => $m->id,
+                'type' => $m->type,
+                'amount' => (float) $m->amount,
+                'description' => $m->description,
+                'user_name' => $m->user?->name ?? 'Sistema',
+                'created_at' => $m->created_at?->format('H:i'),
+            ])->values()->all(),
+            'total_in_drawer' => (float) $register->opening_balance + $cashPayments - $totalChange + $totalSuprimentos - $totalSangrias,
         ];
     }
 }

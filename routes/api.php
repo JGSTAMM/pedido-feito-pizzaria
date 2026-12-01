@@ -1,18 +1,21 @@
 <?php
 
+use App\Http\Controllers\AiAgentsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CustomerIdentityController;
 use App\Http\Controllers\Api\DataController;
 use App\Http\Controllers\Api\DigitalMenuController;
+use App\Http\Controllers\Api\MarketplaceWebhookController;
 use App\Http\Controllers\Api\OnlinePaymentController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PrintAgentController;
+use App\Http\Controllers\LandingController;
+use App\Http\Controllers\MarketingController;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
-
-use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
-use Illuminate\Cookie\Middleware\EncryptCookies;
 
 // ═══════════════════════════════════════════
 // ROTAS PÚBLICAS (com rate limiting)
@@ -20,6 +23,11 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 
 Route::middleware(['throttle:public-menu', EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class])->group(function () {
     Route::get('/digital-menu', [DigitalMenuController::class, 'index']);
+    Route::post('/digital-menu/delivery-quote', [DigitalMenuController::class, 'deliveryQuote']);
+    Route::post('/digital-menu/validate-coupon', [MarketingController::class, 'validateCouponApi']);
+    Route::post('/digital-menu/cart-heartbeat', [MarketingController::class, 'recordCartHeartbeat']);
+    Route::get('/digital-menu/customer-loyalty', [MarketingController::class, 'customerLoyalty']);
+    Route::post('/landing/trial-leads', [LandingController::class, 'registerTrial']);
     Route::post('/customers/logout', [CustomerIdentityController::class, 'logout']);
 });
 
@@ -39,6 +47,19 @@ Route::post('/online-orders', [OnlinePaymentController::class, 'store'])
 
 Route::post('/payments/webhook', [OnlinePaymentController::class, 'webhook'])
     ->middleware('throttle:60,1');
+
+Route::get('/webhooks/omnichannel', [AiAgentsController::class, 'verifyWebhookChallenge'])
+    ->middleware('throttle:120,1');
+Route::post('/webhooks/omnichannel', [AiAgentsController::class, 'webhookOmnichannel'])
+    ->middleware('throttle:120,1');
+
+Route::get('/webhooks/coexy', [AiAgentsController::class, 'verifyWebhookChallenge'])
+    ->middleware('throttle:120,1');
+Route::post('/webhooks/coexy', [AiAgentsController::class, 'webhookOmnichannel'])
+    ->middleware('throttle:120,1');
+
+Route::post('/webhooks/marketplace', [MarketplaceWebhookController::class, 'receive'])
+    ->middleware('throttle:120,1');
 
 // ═══════════════════════════════════════════
 // LOCAL PRINT AGENT API (ESC/POS RAW)

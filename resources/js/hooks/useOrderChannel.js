@@ -1,5 +1,6 @@
 import { useEffect, useCallback } from 'react';
 import { router } from '@inertiajs/react';
+import { getEcho } from '@/echo';
 
 /**
  * useOrderChannel — subscribes to the public 'orders' WebSocket channel
@@ -22,9 +23,10 @@ export function useOrderChannel({ only = [], onEvent } = {}) {
     }, [only.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
-        if (!window.Echo) return;
+        const echo = window.Echo || getEcho();
+        if (!echo) return;
 
-        const channel = window.Echo.private('orders');
+        const channel = echo.private('orders');
 
         channel
             .listen('.order.created', (e) => {
@@ -40,7 +42,11 @@ export function useOrderChannel({ only = [], onEvent } = {}) {
             });
 
         return () => {
-            window.Echo.leaveChannel('orders');
+            try {
+                echo.leaveChannel('orders');
+            } catch {
+                // ignore if already disconnected
+            }
         };
     }, [handleReload, onEvent]);
 }

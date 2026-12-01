@@ -45,7 +45,7 @@ export default function TabRecibos({ settings }) {
                         <div className="space-y-4">
                             <div>
                                 <Label>Cabeçalho Linha 1</Label>
-                                <input type="text" value={data.receipt_header_1} onChange={e => setData('receipt_header_1', e.target.value)} placeholder="Ex: LUCCHESE" className="w-full bg-background border border-border-subtle rounded-xl px-4 py-2.5 text-sm text-white focus:border-primary/50 outline-none" />
+                                <input type="text" value={data.receipt_header_1} onChange={e => setData('receipt_header_1', e.target.value)} placeholder="Ex: PEDIDO FEITO" className="w-full bg-background border border-border-subtle rounded-xl px-4 py-2.5 text-sm text-white focus:border-primary/50 outline-none" />
                                 {errors.receipt_header_1 && <p className="text-red-400 text-xs mt-1">{errors.receipt_header_1}</p>}
                             </div>
 

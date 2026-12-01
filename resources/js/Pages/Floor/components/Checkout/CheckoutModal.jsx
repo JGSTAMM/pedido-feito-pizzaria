@@ -88,7 +88,7 @@ export default function CheckoutModal({
                 onClick={() => !checkingOut && onClose()}
             />
 
-            <div className="relative w-full max-w-4xl max-h-[94dvh] bg-[#12121A]/95 sm:bg-[#12121A]/90 backdrop-blur-2xl border border-white/10 rounded-t-[32px] sm:rounded-[32px] shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden animate-scale-in">
+            <div className="relative w-full max-w-4xl max-h-[94dvh] bg-[#12121A] border border-white/10 rounded-t-[32px] sm:rounded-[32px] shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden animate-scale-in">
 
                 {/* Header Section */}
                 <div className="p-4 sm:p-6 pb-2 sm:pb-3 flex items-center justify-between shrink-0 border-b border-white/5">

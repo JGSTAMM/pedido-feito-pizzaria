@@ -21,7 +21,7 @@ class WebhookSecurityTest extends TestCase
         Cache::flush();
         config(['services.mercadopago.webhook_secret' => 'test_webhook_secret']);
         StoreSetting::create([
-            'mercadopago_access_token' => 'TEST-mock-token'
+            'mercadopago_access_token' => 'TEST-mock-token',
         ]);
     }
 
@@ -36,7 +36,7 @@ class WebhookSecurityTest extends TestCase
 
         $response = $this->postJson('/api/payments/webhook', $payload, [
             'x-request-id' => 'req-invalid',
-            'x-signature' => 'ts=' . time() . ',v1=invalid-signature',
+            'x-signature' => 'ts='.time().',v1=invalid-signature',
         ]);
 
         $response->assertStatus(403)
@@ -137,7 +137,7 @@ class WebhookSecurityTest extends TestCase
             'customer_name' => 'Cliente PIX',
         ]);
 
-        $externalReferenceWithTimestamp = $order->id . '_' . time();
+        $externalReferenceWithTimestamp = $order->id.'_'.time();
 
         // Create mock payment object returned by MercadoPago SDK
         $mockPayment = (object) [
@@ -152,7 +152,9 @@ class WebhookSecurityTest extends TestCase
             ->onlyMethods(['fetchPaymentFromGateway'])
             ->getMock();
 
-        $service->method('fetchPaymentFromGateway')
+        $service->expects($this->once())
+            ->method('fetchPaymentFromGateway')
+            ->with('999888777')
             ->willReturn($mockPayment);
 
         $result = $service->handleWebhook([

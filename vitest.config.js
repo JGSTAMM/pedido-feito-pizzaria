@@ -10,6 +10,8 @@ export default defineConfig({
         },
     },
     test: {
+        include: ['resources/js/**/*.{test,spec}.{js,jsx,ts,tsx}'],
+        exclude: ['node_modules/**', 'tests/e2e/**'],
         environment: 'jsdom',
         setupFiles: ['./resources/js/test/setupTests.js'],
         css: true,

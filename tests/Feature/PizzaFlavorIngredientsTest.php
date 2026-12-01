@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\PizzaFlavor;
 use App\Models\User;
-use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoPizzaCatalogSeeder;
 use Database\Seeders\PizzaFlavorIngredientsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -23,7 +23,7 @@ class PizzaFlavorIngredientsTest extends TestCase
 
     public function test_seeder_populates_ingredients_json_for_all_49_official_flavors_idempotently(): void
     {
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoPizzaCatalogSeeder::class);
 
         $definitions = PizzaFlavorIngredientsSeeder::definitions();
         $this->assertCount(49, $definitions);
@@ -72,7 +72,7 @@ class PizzaFlavorIngredientsTest extends TestCase
 
     public function test_digital_menu_api_exposes_structured_ingredients_json_and_text(): void
     {
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoPizzaCatalogSeeder::class);
 
         $response = $this->getJson('/api/digital-menu');
         $response->assertOk();
@@ -92,7 +92,7 @@ class PizzaFlavorIngredientsTest extends TestCase
     public function test_pos_floor_and_waiter_pages_include_ingredients_json_and_description(): void
     {
         $this->withoutVite();
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoPizzaCatalogSeeder::class);
 
         $admin = $this->createUserWithRole('admin');
         $waiter = $this->createUserWithRole('waiter');

@@ -12,7 +12,7 @@ export default function ProductCardPremium({ product, formatCurrency, onAddToCar
 
     return (
         <article className={`${luccheseMenuTheme.glass} group relative flex h-full flex-col overflow-hidden rounded-2xl transition-all duration-300 hover:-translate-y-1 hover:border-primary/30`}>
-            <div className="relative aspect-[16/10] overflow-hidden border-b border-border-subtle bg-black/20">
+            <div className="relative aspect-[16/10] overflow-hidden border-b border-white/10 bg-black/40">
                 {imageUrl ? (
                     <img
                         src={imageUrl.startsWith('http') ? imageUrl : `/storage/${imageUrl}`}
@@ -54,7 +54,7 @@ export default function ProductCardPremium({ product, formatCurrency, onAddToCar
                 <div className="mt-4 grid grid-cols-2 gap-2">
                     <button
                         type="button"
-                        className="inline-flex h-10 items-center justify-center rounded-xl border border-border-subtle bg-white/[0.02] px-3 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-white/[0.08]"
+                        className="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-white/[0.1]"
                     >
                         {t('digital_menu.catalog.view_details')}
                     </button>

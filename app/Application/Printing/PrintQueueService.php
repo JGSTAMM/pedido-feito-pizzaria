@@ -180,6 +180,102 @@ class PrintQueueService
         ]);
     }
 
+    public function enqueueOrderReceipt(Order $order, bool $force = false): ?PrintJob
+    {
+        if (! $force) {
+            $recent = PrintJob::where('order_id', $order->id)
+                ->where('type', 'bill')
+                ->where('created_at', '>=', now()->subSeconds(20))
+                ->exists();
+
+            if ($recent) {
+                return null;
+            }
+        }
+
+        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table', 'neighborhood', 'payments']);
+        $store = StoreSetting::first();
+
+        $receiptItems = [];
+        foreach ($order->items as $item) {
+            $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true);
+            $sizeName = $isPizza ? ($item->pizzaSize?->name ?? null) : null;
+            $flavorNames = $isPizza ? $item->flavors->pluck('name')->filter()->values()->toArray() : [];
+            $flavorsCount = count($flavorNames);
+            $productName = $item->product?->name;
+
+            $displayTitle = $isPizza
+                ? OrderItemClassifier::formatPizzaTitle($sizeName, $flavorsCount, $item->description)
+                : ($productName ?: ($item->description ?: 'Item'));
+
+            $notes = OrderItemClassifier::cleanNotes(
+                rawCustom: $item->description,
+                rawNotes: $item->notes,
+                itemName: $displayTitle,
+                productName: $productName,
+                isPizza: $isPizza,
+                sizeName: $sizeName
+            );
+
+            $unitPrice = (float) $item->unit_price;
+            $quantity = (int) $item->quantity;
+            $subtotal = (float) ($item->subtotal ?: ($unitPrice * $quantity));
+
+            $receiptItems[] = [
+                'id' => $item->id,
+                'quantity' => $quantity,
+                'name' => $displayTitle,
+                'is_pizza' => $isPizza,
+                'size_name' => $sizeName,
+                'flavor_names' => $flavorNames,
+                'unit_price' => $unitPrice,
+                'subtotal' => $subtotal,
+                'notes' => $notes,
+            ];
+        }
+
+        if (empty($receiptItems)) {
+            return null;
+        }
+
+        $tableName = $order->table?->name ? trim((string) $order->table->name) : '';
+        $tableLabel = $tableName !== ''
+            ? (preg_match('/^mesa\b/i', $tableName) ? strtoupper($tableName) : 'MESA '.strtoupper($tableName))
+            : ($order->type === 'delivery' ? 'DELIVERY' : 'BALCÃO / RETIRADA');
+
+        $payload = [
+            'type' => 'bill',
+            'store_name' => $store?->store_name ?: 'PEDIDO FEITO',
+            'store_header_1' => $store?->receipt_header_1 ?: $store?->store_name ?: 'PEDIDO FEITO',
+            'store_header_2' => $store?->receipt_header_2 ?: null,
+            'cnpj' => ($store?->receipt_show_cnpj && $store?->cnpj) ? $store->cnpj : null,
+            'footer_msg' => $store?->receipt_footer ?: null,
+            'table_id' => $order->table_id,
+            'table_name' => $tableLabel,
+            'customer_name' => $order->customer_name ?: null,
+            'customer_phone' => $order->customer_phone ?: null,
+            'delivery_address' => $order->delivery_address ?: null,
+            'delivery_complement' => $order->delivery_complement ?: null,
+            'neighborhood' => $order->neighborhood?->name ?? $order->custom_neighborhood ?? null,
+            'delivery_fee' => (float) ($order->delivery_fee ?? 0),
+            'discount_amount' => ((float) ($order->discount_amount ?? 0)) / 100,
+            'short_code' => $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5)),
+            'date' => $order->created_at ? $order->created_at->format('d/m/Y') : now()->format('d/m/Y'),
+            'time' => $order->created_at ? $order->created_at->format('H:i:s') : now()->format('H:i:s'),
+            'items' => $receiptItems,
+            'total' => (float) $order->total_amount,
+        ];
+
+        return PrintJob::create([
+            'order_id' => $order->id,
+            'table_id' => $order->table_id,
+            'type' => 'bill',
+            'target' => 'cash_register',
+            'status' => 'pending',
+            'payload' => $payload,
+        ]);
+    }
+
     public function enqueueTestTicket(string $target = 'kitchen'): PrintJob
     {
         $payload = [

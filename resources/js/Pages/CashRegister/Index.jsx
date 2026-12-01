@@ -16,6 +16,29 @@ export default function Index({ register = null, summary = null, blockingOrders 
     const [startDate, setStartDate] = useState(filters?.start_date || '');
     const [endDate, setEndDate] = useState(filters?.end_date || '');
     const [selectedHistory, setSelectedHistory] = useState(null);
+    const [movementModal, setMovementModal] = useState(null); // 'sangria' | 'suprimento' | null
+    const [movementAmount, setMovementAmount] = useState('');
+    const [movementDescription, setMovementDescription] = useState('');
+
+    const handleStoreMovement = (e) => {
+        e.preventDefault();
+        if (!movementModal) return;
+        setProcessing(true);
+        router.post('/cash-register/movement', {
+            type: movementModal,
+            amount: parseFloat(movementAmount) || 0,
+            description: movementDescription,
+        }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setProcessing(false);
+                setMovementModal(null);
+                setMovementAmount('');
+                setMovementDescription('');
+            },
+            onError: () => setProcessing(false),
+        });
+    };
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -132,12 +155,32 @@ export default function Index({ register = null, summary = null, blockingOrders 
                     ) : (
                         /* ── Open Register - Dashboard ── */
                         <div className="space-y-8">
-                            {/* Status */}
-                            <div className="flex items-center gap-3 mb-2">
-                                <h3 className="text-2xl font-bold text-white">{t('cashRegister.management.title')}</h3>
-                                <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs font-bold border border-emerald-500/20">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    {t('cashRegister.management.openBadge')}
+                            {/* Status & Quick Sangria/Suprimento Actions */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                                <div className="flex items-center gap-3">
+                                    <h3 className="text-lg font-bold text-white">{t('cashRegister.management.title')}</h3>
+                                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 text-[11px] font-bold border border-emerald-500/20">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                        {t('cashRegister.management.openBadge')}
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setMovementModal('sangria')}
+                                        className="h-8 px-3 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/25 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <span className="material-symbols-outlined text-[15px]">remove_circle</span>
+                                        Registrar Sangria
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setMovementModal('suprimento')}
+                                        className="h-8 px-3 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border border-emerald-500/25 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <span className="material-symbols-outlined text-[15px]">add_circle</span>
+                                        Registrar Suprimento
+                                    </button>
                                 </div>
                             </div>
 
@@ -250,13 +293,81 @@ export default function Index({ register = null, summary = null, blockingOrders 
                                         <button
                                             type="submit"
                                             disabled={processing}
-                                            className="w-full py-4 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-lg transition-all flex items-center justify-center gap-2"
+                                            className="w-full h-9 rounded-lg bg-red-600 hover:bg-red-700 pf-keep-white text-white font-semibold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                                         >
-                                            <span className="material-symbols-outlined">lock</span>
+                                            <span className="material-symbols-outlined text-[16px]">lock</span>
                                             {processing ? t('cashRegister.closeForm.closing') : t('cashRegister.closeForm.confirm')}
                                         </button>
                                     </form>
                                 </div>
+                            </div>
+
+                            {/* Sangrias e Suprimentos do Turno */}
+                            {summary?.movements && summary.movements.length > 0 && (
+                                <div className="rounded-xl p-4 border border-border-subtle bg-surface">
+                                    <div className="flex items-center justify-between mb-3">
+                                        <h4 className="text-sm font-bold text-white">Movimentações da Gaveta (Sangrias / Suprimentos)</h4>
+                                        <div className="flex gap-3 text-xs font-mono">
+                                            <span className="text-emerald-500">+ Suprimentos: {formatCurrency(summary?.total_suprimentos ?? 0)}</span>
+                                            <span className="text-rose-500">- Sangrias: {formatCurrency(summary?.total_sangrias ?? 0)}</span>
+                                        </div>
+                                    </div>
+                                    <div className="divide-y divide-border-subtle">
+                                        {summary.movements.map((m) => (
+                                            <div key={m.id} className="py-2 flex items-center justify-between text-xs">
+                                                <div className="flex items-center gap-2.5">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${m.type === 'sangria' ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'}`}>
+                                                        {m.type}
+                                                    </span>
+                                                    <span className="text-white font-medium">{m.description}</span>
+                                                    <span className="text-text-muted">({m.user_name} • {m.created_at})</span>
+                                                </div>
+                                                <span className={`font-mono font-bold ${m.type === 'sangria' ? 'text-rose-500' : 'text-emerald-500'}`}>
+                                                    {m.type === 'sangria' ? '-' : '+'}{formatCurrency(m.amount)}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Modal Sangria / Suprimento */}
+                    {movementModal && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" onClick={() => setMovementModal(null)}>
+                            <div className="bg-[#18181F] w-full max-w-sm rounded-2xl border border-border-subtle shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-sm font-bold text-white">
+                                        {movementModal === 'sangria' ? 'Registrar Sangria (Retirada)' : 'Registrar Suprimento (Reforço)'}
+                                    </h3>
+                                    <button type="button" onClick={() => setMovementModal(null)} className="text-text-muted hover:text-white cursor-pointer">
+                                        <span className="material-symbols-outlined text-[18px]">close</span>
+                                    </button>
+                                </div>
+                                <form onSubmit={handleStoreMovement} className="space-y-3">
+                                    <div>
+                                        <label className="block text-xs font-semibold text-text-muted mb-1">Valor (R$)</label>
+                                        <CustomNumberInput value={movementAmount} onChange={(val) => setMovementAmount(val)} step={0.01} min={0.01} required className="w-full h-9" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-text-muted mb-1">Motivo / Descrição</label>
+                                        <input
+                                            type="text"
+                                            value={movementDescription}
+                                            onChange={(e) => setMovementDescription(e.target.value)}
+                                            placeholder={movementModal === 'sangria' ? 'Ex: Pagamento motoboy / fornecedor' : 'Ex: Troco adicional'}
+                                            required
+                                            className="w-full h-9 px-3 rounded-lg border border-border-subtle bg-surface text-xs text-white"
+                                        />
+                                    </div>
+                                    <div className="flex justify-end gap-2 pt-2">
+                                        <button type="button" onClick={() => setMovementModal(null)} className="h-8 px-3 rounded-lg text-xs text-text-muted cursor-pointer">Cancelar</button>
+                                        <button type="submit" disabled={processing} className="h-8 px-4 rounded-lg bg-coral-btn pf-keep-white text-white text-xs font-semibold cursor-pointer">
+                                            Confirmar
+                                        </button>
+                                    </div>
+                                </form>
                             </div>
                         </div>
                     )}

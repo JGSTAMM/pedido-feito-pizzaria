@@ -29,6 +29,8 @@ Homestead.yaml
 /public/hot
 /public/storage
 /public/css/app.css
+/playwright-report
+/test-results
 package-lock.json
 
 ##########################
@@ -104,3 +106,9 @@ SCREENS.md
 strix_runs/
 
 composer.phar
+
+##########################
+# Runtime Generated Banners
+##########################
+/public/images/banners/*
+!/public/images/banners/.gitkeep

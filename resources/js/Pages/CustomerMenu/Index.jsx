@@ -6,6 +6,7 @@ import { useDigitalMenuQuery } from './hooks/useDigitalMenuQuery';
 import { useStoreHours } from './hooks/useStoreHours';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
 import { buildCatalogCategories, buildFeaturedProducts } from './utils/menuHelpers';
+import { initMetaPixel, trackPixelEvent } from '@/utils/metaPixel';
 
 // Layout Components
 import MenuHeader from './components/layout/MenuHeader';
@@ -22,6 +23,8 @@ import CatalogList from './components/menu/CatalogList';
 import FeaturedSection from './components/menu/FeaturedSection';
 import PizzaBuilderModal from './components/menu/PizzaBuilderModal';
 import FlavorDetailModal from './components/menu/FlavorDetailModal';
+import MenuBannerCarousel from './components/menu/MenuBannerCarousel';
+import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 
 export default function CustomerMenu() {
     const { t, formatCurrency, translateDynamic } = useI18n();
@@ -44,6 +47,12 @@ export default function CustomerMenu() {
 
     const { addItem, cartItemCount, cartTotal } = useCart();
     const { todayHours, dynamicHoursSummary } = useStoreHours(storeSetting?.opening_hours);
+
+    useEffect(() => {
+        if (storeSetting?.meta_pixel_id) {
+            initMetaPixel(storeSetting.meta_pixel_id);
+        }
+    }, [storeSetting?.meta_pixel_id]);
 
     useEffect(() => {
         const stored = localStorage.getItem('customerIdentity');
@@ -125,6 +134,8 @@ export default function CustomerMenu() {
                 <StoreClosedBanner storeAvailability={effectiveAvailability} />
             </div>
 
+            <MenuBannerCarousel banners={data?.banners} />
+
             <CategoryTabs
                 catalogCategories={catalogCategories}
                 activeCategory={activeCategory}
@@ -175,7 +186,8 @@ export default function CustomerMenu() {
                 />
             </div>
 
-            <footer className="mx-auto max-w-lg px-6 pt-10 pb-6 text-center space-y-3 text-xs text-white/40">
+            <footer className="mx-auto max-w-lg px-6 pt-10 pb-6 text-center space-y-2.5 text-xs text-white/40 flex flex-col items-center">
+                <PedidoFeitoMark size="xs" lightWordmark />
                 <p className="font-semibold text-white/50">
                     Desenvolvido com excelência por <span className="text-white/75 font-bold">Pixirica Tecnologias</span>
                 </p>

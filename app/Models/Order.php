@@ -42,6 +42,19 @@ class Order extends Model
         'service_fee_amount',
         'discount_amount',
         'discount_approved_by',
+        'courier_id',
+        'dispatched_at',
+        'scheduled_for',
+        'coupon_code',
+        'cashback_earned',
+        'cashback_used',
+        'points_earned',
+        'points_used',
+        'utm_campaign',
+        'abandoned_cart_id',
+        'source_channel',
+        'external_order_id',
+        'external_metadata',
     ];
 
     // Order statuses
@@ -60,6 +73,8 @@ class Order extends Model
     const STATUS_PREPARING = 'preparing';
 
     const STATUS_READY = 'ready';
+
+    const STATUS_DISPATCHED = 'dispatched';
 
     const STATUS_DELIVERED = 'delivered';
 
@@ -107,6 +122,9 @@ class Order extends Model
         'ready_at' => 'datetime',
         'accepted_at' => 'datetime',
         'rejected_at' => 'datetime',
+        'dispatched_at' => 'datetime',
+        'scheduled_for' => 'datetime',
+        'external_metadata' => 'array',
     ];
 
     protected function totalAmount(): Attribute
@@ -162,6 +180,11 @@ class Order extends Model
         return $this->belongsTo(Neighborhood::class);
     }
 
+    public function courier()
+    {
+        return $this->belongsTo(Courier::class, 'courier_id');
+    }
+
     // ==================== Scopes ====================
 
     public function scopeOnlinePending($query)
@@ -185,6 +208,11 @@ class Order extends Model
     }
 
     // ==================== Helpers ====================
+
+    public function adCampaign()
+    {
+        return $this->belongsTo(AdCampaign::class, 'utm_campaign', 'utm_campaign');
+    }
 
     public function isOnlineOrder(): bool
     {

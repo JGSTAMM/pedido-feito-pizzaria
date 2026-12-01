@@ -7,11 +7,20 @@ import CheckoutFormPremium from './components/checkout/CheckoutFormPremium';
 import StoreClosedBanner from './components/shared/StoreClosedBanner';
 import { luccheseMenuTheme } from './theme/luccheseMenuTheme';
 import { useEffect, useState } from 'react';
+import { initMetaPixel, trackPixelEvent } from '@/utils/metaPixel';
 
 export default function Checkout() {
     const { t, formatCurrency } = useI18n();
-    const { checkoutEndpoint, storeAvailability } = usePage().props;
+    const { checkoutEndpoint, storeAvailability, storeSetting } = usePage().props;
     const { items, clearCart, cartTotal, cartItemCount } = useCart();
+
+    const [couponInput, setCouponInput] = useState('');
+    const [appliedCoupon, setAppliedCoupon] = useState(null);
+    const [couponError, setCouponError] = useState('');
+    const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+    const [scheduleEnabled, setScheduleEnabled] = useState(false);
+    const [customerLoyalty, setCustomerLoyalty] = useState(null);
+    const [useCashback, setUseCashback] = useState(false);
 
     const { data: catalogData, isLoading: isCatalogLoading, error: catalogLoadFailed, refetch: retryLoadCatalog } = useDigitalMenuQuery();
     const effectiveAvailability = catalogData?.store_availability ?? storeAvailability ?? null;
@@ -41,7 +50,115 @@ export default function Checkout() {
             }
         }
     }
-    const grandTotal = cartTotal + deliveryFee;
+    const couponDiscount = appliedCoupon ? Number(appliedCoupon.discount || 0) : 0;
+    const availableCashback = customerLoyalty?.cashback_balance_reais || 0;
+    const preCashbackTotal = Math.max(0, cartTotal + deliveryFee - couponDiscount);
+    const cashbackDiscount = useCashback ? Math.min(availableCashback, preCashbackTotal) : 0;
+    const grandTotal = Math.max(0.01, preCashbackTotal - cashbackDiscount);
+    const cashbackPct = storeSetting?.cashback_enabled ? Number(storeSetting?.cashback_percentage ?? 5) : 0;
+    const cashbackEarned = cashbackPct > 0 ? (grandTotal * cashbackPct) / 100 : 0;
+
+    useEffect(() => {
+        if (storeSetting?.meta_pixel_id) {
+            initMetaPixel(storeSetting.meta_pixel_id);
+            if (items.length > 0) {
+                trackPixelEvent('InitiateCheckout', {
+                    currency: 'BRL',
+                    value: Number(grandTotal.toFixed(2)),
+                    num_items: cartItemCount,
+                });
+            }
+        }
+    }, [storeSetting?.meta_pixel_id]);
+
+    useEffect(() => {
+        const cleanPhone = (formValues.customerPhone || '').replace(/\D+/g, '');
+        if (cleanPhone.length >= 10) {
+            fetch(`/api/digital-menu/customer-loyalty?phone=${cleanPhone}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data?.loyalty) {
+                        setCustomerLoyalty(data.loyalty);
+                    } else {
+                        setCustomerLoyalty(null);
+                        setUseCashback(false);
+                        updateField('useCashback', false);
+                    }
+                })
+                .catch(() => {});
+        } else {
+            setCustomerLoyalty(null);
+            setUseCashback(false);
+            updateField('useCashback', false);
+        }
+    }, [formValues.customerPhone]);
+
+    // Abandoned Cart Heartbeat
+    useEffect(() => {
+        if (items.length === 0) return;
+        const sessId = typeof window !== 'undefined'
+            ? (sessionStorage.getItem('cart_session_id') || `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`)
+            : 'sess_default';
+        if (typeof window !== 'undefined') sessionStorage.setItem('cart_session_id', sessId);
+        updateField('sessionId', sessId);
+
+        const timer = setTimeout(() => {
+            fetch('/api/digital-menu/cart-heartbeat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({
+                    session_id: sessId,
+                    customer_name: formValues.customerName || null,
+                    customer_phone: formValues.customerPhone || null,
+                    items: items.map(i => ({ id: i.id, name: i.name, quantity: i.quantity, price: i.price })),
+                    total_amount: grandTotal,
+                    current_step: 'checkout',
+                }),
+            }).catch(() => {});
+        }, 1000);
+
+        return () => clearTimeout(timer);
+    }, [items, formValues.customerName, formValues.customerPhone, grandTotal]);
+
+    // UTM tracking from URL
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            const utm = params.get('utm_campaign');
+            if (utm) {
+                sessionStorage.setItem('utm_campaign', utm);
+                updateField('utmCampaign', utm);
+            } else {
+                const saved = sessionStorage.getItem('utm_campaign');
+                if (saved) updateField('utmCampaign', saved);
+            }
+        }
+    }, []);
+
+    const handleApplyCoupon = async () => {
+        if (!couponInput.trim() || isValidatingCoupon) return;
+        setCouponError('');
+        setIsValidatingCoupon(true);
+        try {
+            const res = await fetch('/api/digital-menu/validate-coupon', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ code: couponInput.trim(), subtotal: cartTotal, delivery_fee: deliveryFee }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.valid) {
+                setAppliedCoupon(null);
+                setCouponError(data.message || 'Cupom inválido.');
+            } else {
+                setAppliedCoupon({ code: data.coupon.code, discount: data.discount });
+                updateField('couponCode', data.coupon.code);
+            }
+        } catch {
+            setCouponError('Erro ao validar cupom.');
+        } finally {
+            setIsValidatingCoupon(false);
+        }
+    };
 
     return (
         <main className="min-h-screen bg-[#0D0D12] text-white pb-20">
@@ -142,6 +259,85 @@ export default function Checkout() {
                             </span>
                         ) : (
                             <span className="text-emerald-400">{t('digital_menu.checkout.free')}</span>
+                        )}
+                    </div>
+
+                    {/* Cupom de Desconto & Pedido Agendado */}
+                    <div className="pt-3 border-t border-white/5 space-y-2.5">
+                        <div className="flex gap-2">
+                            <input
+                                type="text"
+                                value={couponInput}
+                                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                                placeholder="Cupom de desconto (ex: VOLTA10)"
+                                className="flex-1 h-9 px-3 rounded-xl bg-white/5 border border-white/10 text-xs text-white font-mono uppercase placeholder-white/40"
+                            />
+                            <button
+                                type="button"
+                                onClick={handleApplyCoupon}
+                                disabled={isValidatingCoupon}
+                                className="h-9 px-3.5 rounded-xl bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 text-xs font-bold cursor-pointer"
+                            >
+                                {isValidatingCoupon ? '...' : 'Aplicar'}
+                            </button>
+                        </div>
+                        {couponError && <p className="text-[11px] text-red-400 font-semibold">{couponError}</p>}
+                        {appliedCoupon && (
+                            <div className="flex items-center justify-between text-xs text-emerald-400 font-bold">
+                                <span>Cupom {appliedCoupon.code} aplicado</span>
+                                <span>-{formatCurrency(couponDiscount)}</span>
+                            </div>
+                        )}
+
+                        {/* Saldo de Cashback Disponível para Resgate */}
+                        {customerLoyalty && customerLoyalty.cashback_balance_reais > 0 && (
+                            <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-between text-xs">
+                                <label className="flex items-center gap-2 cursor-pointer text-white">
+                                    <input
+                                        type="checkbox"
+                                        checked={useCashback}
+                                        onChange={(e) => {
+                                            setUseCashback(e.target.checked);
+                                            updateField('useCashback', e.target.checked);
+                                        }}
+                                        className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
+                                    />
+                                    <span>Usar meu saldo de Cashback</span>
+                                </label>
+                                <span className="font-mono font-bold text-emerald-400">
+                                    {useCashback ? `-${formatCurrency(cashbackDiscount)}` : `Disponível: ${formatCurrency(customerLoyalty.cashback_balance_reais)}`}
+                                </span>
+                            </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-1">
+                            <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={scheduleEnabled}
+                                    onChange={(e) => {
+                                        setScheduleEnabled(e.target.checked);
+                                        if (!e.target.checked) updateField('scheduledFor', '');
+                                    }}
+                                    className="w-3.5 h-3.5 rounded"
+                                />
+                                Agendar entrega / retirada
+                            </label>
+                            {scheduleEnabled && (
+                                <input
+                                    type="datetime-local"
+                                    value={formValues.scheduledFor || ''}
+                                    onChange={(e) => updateField('scheduledFor', e.target.value)}
+                                    className="h-8 px-2 rounded-lg bg-white/5 border border-white/10 text-[11px] text-white"
+                                />
+                            )}
+                        </div>
+
+                        {cashbackEarned > 0 && (
+                            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-400 font-semibold flex items-center justify-between">
+                                <span>Cashback neste pedido ({cashbackPct}%)</span>
+                                <span className="font-mono font-bold">+{formatCurrency(cashbackEarned)}</span>
+                            </div>
                         )}
                     </div>
 

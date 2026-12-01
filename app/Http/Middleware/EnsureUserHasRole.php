@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureUserHasRole
@@ -19,12 +20,21 @@ class EnsureUserHasRole
             abort(401);
         }
 
+        $userRole = $this->normalizeRole((string) ($user->role ?? ''));
+
+        if ($userRole === 'revoked' || ! (bool) ($user->is_active ?? true)) {
+            if ($request->hasSession()) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+            abort(403, 'Seu acesso está desativado ou foi revogado. Fale com o administrador.');
+        }
+
         $normalizedAllowedRoles = collect($roles)
             ->map(fn (string $role) => $this->normalizeRole($role))
             ->unique()
             ->all();
-
-        $userRole = $this->normalizeRole((string) ($user->role ?? ''));
 
         if (! in_array($userRole, $normalizedAllowedRoles, true)) {
             abort(403, __('auth.unauthorized'));

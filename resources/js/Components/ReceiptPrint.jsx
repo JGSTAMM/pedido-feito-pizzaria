@@ -50,7 +50,11 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
     const rawTableName = order.table_name ? String(order.table_name).trim() : '';
     const tableHeading = rawTableName
         ? (/^mesa\b/i.test(rawTableName) ? rawTableName.toUpperCase() : `MESA: ${rawTableName.toUpperCase()}`)
-        : 'PEDIDO BALCÃO';
+        : (order.type === 'delivery' ? 'PEDIDO DELIVERY' : 'PEDIDO BALCÃO');
+    const resolvedTotal = Number(order.total_amount ?? order.total ?? 0);
+    const deliveryFee = Number(order.delivery_fee || 0);
+    const discountAmount = Number(order.discount_amount || 0);
+    const serviceFee = Number(order.service_fee_amount || 0);
 
     const content = (
         <div
@@ -79,6 +83,16 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
                 </p>
                 {order.customer_name && (
                     <p className="mt-1 font-bold text-[10px] uppercase break-words">{order.customer_name}</p>
+                )}
+                {order.customer_phone && (
+                    <p className="text-[9px] font-bold">{order.customer_phone}</p>
+                )}
+                {order.type === 'delivery' && order.delivery_address && (
+                    <p className="mt-1 text-[9px] font-bold uppercase break-words">
+                        {order.delivery_address}
+                        {order.delivery_complement ? ` (${order.delivery_complement})` : ''}
+                        {order.neighborhood ? ` - ${order.neighborhood}` : ''}
+                    </p>
                 )}
             </div>
 
@@ -155,7 +169,7 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
                                     )}
                                 </td>
                                 <td className="py-1 text-right font-bold whitespace-nowrap">
-                                    {formatCurrency(Number(item.price || 0) * Number(item.quantity || 0))}
+                                    {formatCurrency(Number(item.total_price ?? (Number(item.unit_price ?? item.price ?? 0) * Number(item.quantity || 0))))}
                                 </td>
                             </tr>
                         );
@@ -167,9 +181,27 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
 
             {/* Totals */}
             <div className="space-y-1 mb-3">
+                {deliveryFee > 0 && (
+                    <div className="flex justify-between text-[10px] font-bold uppercase">
+                        <span>TAXA ENTREGA</span>
+                        <span>{formatCurrency(deliveryFee)}</span>
+                    </div>
+                )}
+                {serviceFee > 0 && (
+                    <div className="flex justify-between text-[10px] font-bold uppercase">
+                        <span>TAXA SERVIÇO</span>
+                        <span>{formatCurrency(serviceFee)}</span>
+                    </div>
+                )}
+                {discountAmount > 0 && (
+                    <div className="flex justify-between text-[10px] font-bold uppercase">
+                        <span>DESCONTO</span>
+                        <span>-{formatCurrency(discountAmount)}</span>
+                    </div>
+                )}
                 <div className="flex justify-between font-black text-xs uppercase">
                     <span>TOTAL</span>
-                    <span>{formatCurrency(order.total)}</span>
+                    <span>{formatCurrency(resolvedTotal)}</span>
                 </div>
             </div>
 

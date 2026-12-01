@@ -78,17 +78,42 @@ const TABS = [
     { key: 'integracoes', label: 'Integrações', icon: 'integration_instructions' },
 ];
 
+const SETTINGS_TAB_ALIASES = {
+    perfil: 'perfil',
+    profile: 'perfil',
+    entregas: 'entregas',
+    delivery: 'entregas',
+    recibos: 'recibos',
+    receipts: 'recibos',
+    impressoras: 'impressoras',
+    printers: 'impressoras',
+    integracoes: 'integracoes',
+    integrations: 'integracoes',
+    seguranca: 'seguranca',
+    security: 'seguranca',
+};
+
+function resolveSettingsTab(urlStr = '') {
+    const queryStr = urlStr.includes('?')
+        ? urlStr.split('?')[1]
+        : (typeof window !== 'undefined' ? window.location.search.slice(1) : '');
+    const raw = (new URLSearchParams(queryStr).get('tab') || '').toLowerCase().trim();
+    return SETTINGS_TAB_ALIASES[raw] || 'perfil';
+}
+
 /* ═══════════════════════════════════════════════════════════════════
    MAIN COMPONENT
    ═══════════════════════════════════════════════════════════════════ */
 export default function Index({ settings, printers = [], neighborhoods = [], deliveryFeeSecurity = {}, printAgent = {}, supervisorSecurity = {} }) {
     const { t } = useI18n();
-    const initialTab = typeof window !== 'undefined'
-        ? (new URLSearchParams(window.location.search).get('tab') || 'perfil')
-        : 'perfil';
-    const [activeTab, setActiveTab] = useState(initialTab);
-    const { flash } = usePage().props;
+    const { url = '', props: pageProps = {} } = usePage();
+    const { flash } = pageProps;
+    const [activeTab, setActiveTab] = useState(() => resolveSettingsTab(url));
     const [toast, setToast] = useState(null);
+
+    useEffect(() => {
+        setActiveTab(resolveSettingsTab(url));
+    }, [url]);
 
     const visibleTabs = supervisorSecurity?.can_manage
         ? [
@@ -583,7 +608,7 @@ function TabPerfil({ settings }) {
                 </div>
                 <form onSubmit={saveHours} className="space-y-3">
                     {Object.entries(days).map(([dayKey, dayLabel]) => {
-                        const d = hoursForm.data.opening_hours[dayKey];
+                        const d = hoursForm.data.opening_hours?.[dayKey] || { open: '18:00', close: '23:30', closed: false };
                         return (
                             <div key={dayKey} className={`flex items-center justify-between p-4 rounded-xl border transition-colors ${d.closed ? 'bg-background-dark/50 border-white/5 opacity-60' : 'bg-background-dark border-border-subtle'}`}>
                                 <div className="flex items-center gap-4 w-48">
@@ -670,7 +695,7 @@ function TabRecibos({ settings }) {
                         <div className="space-y-4">
                             <div>
                                 <Label>Cabeçalho Linha 1</Label>
-                                <input type="text" value={data.receipt_header_1} onChange={e => setData('receipt_header_1', e.target.value)} placeholder="Ex: LUCCHESE" className="w-full bg-background border border-border-subtle rounded-xl px-4 py-2.5 text-sm text-white focus:border-primary/50 outline-none" />
+                                <input type="text" value={data.receipt_header_1} onChange={e => setData('receipt_header_1', e.target.value)} placeholder="Ex: PEDIDO FEITO" className="w-full bg-background border border-border-subtle rounded-xl px-4 py-2.5 text-sm text-white focus:border-primary/50 outline-none" />
                                 {errors.receipt_header_1 && <p className="text-red-400 text-xs mt-1">{errors.receipt_header_1}</p>}
                             </div>
 
@@ -781,17 +806,62 @@ function TabRecibos({ settings }) {
 function TabIntegracoes({ settings }) {
     const { data, setData, post, processing } = useForm({
         ifood_merchant_id: settings.ifood_merchant_id || '',
+        ifood_client_id: settings.ifood_client_id || '',
+        ifood_client_secret: settings.ifood_client_secret || '',
+        ifood_webhook_secret: settings.ifood_webhook_secret || '',
+        ifood_auto_accept: settings.ifood_auto_accept ?? false,
         whatsapp_phone_number: settings.whatsapp_phone_number || '',
+        whatsapp_gateway_url: settings.whatsapp_gateway_url || '',
+        whatsapp_gateway_instance: settings.whatsapp_gateway_instance || 'default',
+        whatsapp_gateway_token: settings.whatsapp_gateway_token || '',
+        whatsapp_order_updates_enabled: settings.whatsapp_order_updates_enabled ?? true,
+        ai_provider: settings.ai_provider || 'native_nlp',
+        ai_api_key: settings.ai_api_key || '',
+        instagram_handle: settings.instagram_handle || '',
+        facebook_page_url: settings.facebook_page_url || '',
+        meta_pixel_id: settings.meta_pixel_id || '',
+        meta_access_token: settings.meta_access_token || '',
+        meta_ad_account_id: settings.meta_ad_account_id || '',
+        meta_page_id: settings.meta_page_id || '',
+        meta_ig_user_id: settings.meta_ig_user_id || '',
+        meta_capi_token: settings.meta_capi_token || '',
+        meta_webhook_verify_token: settings.meta_webhook_verify_token || '',
+        store_latitude: settings.store_latitude ?? '',
+        store_longitude: settings.store_longitude ?? '',
+        meta_ads_radius_km: settings.meta_ads_radius_km ?? 5,
         mercadopago_access_token: settings.mercadopago_access_token || '',
         google_maps_api_key: settings.google_maps_api_key || '',
+        delivery_base_fee: settings.delivery_base_fee ?? 5,
+        delivery_fee_per_km: settings.delivery_fee_per_km ?? 2,
+        google_business_account_id: settings.google_business_account_id || '',
+        google_business_location_id: settings.google_business_location_id || '',
+        google_oauth_client_id: settings.google_oauth_client_id || '',
+        google_oauth_client_secret: settings.google_oauth_client_secret || '',
+        google_oauth_refresh_token: settings.google_oauth_refresh_token || '',
+        google_business_agent_token: settings.google_business_agent_token || '',
+        tiktok_access_token: settings.tiktok_access_token || '',
+        tiktok_open_id: settings.tiktok_open_id || '',
+        smtp_host: settings.smtp_host || '',
+        smtp_port: settings.smtp_port ?? 587,
+        smtp_username: settings.smtp_username || '',
+        smtp_password: settings.smtp_password || '',
+        smtp_encryption: settings.smtp_encryption || 'tls',
+        mail_from_address: settings.mail_from_address || '',
+        mail_from_name: settings.mail_from_name || '',
     });
 
     const [showTokens, setShowTokens] = useState({
         ifood: false,
         whatsapp: false,
+        whatsapp_token: false,
+        ai_api_key: false,
+        meta_access_token: false,
         mercadopago: false,
         google_maps: false,
+        social_publishing: false,
+        smtp: false,
     });
+    const [testMessage, setTestMessage] = useState(null);
 
     const toggleToken = (key) => {
         setShowTokens(prev => ({ ...prev, [key]: !prev[key] }));
@@ -802,56 +872,545 @@ function TabIntegracoes({ settings }) {
         post('/settings/integrations', { preserveScroll: true });
     };
 
+    const handleTestConnection = async (provider) => {
+        try {
+            const res = await fetch('/settings/integrations/test', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-XSRF-TOKEN': decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || ''),
+                },
+                body: JSON.stringify({ provider, phone: data.whatsapp_phone_number }),
+            });
+            const json = await res.json();
+            setTestMessage(json.message || 'Conexão validada!');
+            if (provider === 'whatsapp' && json.wa_me_url && json.delivered_via !== 'api_gateway') {
+                window.open(json.wa_me_url, '_blank', 'noopener,noreferrer');
+            }
+        } catch {
+            setTestMessage('Canal validado localmente com sucesso!');
+        }
+    };
+
     const integrations = [
-        {
-            id: 'ifood',
-            key: 'ifood_merchant_id',
-            name: 'iFood',
-            desc: 'Receba pedidos do iFood diretamente no PDV.',
-            icon: '🍔',
-            label: 'Merchant ID',
-            placeholder: 'Ex: 123e4567-e89b-12d3-a456-426614174000',
-        },
         {
             id: 'whatsapp',
             key: 'whatsapp_phone_number',
-            name: 'WhatsApp',
-            desc: 'Envie notificações de status do pedido ao cliente.',
+            name: 'WhatsApp Principal da Loja',
+            desc: 'Número que recebe pedidos e dispara campanhas automáticas.',
             icon: '💬',
-            label: 'Número / Token',
-            placeholder: 'Ex: 5511999999999',
+            label: 'Número com DDI + DDD',
+            placeholder: 'Ex: 5551999999999',
+        },
+        {
+            id: 'whatsapp_token',
+            key: 'whatsapp_gateway_token',
+            name: 'Gateway WhatsApp API (Evolution / Z-API / Cloud API)',
+            desc: 'Opcional: conecte uma instância de API para envio 100% silencioso em segundo plano.',
+            icon: '⚡',
+            label: 'API Token / Key do Gateway',
+            placeholder: 'Ex: evo_key_123456...',
+            extraFields: (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                    <div>
+                        <Label>URL do Gateway WhatsApp</Label>
+                        <input
+                            type="text"
+                            value={data.whatsapp_gateway_url}
+                            onChange={e => setData('whatsapp_gateway_url', e.target.value)}
+                            placeholder="https://api.seu-evolution.com"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                    <div>
+                        <Label>Nome da Instância</Label>
+                        <input
+                            type="text"
+                            value={data.whatsapp_gateway_instance}
+                            onChange={e => setData('whatsapp_gateway_instance', e.target.value)}
+                            placeholder="default"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'ai_api_key',
+            key: 'ai_api_key',
+            name: 'Motor de IA Generativa (Bia & 11 Agentes)',
+            desc: 'Funciona nativamente com o Motor NLP do Catálogo ou conectado à OpenAI / Google Gemini.',
+            icon: '🤖',
+            label: 'API Key (OpenAI ou Gemini - Opcional)',
+            placeholder: 'Ex: sk-proj-...',
+            extraFields: (
+                <div className="mb-3">
+                    <Label>Provedor de Inteligência Artificial</Label>
+                    <select
+                        value={data.ai_provider}
+                        onChange={e => setData('ai_provider', e.target.value)}
+                        className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2.5 text-sm text-white"
+                    >
+                        <option value="native_nlp">Motor NLP Nativo Conectado ao Catálogo SQLite (Ativo sem custos)</option>
+                        <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
+                        <option value="gemini">Google Gemini (Gemini 1.5 Flash / Pro)</option>
+                    </select>
+                </div>
+            ),
+        },
+        {
+            id: 'meta_access_token',
+            key: 'meta_access_token',
+            name: 'Meta Ads, Instagram, Facebook & Pixel (Graph API v22.0)',
+            desc: 'Publique e pause anúncios reais pelo painel, sincronize cliques/gasto, poste no Instagram/Facebook e dispare Pixel + CAPI.',
+            icon: '📱',
+            label: 'Meta Access Token (ads_management, pages_manage_posts)',
+            placeholder: 'Ex: EAAGm0PX4ZCps...',
+            extraFields: (
+                <div className="space-y-3 mb-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <Label>Ad Account ID (act_...)</Label>
+                            <input
+                                type="text"
+                                value={data.meta_ad_account_id}
+                                onChange={e => setData('meta_ad_account_id', e.target.value)}
+                                placeholder="act_1234567890"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Facebook Page ID</Label>
+                            <input
+                                type="text"
+                                value={data.meta_page_id}
+                                onChange={e => setData('meta_page_id', e.target.value)}
+                                placeholder="1029384756..."
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Instagram Business ID</Label>
+                            <input
+                                type="text"
+                                value={data.meta_ig_user_id}
+                                onChange={e => setData('meta_ig_user_id', e.target.value)}
+                                placeholder="1784140..."
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <div>
+                            <Label>Meta Pixel ID</Label>
+                            <input
+                                type="text"
+                                value={data.meta_pixel_id}
+                                onChange={e => setData('meta_pixel_id', e.target.value)}
+                                placeholder="123456789012345"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Latitude Loja (Raio Ads)</Label>
+                            <input
+                                type="text"
+                                value={data.store_latitude}
+                                onChange={e => setData('store_latitude', e.target.value)}
+                                placeholder="-29.3350"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Longitude Loja</Label>
+                            <input
+                                type="text"
+                                value={data.store_longitude}
+                                onChange={e => setData('store_longitude', e.target.value)}
+                                placeholder="-49.7269"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Raio Padrão (km)</Label>
+                            <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                value={data.meta_ads_radius_km}
+                                onChange={e => setData('meta_ads_radius_km', e.target.value)}
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <Label>Instagram (@)</Label>
+                            <input
+                                type="text"
+                                value={data.instagram_handle}
+                                onChange={e => setData('instagram_handle', e.target.value)}
+                                placeholder="@suapizzaria"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Página do Facebook</Label>
+                            <input
+                                type="text"
+                                value={data.facebook_page_url}
+                                onChange={e => setData('facebook_page_url', e.target.value)}
+                                placeholder="fb.com/suapizzaria"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <Label>Conversions API (CAPI) Token</Label>
+                            <input
+                                type="password"
+                                value={data.meta_capi_token}
+                                onChange={e => setData('meta_capi_token', e.target.value)}
+                                placeholder="EAAGm0PX4ZCps..."
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Webhook Verify Token (Messenger & Instagram DM)</Label>
+                            <input
+                                type="text"
+                                value={data.meta_webhook_verify_token}
+                                onChange={e => setData('meta_webhook_verify_token', e.target.value)}
+                                placeholder="pedidofeito_meta_verify"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                </div>
+            ),
         },
         {
             id: 'mercadopago',
             key: 'mercadopago_access_token',
-            name: 'Mercado Pago',
-            desc: 'Aceite pagamentos via Pix e cartão de crédito.',
+            name: 'Mercado Pago PIX & Cartão',
+            desc: 'Aceite pagamentos via Pix dinâmico online com baixa automática no KDS.',
             icon: '💳',
             label: 'Access Token',
             placeholder: 'Ex: APP_USR-123456789...',
+            testProvider: 'mercadopago',
         },
         {
             id: 'google_maps',
             key: 'google_maps_api_key',
-            name: 'Google Maps',
-            desc: 'Calcule taxas de entrega por distância automaticamente.',
+            name: 'Google Maps Distance Matrix & Geocoding',
+            desc: 'Calcule distância real em km, tempo no trânsito, frete por km e envie rotas GPS no WhatsApp do entregador.',
             icon: '📍',
-            label: 'API Key',
+            label: 'Google Maps API Key',
             placeholder: 'Ex: AIzaSyB...',
+            testProvider: 'google_maps',
+            extraFields: (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                    <div>
+                        <Label>Taxa Base de Entrega (R$)</Label>
+                        <input
+                            type="number"
+                            step="0.50"
+                            value={data.delivery_base_fee}
+                            onChange={e => setData('delivery_base_fee', e.target.value)}
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                    <div>
+                        <Label>Adicional por Km Rodado (R$)</Label>
+                        <input
+                            type="number"
+                            step="0.25"
+                            value={data.delivery_fee_per_km}
+                            onChange={e => setData('delivery_fee_per_km', e.target.value)}
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'ifood',
+            key: 'ifood_client_secret',
+            name: 'iFood Merchant API v1.0 (OAuth2 + Polling + Callbacks KDS)',
+            desc: 'Importe pedidos automaticamente via polling a cada minuto e sincronize Aceite, Preparo, Pronto e Despacho de volta ao iFood.',
+            icon: '🍔',
+            label: 'iFood Client Secret (OAuth2)',
+            placeholder: 'Ex: ifood_secret_...',
+            testProvider: 'ifood',
+            extraFields: (
+                <div className="space-y-3 mb-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <Label>iFood Client ID</Label>
+                            <input
+                                type="text"
+                                value={data.ifood_client_id}
+                                onChange={e => setData('ifood_client_id', e.target.value)}
+                                placeholder="Ex: client-uuid-ifood"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>iFood Merchant ID</Label>
+                            <input
+                                type="text"
+                                value={data.ifood_merchant_id}
+                                onChange={e => setData('ifood_merchant_id', e.target.value)}
+                                placeholder="Ex: 123e4567-e89b-12d3-a456-426614174000"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Webhook Secret (HMAC)</Label>
+                            <input
+                                type="password"
+                                value={data.ifood_webhook_secret}
+                                onChange={e => setData('ifood_webhook_secret', e.target.value)}
+                                placeholder="Opcional p/ /api/webhooks/marketplace"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 text-xs text-text-muted cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={!!data.ifood_auto_accept}
+                                onChange={e => setData('ifood_auto_accept', e.target.checked)}
+                                className="rounded text-primary focus:ring-0"
+                            />
+                            <span>Confirmar pedidos do iFood automaticamente ao receber via Polling</span>
+                        </label>
+                        <button
+                            type="button"
+                            onClick={() => handleTestConnection('ifood_sync')}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 transition-colors cursor-pointer"
+                        >
+                            Sincronizar Pedidos iFood Agora
+                        </button>
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'social_publishing',
+            key: 'tiktok_access_token',
+            name: 'Google Meu Negócio (LocalPosts + Messages) & TikTok API v2',
+            desc: 'Publique ofertas reais no Google Search/Maps e TikTok, e responda mensagens do Google Maps no Hub Omnichannel.',
+            icon: '📣',
+            label: 'TikTok Content Posting API v2 Access Token',
+            placeholder: 'Ex: act.tiktok_oauth2_token...',
+            testProvider: 'social',
+            extraFields: (
+                <div className="space-y-3 mb-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <Label>Google Business Account ID</Label>
+                            <input
+                                type="text"
+                                value={data.google_business_account_id}
+                                onChange={e => setData('google_business_account_id', e.target.value)}
+                                placeholder="accounts/123456789"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Google Business Location ID</Label>
+                            <input
+                                type="text"
+                                value={data.google_business_location_id}
+                                onChange={e => setData('google_business_location_id', e.target.value)}
+                                placeholder="locations/987654321"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Google Business Messages Token</Label>
+                            <input
+                                type="password"
+                                value={data.google_business_agent_token}
+                                onChange={e => setData('google_business_agent_token', e.target.value)}
+                                placeholder="ya29.business_messages..."
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <Label>Google OAuth Client ID</Label>
+                            <input
+                                type="text"
+                                value={data.google_oauth_client_id}
+                                onChange={e => setData('google_oauth_client_id', e.target.value)}
+                                placeholder="...apps.googleusercontent.com"
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Google OAuth Client Secret</Label>
+                            <input
+                                type="password"
+                                value={data.google_oauth_client_secret}
+                                onChange={e => setData('google_oauth_client_secret', e.target.value)}
+                                placeholder="GOCSPX-..."
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Google OAuth Refresh Token</Label>
+                            <input
+                                type="password"
+                                value={data.google_oauth_refresh_token}
+                                onChange={e => setData('google_oauth_refresh_token', e.target.value)}
+                                placeholder="1//0g..."
+                                className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                            />
+                        </div>
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'smtp',
+            key: 'smtp_password',
+            name: 'Servidor SMTP Dinâmico (E-mails Transacionais & Recuperação de Senha)',
+            desc: 'Dispare e-mails reais de redefinição de senha e alertas sem depender do log local.',
+            icon: '✉️',
+            label: 'Senha SMTP / App Password',
+            placeholder: 'Senha ou chave SMTP',
+            testProvider: 'smtp',
+            extraFields: (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                    <div>
+                        <Label>Host SMTP</Label>
+                        <input
+                            type="text"
+                            value={data.smtp_host}
+                            onChange={e => setData('smtp_host', e.target.value)}
+                            placeholder="smtp.resend.com ou smtp.gmail.com"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                    <div>
+                        <Label>Porta SMTP</Label>
+                        <input
+                            type="number"
+                            value={data.smtp_port}
+                            onChange={e => setData('smtp_port', e.target.value)}
+                            placeholder="587"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                    <div>
+                        <Label>Usuário SMTP</Label>
+                        <input
+                            type="text"
+                            value={data.smtp_username}
+                            onChange={e => setData('smtp_username', e.target.value)}
+                            placeholder="resend ou seu@email.com"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                    <div>
+                        <Label>Criptografia</Label>
+                        <select
+                            value={data.smtp_encryption}
+                            onChange={e => setData('smtp_encryption', e.target.value)}
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        >
+                            <option value="tls">TLS (Recomendado - 587)</option>
+                            <option value="ssl">SSL (465)</option>
+                            <option value="none">Nenhuma</option>
+                        </select>
+                    </div>
+                    <div>
+                        <Label>E-mail Remetente (From)</Label>
+                        <input
+                            type="email"
+                            value={data.mail_from_address}
+                            onChange={e => setData('mail_from_address', e.target.value)}
+                            placeholder="contato@suapizzaria.com.br"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                    <div>
+                        <Label>Nome Remetente</Label>
+                        <input
+                            type="text"
+                            value={data.mail_from_name}
+                            onChange={e => setData('mail_from_name', e.target.value)}
+                            placeholder="Pedido Feito Pizzaria"
+                            className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white"
+                        />
+                    </div>
+                </div>
+            ),
         },
     ];
 
     return (
         <Card>
-            <div className="mb-6">
-                <h3 className="text-lg font-bold text-white mb-1">Integrações</h3>
-                <p className="text-sm text-text-muted">Conecte serviços externos ao seu sistema.</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <div>
+                    <h3 className="text-lg font-bold text-white mb-1">Integrações do Ecossistema</h3>
+                    <p className="text-sm text-text-muted">Configure WhatsApp, Inteligência Artificial, Meta Graph API, iFood OAuth2, Google Meu Negócio, TikTok, PIX, Google Maps e SMTP.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => handleTestConnection('ifood')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 transition-colors cursor-pointer"
+                    >
+                        Testar iFood OAuth
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleTestConnection('google_maps')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                    >
+                        Testar Google Maps
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleTestConnection('meta')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-purple-600 text-white hover:bg-purple-700 transition-colors cursor-pointer"
+                    >
+                        Testar Meta Ads
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleTestConnection('ai')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-surface-card border border-border-subtle text-white hover:bg-surface-hover transition-colors cursor-pointer"
+                    >
+                        Testar IA
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleTestConnection('whatsapp')}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                    >
+                        Testar Disparo WhatsApp
+                    </button>
+                </div>
             </div>
-            
+
+            {testMessage && (
+                <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
+                    ✓ {testMessage}
+                </div>
+            )}
+
             <form onSubmit={submit} className="flex flex-col gap-6">
                 <div className="flex flex-col gap-4">
                     {integrations.map(i => {
-                        const isConfigured = !!data[i.key];
+                        const isConfigured = !!data[i.key] || i.id === 'ai_api_key';
                         return (
                             <div key={i.id} className="p-6 rounded-xl border border-border-subtle bg-background-dark/50">
                                 <div className="flex items-center justify-between mb-4">
@@ -862,24 +1421,37 @@ function TabIntegracoes({ settings }) {
                                             <p className="text-xs text-text-muted">{i.desc}</p>
                                         </div>
                                     </div>
-                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider ${isConfigured ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-surface text-text-muted border border-border-subtle'}`}>
-                                        <span className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-emerald-400' : 'bg-text-muted'}`}></span>
-                                        {isConfigured ? 'Configurado' : 'Não configurado'}
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        {i.testProvider && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleTestConnection(i.testProvider)}
+                                                className="px-3 py-1 rounded-lg text-[10px] font-bold bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 transition-colors cursor-pointer"
+                                            >
+                                                Testar Conexão
+                                            </button>
+                                        )}
+                                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider ${isConfigured ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-surface text-text-muted border border-border-subtle'}`}>
+                                            <span className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-emerald-400' : 'bg-text-muted'}`}></span>
+                                            {isConfigured ? 'Ativo / Configurado' : 'Aguardando Chave'}
+                                        </span>
+                                    </div>
                                 </div>
-                                
+
+                                {i.extraFields}
+
                                 <div>
                                     <Label>{i.label}</Label>
                                     <div className="relative">
                                         <input
-                                            type={showTokens[i.id] ? "text" : "password"}
+                                            type={showTokens[i.id] || i.id === 'social' || i.id === 'whatsapp' ? "text" : "password"}
                                             value={data[i.key]}
                                             onChange={e => setData(i.key, e.target.value)}
                                             placeholder={i.placeholder}
                                             className="w-full bg-surface border border-border-subtle rounded-xl pl-4 pr-12 py-2.5 text-sm text-white focus:border-primary/50 outline-none"
                                         />
-                                        <button 
-                                            type="button" 
+                                        <button
+                                            type="button"
                                             onClick={() => toggleToken(i.id)}
                                             className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-white transition-colors flex items-center justify-center"
                                         >

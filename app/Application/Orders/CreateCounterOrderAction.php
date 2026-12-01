@@ -14,6 +14,7 @@ use App\Models\PizzaFlavor;
 use App\Models\PizzaSize;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\LoyaltyService;
 use App\Services\PaymentGatewayService;
 use App\Services\PizzaPriceService;
 use Illuminate\Support\Facades\Cache;
@@ -198,7 +199,9 @@ class CreateCounterOrderAction
     {
         if ($item['type'] === 'product') {
             $product = Product::findOrFail($item['id']);
-            $unitPrice = (float) $product->price;
+            $unitPrice = ($product->promotional_price !== null && (float) $product->promotional_price > 0 && (float) $product->promotional_price < (float) $product->price)
+                ? (float) $product->promotional_price
+                : (float) $product->price;
             $description = $product->name;
             $observation = $item['observation'] ?? null;
 
@@ -344,6 +347,12 @@ class CreateCounterOrderAction
                 'order_id' => $order->id,
                 'error' => $printException->getMessage(),
             ]);
+        }
+
+        try {
+            app(LoyaltyService::class)->creditForOrder($order);
+        } catch (Throwable $loyaltyEx) {
+            Log::warning('Loyalty credit failed after counter order creation: '.$loyaltyEx->getMessage());
         }
     }
 }

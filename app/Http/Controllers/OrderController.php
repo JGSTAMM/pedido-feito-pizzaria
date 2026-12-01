@@ -5,11 +5,17 @@ namespace App\Http\Controllers;
 use App\Application\CashRegister\CashRegisterLockService;
 use App\Application\Orders\CancelOrDeleteOrderAction;
 use App\Application\Orders\OrderActionException;
+use App\Application\Printing\OrderItemClassifier;
+use App\Application\Printing\PrintQueueService;
 use App\Events\OrderStatusUpdated;
+use App\Models\Courier;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
+use App\Services\IfoodIntegrationService;
+use App\Services\OrderNotificationService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,62 +27,183 @@ class OrderController extends Controller
     public function __construct(
         private readonly CancelOrDeleteOrderAction $cancelOrDeleteOrderAction,
         private readonly CashRegisterLockService $cashRegisterLockService,
+        private readonly PrintQueueService $printQueueService,
     ) {}
 
     /**
-     * Display the orders list page.
+     * Display the unified Orders Manager & Kitchen (KDS) Kanban page.
      */
-    public function index()
+    public function index(Request $request, string $initialViewMode = 'kanban')
     {
-        $orders = Order::with(['items.product', 'items.pizzaSize', 'items.flavors', 'payments', 'table', 'user', 'neighborhood'])
-            ->orderByDesc('updated_at')
-            ->paginate(20)
-            ->through(fn ($order) => [
-                'id' => $order->id,
-                'short_code' => $order->short_code,
-                'status' => $order->status,
-                'type' => $order->type,
-                'is_paid' => $order->paid_at !== null,
-                'customer_name' => $order->customer_name ?? 'Cliente',
-                'customer_phone' => $order->customer_phone,
-                'delivery_address' => $order->delivery_address,
-                'delivery_complement' => $order->delivery_complement,
-                'neighborhood' => $order->neighborhood_name ?? ($order->neighborhood?->name),
-                'total_amount' => (float) $order->total_amount,
-                'items_count' => $order->items->sum('quantity'),
-                'payments' => $order->payments->map(fn($p) => [
-                    'method' => $p->method,
-                    'amount' => (float) $p->amount,
-                ]),
-                'table_name' => $order->table?->name ?? null,
-                'created_at' => $order->created_at->format('d/m/Y H:i'),
-                'created_at_relative' => $order->created_at->diffForHumans(),
-                'items' => $order->items->map(fn ($item) => [
-                    'id' => $item->id,
-                    'quantity' => $item->quantity,
-                    'name' => $item->product ? $item->product->name : ($item->pizzaSize ? 'Pizza '.$item->pizzaSize->name.' ('.$item->flavors->pluck('name')->join(', ').')' : 'Item Customizado'),
-                    'unit_price' => (float) $item->unit_price,
-                    'total_price' => (float) $item->subtotal,
-                    'notes' => $item->notes,
-                    'description' => $item->description,
-                ]),
-            ]);
+        $requestedMode = (string) $request->query('view', $initialViewMode);
+        if (! in_array($requestedMode, ['kanban', 'kds', 'list'], true)) {
+            $requestedMode = 'kanban';
+        }
 
-        // Stats
+        $orders = Order::with(['items.product', 'items.pizzaSize', 'items.flavors', 'payments', 'table', 'user', 'neighborhood', 'courier'])
+            ->orderByDesc('updated_at')
+            ->paginate(60)
+            ->through(function (Order $order) {
+                $mappedItems = $order->items->map(function ($item) {
+                    $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true);
+                    $sizeName = $isPizza ? ($item->pizzaSize?->name ?? null) : null;
+                    $flavorNames = $isPizza ? $item->flavors->pluck('name')->filter()->values()->toArray() : [];
+                    $flavorsCount = count($flavorNames);
+                    $productName = $item->product?->name;
+
+                    $displayTitle = $isPizza
+                        ? OrderItemClassifier::formatPizzaTitle($sizeName, $flavorsCount, $item->description)
+                        : ($productName ?: ($item->description ?: 'Item Customizado'));
+
+                    $unifiedNotes = OrderItemClassifier::cleanNotes(
+                        rawCustom: $item->description,
+                        rawNotes: $item->notes,
+                        itemName: $displayTitle,
+                        productName: $productName,
+                        isPizza: $isPizza,
+                        sizeName: $sizeName
+                    );
+
+                    $isBeverage = OrderItemClassifier::isBeverage(
+                        isPizza: $isPizza,
+                        category: $item->product?->category,
+                        productName: $productName,
+                        itemName: $displayTitle
+                    );
+
+                    return [
+                        'id' => $item->id,
+                        'quantity' => (int) $item->quantity,
+                        'name' => $displayTitle,
+                        'type' => $item->type ?? 'product',
+                        'is_pizza' => $isPizza,
+                        'is_beverage' => $isBeverage,
+                        'size_name' => $sizeName,
+                        'flavor_names' => $flavorNames,
+                        'unit_price' => (float) $item->unit_price,
+                        'price' => (float) $item->unit_price,
+                        'total_price' => (float) $item->subtotal,
+                        'notes' => $unifiedNotes,
+                        'description' => $item->description,
+                    ];
+                });
+
+                $discountAmount = ((float) ($order->discount_amount ?? 0)) / 100;
+                $serviceFeeAmount = ((float) ($order->service_fee_amount ?? 0)) / 100;
+                $deliveryFee = (float) ($order->delivery_fee ?? 0);
+                $itemsSubtotal = (float) $mappedItems->sum('total_price');
+
+                return [
+                    'id' => $order->id,
+                    'short_code' => $order->short_code,
+                    'status' => $order->status,
+                    'type' => $order->type,
+                    'is_paid' => $order->paid_at !== null || $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED,
+                    'customer_name' => $order->customer_name ?? 'Cliente',
+                    'customer_phone' => $order->customer_phone,
+                    'payer_email' => $order->payer_email,
+                    'delivery_address' => $order->delivery_address,
+                    'delivery_complement' => $order->delivery_complement,
+                    'neighborhood' => $order->neighborhood_name ?? ($order->neighborhood?->name ?? $order->custom_neighborhood),
+                    'items_subtotal' => $itemsSubtotal,
+                    'delivery_fee' => $deliveryFee,
+                    'discount_amount' => $discountAmount,
+                    'service_fee_amount' => $serviceFeeAmount,
+                    'change_amount' => (float) ($order->change_amount ?? 0),
+                    'total_amount' => (float) $order->total_amount,
+                    'items_count' => $order->items->sum('quantity'),
+                    'notes' => $order->notes,
+                    'courier_id' => $order->courier_id,
+                    'courier_name' => $order->courier?->name,
+                    'courier_phone' => $order->courier?->phone,
+                    'whatsapp_route_url' => $order->courier ? $order->courier->buildWhatsAppRouteUrl($order) : null,
+                    'source_channel' => $order->source_channel ?? ($order->type === 'salon' ? 'salon' : 'digital_menu'),
+                    'utm_campaign' => $order->utm_campaign,
+                    'external_order_id' => $order->external_order_id,
+                    'scheduled_for' => $order->scheduled_for?->format('d/m H:i'),
+                    'coupon_code' => $order->coupon_code,
+                    'cashback_used' => ((float) ($order->cashback_used ?? 0)) / 100,
+                    'cashback_earned' => ((float) ($order->cashback_earned ?? 0)) / 100,
+                    'payment_method_online' => $order->payment_method_online,
+                    'online_payment_status' => $order->online_payment_status,
+                    'payments' => $order->payments->map(fn ($p) => [
+                        'method' => $p->method,
+                        'amount' => (float) $p->amount,
+                    ]),
+                    'table_name' => $order->table?->name ?? null,
+                    'created_at' => $order->created_at->format('d/m/Y H:i'),
+                    'created_at_iso' => $order->created_at->toIso8601String(),
+                    'created_at_relative' => $order->created_at->diffForHumans(),
+                    'accepted_at' => $order->accepted_at?->format('H:i'),
+                    'dispatched_at' => $order->dispatched_at?->format('H:i'),
+                    'paid_at' => $order->paid_at?->format('H:i'),
+                    'items' => $mappedItems,
+                ];
+            });
+
         $stats = [
             'total_today' => Order::whereDate('created_at', today())->count(),
             'revenue_today' => ((float) Order::whereDate('paid_at', today())->sum('total_amount')) / 100,
-            'pending_count' => Order::whereIn('status', ['pending', 'preparing', 'ready'])->count(),
+            'pending_count' => Order::whereIn('status', ['pending', 'awaiting_payment', 'paid_online'])->count(),
+            'preparing_count' => Order::whereIn('status', ['accepted', 'preparing'])->count(),
+            'ready_count' => Order::where('status', 'ready')->count(),
+            'dispatched_count' => Order::where('status', 'dispatched')->count(),
             'completed_today' => Order::whereDate('paid_at', today())->count(),
         ];
 
         return Inertia::render('Orders/Index', [
             'orders' => $orders,
             'stats' => $stats,
+            'couriers' => Courier::where('is_active', true)->orderBy('name')->get(['id', 'name', 'phone']),
+            'printAgent' => $this->printQueueService->getAgentStatus(),
+            'initialViewMode' => $requestedMode,
         ]);
     }
 
-    public function destroyWithPin(Request $request, Order $order): JsonResponse|\Illuminate\Http\RedirectResponse
+    /**
+     * Dispatches receipt and/or kitchen print job to the local Thermal Print Agent
+     * and handles both JSON (axios) and Inertia requests safely.
+     */
+    public function printOrder(Request $request, Order $order): JsonResponse|RedirectResponse
+    {
+        $target = (string) $request->input('target', 'both');
+        if (! in_array($target, ['receipt', 'kitchen', 'both'], true)) {
+            $target = 'both';
+        }
+
+        $receiptJob = null;
+        $kitchenJob = null;
+
+        if (in_array($target, ['receipt', 'both'], true)) {
+            $receiptJob = $this->printQueueService->enqueueOrderReceipt($order, force: true);
+        }
+
+        if (in_array($target, ['kitchen', 'both'], true)) {
+            $kitchenJob = $this->printQueueService->enqueueKitchenTicket($order, force: true);
+        }
+
+        $agentStatus = $this->printQueueService->getAgentStatus();
+        $agentOnline = (bool) ($agentStatus['is_online'] ?? false);
+
+        $message = $agentOnline
+            ? "Impressão do pedido #{$order->short_code} enviada para o Agente Térmico!"
+            : "Agente Térmico offline — utilize a janela de impressão do navegador ({$order->short_code}).";
+
+        if ($request->header('X-Inertia')) {
+            return redirect()->back()->with('success', $message);
+        }
+
+        return response()->json([
+            'success' => true,
+            'job_id' => $receiptJob?->id ?? $kitchenJob?->id,
+            'receipt_job_id' => $receiptJob?->id,
+            'kitchen_job_id' => $kitchenJob?->id,
+            'agent_online' => $agentOnline,
+            'message' => $message,
+        ]);
+    }
+
+    public function destroyWithPin(Request $request, Order $order): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([
             'pin' => ['required', 'string', 'regex:/^\d{4}$/'],
@@ -118,7 +245,7 @@ class OrderController extends Controller
         }
     }
 
-    public function destroyItemWithPin(Request $request, Order $order, OrderItem $item): JsonResponse|\Illuminate\Http\RedirectResponse
+    public function destroyItemWithPin(Request $request, Order $order, OrderItem $item): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([
             'pin' => ['required', 'string', 'regex:/^\d{4}$/'],
@@ -165,7 +292,7 @@ class OrderController extends Controller
         }
     }
 
-    public function receivePayment(Request $request, Order $order): JsonResponse|\Illuminate\Http\RedirectResponse
+    public function receivePayment(Request $request, Order $order): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([
             'payments' => ['required', 'array', 'min:1'],
@@ -265,5 +392,110 @@ class OrderController extends Controller
 
             return redirect()->back()->with('error', $exception->getMessage());
         }
+    }
+
+    public function updateStatus(Request $request, Order $order): JsonResponse|RedirectResponse
+    {
+        $validated = $request->validate([
+            'status' => ['required', 'string', 'in:pending,accepted,preparing,ready,dispatched,delivered,completed,rejected,cancelled'],
+        ]);
+
+        $previousStatus = (string) $order->status;
+        $newStatus = $validated['status'];
+
+        $updates = ['status' => $newStatus];
+        if ($newStatus === 'accepted' && ! $order->accepted_at) {
+            $updates['accepted_at'] = now();
+        }
+        if ($newStatus === 'dispatched' && ! $order->dispatched_at) {
+            $updates['dispatched_at'] = now();
+        }
+
+        $order->forceFill($updates)->save();
+        Cache::forget('dashboard_stats');
+
+        try {
+            event(new OrderStatusUpdated(
+                orderId: $order->id,
+                status: $newStatus,
+                previousStatus: $previousStatus,
+                type: (string) $order->type,
+                tableId: $order->table_id,
+            ));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast failed after order status update: '.$e->getMessage());
+        }
+
+        try {
+            app(OrderNotificationService::class)->notifyStatusChange($order->fresh(), $newStatus);
+        } catch (\Throwable $e) {
+            Log::warning('OrderNotificationService failed on updateStatus: '.$e->getMessage());
+        }
+
+        try {
+            app(IfoodIntegrationService::class)->syncOrderStatus($order->fresh(), $newStatus);
+        } catch (\Throwable $e) {
+            Log::warning('IfoodIntegrationService failed on updateStatus: '.$e->getMessage());
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'status' => $newStatus]);
+        }
+
+        return redirect()->back()->with('success', "Pedido #{$order->short_code} atualizado para {$newStatus}.");
+    }
+
+    public function assignCourier(Request $request, Order $order): JsonResponse|RedirectResponse
+    {
+        $validated = $request->validate([
+            'courier_id' => ['required', 'uuid', 'exists:couriers,id'],
+        ]);
+
+        $courier = Courier::findOrFail($validated['courier_id']);
+        $previousStatus = (string) $order->status;
+
+        $order->forceFill([
+            'courier_id' => $courier->id,
+            'dispatched_at' => now(),
+            'status' => Order::STATUS_DISPATCHED,
+        ])->save();
+
+        Cache::forget('dashboard_stats');
+
+        try {
+            event(new OrderStatusUpdated(
+                orderId: $order->id,
+                status: Order::STATUS_DISPATCHED,
+                previousStatus: $previousStatus,
+                type: (string) $order->type,
+                tableId: $order->table_id,
+            ));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast failed after courier assign: '.$e->getMessage());
+        }
+
+        try {
+            app(OrderNotificationService::class)->notifyStatusChange($order->fresh(), Order::STATUS_DISPATCHED, $courier);
+        } catch (\Throwable $e) {
+            Log::warning('OrderNotificationService failed on assignCourier: '.$e->getMessage());
+        }
+
+        try {
+            app(IfoodIntegrationService::class)->syncOrderStatus($order->fresh(), Order::STATUS_DISPATCHED);
+        } catch (\Throwable $e) {
+            Log::warning('IfoodIntegrationService failed on assignCourier: '.$e->getMessage());
+        }
+
+        $msg = "Entregador {$courier->name} vinculado ao pedido #{$order->short_code}.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'whatsapp_route_url' => $courier->buildWhatsAppRouteUrl($order),
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 }

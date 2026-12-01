@@ -10,9 +10,9 @@ export default function FeaturedSection({ lastOrder, featuredProducts, t, format
             {lastOrder && (
                 <section className="animate-in fade-in slide-in-from-bottom-4 duration-700">
                     <h2 className="text-lg font-black text-white mb-4">{t('digital_menu.home.order_again')}</h2>
-                    <div className={`${luccheseMenuTheme.glass} rounded-[1.5rem] p-4 border border-white/5`}>
+                    <div className="bg-[#161622] rounded-[1.5rem] p-4 border border-white/10 shadow-lg">
                         <div className="flex items-start gap-4">
-                            <div className="w-20 h-20 bg-black/40 rounded-2xl flex-shrink-0 flex items-center justify-center border border-white/10">
+                            <div className="w-20 h-20 bg-[#101018] rounded-2xl flex-shrink-0 flex items-center justify-center border border-white/10">
                                 <span className="material-symbols-outlined text-4xl text-primary opacity-80">history</span>
                             </div>
                             <div className="flex-1">

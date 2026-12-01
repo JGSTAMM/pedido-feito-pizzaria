@@ -23,12 +23,8 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="mysql"/>
-        <env name="DB_HOST" value="127.0.0.1"/>
-        <env name="DB_PORT" value="3306"/>
-        <env name="DB_DATABASE" value="pedido_feito_testing"/>
-        <env name="DB_USERNAME" value="root"/>
-        <env name="DB_PASSWORD" value="root"/>
+        <env name="DB_CONNECTION" value="sqlite"/>
+        <env name="DB_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
@@ -37,5 +33,31 @@
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <env name="MERCADOPAGO_ACCESS_TOKEN" value="TEST-dummy-token-for-ci"/>
         <env name="MERCADOPAGO_PUBLIC_KEY" value="TEST-dummy-key-for-ci"/>
+        <env name="COEXY_CHANNEL_TOKEN" value=""/>
+        <env name="COEXY_PHONE_NUMBER_ID" value=""/>
+        <env name="COEXY_WABA_ID" value=""/>
+        <env name="COEXY_HMAC_SECRET" value=""/>
+        <env name="GEMINI_API_KEY" value=""/>
+        <env name="OPENAI_API_KEY" value=""/>
+        <env name="META_ACCESS_TOKEN" value=""/>
+        <env name="META_AD_ACCOUNT_ID" value=""/>
+        <env name="META_PAGE_ID" value=""/>
+        <env name="META_IG_USER_ID" value=""/>
+        <env name="META_PIXEL_ID" value=""/>
+        <env name="META_CAPI_TOKEN" value=""/>
+        <env name="META_WEBHOOK_VERIFY_TOKEN" value=""/>
+        <env name="IFOOD_WEBHOOK_SECRET" value=""/>
+        <env name="IFOOD_CLIENT_ID" value=""/>
+        <env name="IFOOD_CLIENT_SECRET" value=""/>
+        <env name="IFOOD_MERCHANT_ID" value=""/>
+        <env name="GOOGLE_BUSINESS_ACCOUNT_ID" value=""/>
+        <env name="GOOGLE_BUSINESS_LOCATION_ID" value=""/>
+        <env name="GOOGLE_OAUTH_CLIENT_ID" value=""/>
+        <env name="GOOGLE_OAUTH_CLIENT_SECRET" value=""/>
+        <env name="GOOGLE_OAUTH_REFRESH_TOKEN" value=""/>
+        <env name="GOOGLE_BUSINESS_AGENT_TOKEN" value=""/>
+        <env name="TIKTOK_ACCESS_TOKEN" value=""/>
+        <env name="TIKTOK_OPEN_ID" value=""/>
+        <env name="GOOGLE_MAPS_API_KEY" value=""/>
     </php>
 </phpunit>

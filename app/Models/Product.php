@@ -11,13 +11,13 @@ class Product extends Model
 {
     use HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'description', 'price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'variations', 'show_on_digital_menu', 'image'];
+    protected $fillable = ['name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'variations', 'show_on_digital_menu', 'image'];
 
     protected $casts = [
-        'is_active'            => 'boolean',
-        'is_active_delivery'   => 'boolean',
-        'is_active_pos'        => 'boolean',
-        'variations'           => 'array',
+        'is_active' => 'boolean',
+        'is_active_delivery' => 'boolean',
+        'is_active_pos' => 'boolean',
+        'variations' => 'array',
         'show_on_digital_menu' => 'boolean',
     ];
 
@@ -26,13 +26,13 @@ class Product extends Model
     protected function variations(): Attribute
     {
         return Attribute::make(
-            get: fn ($value) => collect(is_string($value) ? json_decode($value, true) : $value)->map(function($v) {
+            get: fn ($value) => collect(is_string($value) ? json_decode($value, true) : $value)->map(function ($v) {
                 return [
                     'name' => $v['name'] ?? '',
                     'price' => isset($v['price']) ? $v['price'] / 100 : 0,
                 ];
             })->toArray(),
-            set: fn ($value) => json_encode(collect($value)->map(function($v) {
+            set: fn ($value) => json_encode(collect($value)->map(function ($v) {
                 return [
                     'name' => $v['name'] ?? '',
                     'price' => isset($v['price']) ? (int) round($v['price'] * 100) : 0,
@@ -46,6 +46,14 @@ class Product extends Model
         return Attribute::make(
             get: fn ($value) => $value / 100,
             set: fn ($value) => (int) round($value * 100),
+        );
+    }
+
+    protected function promotionalPrice(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value) => $value !== null ? $value / 100 : null,
+            set: fn ($value) => $value !== null && $value !== '' ? (int) round((float) $value * 100) : null,
         );
     }
 

@@ -18,6 +18,19 @@ class Customer extends Model
         'address',
         'number',
         'complement',
+        'cashback_balance',
+        'points_balance',
+        'total_spent',
+        'last_order_at',
+        'orders_count',
+    ];
+
+    protected $casts = [
+        'last_order_at' => 'datetime',
+        'cashback_balance' => 'integer',
+        'points_balance' => 'integer',
+        'total_spent' => 'integer',
+        'orders_count' => 'integer',
     ];
 
     public function orders()

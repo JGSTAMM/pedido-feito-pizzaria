@@ -1,18 +1,25 @@
 <?php
 
+use App\Http\Controllers\AiAgentsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CashRegisterController;
+use App\Http\Controllers\CourierController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMenuController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FlavorController;
 use App\Http\Controllers\FloorController;
 use App\Http\Controllers\KdsController;
+use App\Http\Controllers\LandingController;
+use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\NeighborhoodController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PartnerRestaurantController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SaasAdminController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SizeController;
 use App\Http\Controllers\UserController;
@@ -21,12 +28,29 @@ use App\Models\Order;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [CustomerMenuController::class, 'index'])->name('home');
+Route::get('/', [LandingController::class, 'index'])->name('home');
+Route::get('/landing', [LandingController::class, 'index'])->name('landing');
+Route::get('/planos', [LandingController::class, 'plans'])->name('landing.plans');
+Route::get('/calcule-seu-cmv', [LandingController::class, 'cmvCalculator'])->name('landing.cmv');
+Route::get('/integracoes', [LandingController::class, 'integrations'])->name('landing.integrations');
+Route::get('/sobre-nos', [LandingController::class, 'about'])->name('landing.about');
+Route::get('/parceiros', [LandingController::class, 'partners'])->name('landing.partners');
+Route::get('/funcionalidades/{slug}', [LandingController::class, 'feature'])
+    ->where('slug', '[a-z0-9-]+')
+    ->name('landing.feature');
+Route::get('/r/{code}', [LandingController::class, 'referralRedirect'])
+    ->where('code', '[A-Za-z0-9_-]+')
+    ->name('landing.referral');
+Route::post('/landing/trial', [LandingController::class, 'registerTrial'])->middleware('throttle:10,1')->name('landing.trial');
 
 Route::redirect('/admin', '/dashboard');
 
 Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+Route::get('/forgot-password', [AuthController::class, 'showForgotPasswordForm'])->name('password.request');
+Route::post('/forgot-password', [AuthController::class, 'sendPasswordResetLink'])->middleware('throttle:5,1')->name('password.email');
+Route::get('/reset-password/{token}', [AuthController::class, 'showResetPasswordForm'])->name('password.reset');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.update');
 
 Route::get('/menu', [CustomerMenuController::class, 'index'])->name('customer-menu.index');
 Route::get('/menu/reset-locale', function () {
@@ -43,7 +67,37 @@ Route::get('/menu/order/{order}/status', [CustomerMenuController::class, 'status
 // ── React/Inertia Tenant Routes ──
 Route::middleware(['auth'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
-    Route::middleware('role:admin,cashier,caixa')->group(function () {
+    Route::get('/subscription-blocked', [SaasAdminController::class, 'showBlockedScreen'])->name('subscription.blocked');
+    Route::post('/subscription-blocked/generate-pix', [SaasAdminController::class, 'generateBlockedInvoicePix'])->name('subscription.blocked.pix');
+    Route::get('/subscription-blocked/pix-status/{invoice}', [SaasAdminController::class, 'checkBlockedInvoicePixStatus'])->name('subscription.blocked.pix-status');
+
+    Route::middleware(['super_admin'])->prefix('saas-admin')->group(function () {
+        Route::get('/', [SaasAdminController::class, 'index'])->name('saas-admin.index');
+        Route::post('/tenants', [SaasAdminController::class, 'storeTenant'])->name('saas-admin.tenants.store');
+        Route::put('/tenants/{tenant}', [SaasAdminController::class, 'updateTenant'])->name('saas-admin.tenants.update');
+        Route::patch('/tenants/{tenant}/toggle-suspension', [SaasAdminController::class, 'toggleSuspension'])->name('saas-admin.tenants.toggle-suspension');
+        Route::delete('/tenants/{tenant}', [SaasAdminController::class, 'destroyTenant'])->name('saas-admin.tenants.destroy');
+
+        Route::post('/invoices', [SaasAdminController::class, 'storeInvoice'])->name('saas-admin.invoices.store');
+        Route::post('/invoices/batch', [SaasAdminController::class, 'generateMonthlyBatch'])->name('saas-admin.invoices.batch');
+        Route::post('/invoices/{invoice}/mark-paid', [SaasAdminController::class, 'markInvoicePaid'])->name('saas-admin.invoices.mark-paid');
+        Route::patch('/invoices/{invoice}/cancel', [SaasAdminController::class, 'cancelInvoice'])->name('saas-admin.invoices.cancel');
+
+        Route::post('/leads/{lead}/convert', [SaasAdminController::class, 'convertLead'])->name('saas-admin.leads.convert');
+
+        Route::post('/plans', [SaasAdminController::class, 'storePlan'])->name('saas-admin.plans.store');
+        Route::put('/plans/{plan}', [SaasAdminController::class, 'updatePlan'])->name('saas-admin.plans.update');
+        Route::patch('/plans/{plan}/toggle', [SaasAdminController::class, 'togglePlan'])->name('saas-admin.plans.toggle');
+    });
+
+    Route::middleware(['super_admin'])->group(function () {
+        Route::post('/partner-restaurants', [PartnerRestaurantController::class, 'store'])->name('partners.store');
+        Route::post('/partner-restaurants/{partnerRestaurant}', [PartnerRestaurantController::class, 'update'])->name('partners.update');
+        Route::patch('/partner-restaurants/{partnerRestaurant}/toggle', [PartnerRestaurantController::class, 'toggle'])->name('partners.toggle');
+        Route::delete('/partner-restaurants/{partnerRestaurant}', [PartnerRestaurantController::class, 'destroy'])->name('partners.destroy');
+    });
+
+    Route::middleware(['role:admin,supervisor,cashier,caixa', 'subscription.active'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index']);
         Route::get('/pos', [PosController::class, 'index']);
         Route::post('/pos/order', [PosController::class, 'store']);
@@ -53,18 +107,72 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('throttle:30,1');
         Route::get('/api/customers/search', [CustomerController::class, 'search']);
         Route::get('/orders', [OrderController::class, 'index']);
+        Route::post('/orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.update-status');
+        Route::post('/orders/{order}/assign-courier', [OrderController::class, 'assignCourier'])->name('orders.assign-courier');
         Route::get('/reports', [ReportController::class, 'index']);
+        Route::post('/reports/cmv', [ReportController::class, 'saveCmv'])->name('reports.cmv.save');
         Route::get('/reports/export', [ReportController::class, 'export']);
+
+        Route::get('/couriers', [CourierController::class, 'index'])->name('couriers.index');
+        Route::post('/couriers', [CourierController::class, 'store'])->name('couriers.store');
+        Route::put('/couriers/{courier}', [CourierController::class, 'update'])->name('couriers.update');
+        Route::delete('/couriers/{courier}', [CourierController::class, 'destroy'])->name('couriers.destroy');
+
+        Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
+        Route::post('/marketing/campaigns', [MarketingController::class, 'storeCampaign'])->name('marketing.campaigns.store');
+        Route::post('/marketing/campaigns/{campaign}/toggle', [MarketingController::class, 'toggleCampaign'])->name('marketing.campaigns.toggle');
+        Route::post('/marketing/campaigns/{campaign}/dispatch', [MarketingController::class, 'triggerDispatch'])->name('marketing.campaigns.dispatch');
+        Route::post('/marketing/direct-dispatch', [MarketingController::class, 'sendDirectCustomerWhatsApp'])->name('marketing.direct-dispatch');
+        Route::delete('/marketing/campaigns/{campaign}', [MarketingController::class, 'deleteCampaign'])->name('marketing.campaigns.destroy');
+        Route::post('/marketing/abandoned-carts/{cart}/recover', [MarketingController::class, 'triggerCartRecovery'])->name('marketing.abandoned-carts.recover');
+        Route::post('/marketing/ad-campaigns', [MarketingController::class, 'storeAdCampaign'])->name('marketing.ad-campaigns.store');
+        Route::post('/marketing/ad-campaigns/sync-all', [MarketingController::class, 'syncAllAdCampaigns'])->name('marketing.ad-campaigns.sync-all');
+        Route::post('/marketing/ad-campaigns/{adCampaign}/sync', [MarketingController::class, 'syncAdCampaign'])->name('marketing.ad-campaigns.sync');
+        Route::post('/marketing/ad-campaigns/{adCampaign}/toggle', [MarketingController::class, 'toggleAdCampaign'])->name('marketing.ad-campaigns.toggle');
+        Route::delete('/marketing/ad-campaigns/{adCampaign}', [MarketingController::class, 'deleteAdCampaign'])->name('marketing.ad-campaigns.destroy');
+        Route::post('/marketing/coupons', [MarketingController::class, 'storeCoupon'])->name('marketing.coupons.store');
+        Route::put('/marketing/coupons/{coupon}', [MarketingController::class, 'updateCoupon'])->name('marketing.coupons.update');
+        Route::patch('/marketing/coupons/{coupon}/toggle', [MarketingController::class, 'toggleCoupon'])->name('marketing.coupons.toggle');
+        Route::delete('/marketing/coupons/{coupon}', [MarketingController::class, 'destroyCoupon'])->name('marketing.coupons.destroy');
+        Route::post('/marketing/loyalty', [MarketingController::class, 'updateLoyalty'])->name('marketing.loyalty.update');
+
+        Route::get('/ai-agents', [AiAgentsController::class, 'index'])->name('ai-agents.index');
+        Route::get('/ai-agents/team', [AiAgentsController::class, 'team'])->name('ai-agents.team');
+        Route::post('/ai-agents/team/message', [AiAgentsController::class, 'postTeamMessage'])->name('ai-agents.team.message');
+        Route::post('/ai-agents/whatsapp-config', [AiAgentsController::class, 'updateWhatsappConfig'])->name('ai-agents.whatsapp-config');
+        Route::post('/ai-agents/simulate', [AiAgentsController::class, 'simulateChat'])->name('ai-agents.simulate');
+        Route::post('/ai-agents/conversations', [AiAgentsController::class, 'createConversation'])->name('ai-agents.conversations.store');
+        Route::post('/ai-agents/conversations/{conversation}/operator-message', [AiAgentsController::class, 'sendOperatorMessage'])->name('ai-agents.conversations.operator-message');
+        Route::post('/ai-agents/conversations/{conversation}/toggle-ai', [AiAgentsController::class, 'toggleConversationAi'])->name('ai-agents.conversations.toggle-ai');
+        Route::post('/ai-agents/create-order', [AiAgentsController::class, 'createOrderFromChat'])->name('ai-agents.create-order');
+        Route::post('/ai-agents/run-all-autonomous', [AiAgentsController::class, 'runAllAutonomous'])->name('ai-agents.run-all');
+        Route::post('/ai-agents/social-posts', [AiAgentsController::class, 'storeSocialPost'])->name('ai-agents.social-posts.store');
+        Route::post('/ai-agents/social-posts/{post}/publish', [AiAgentsController::class, 'publishSocialPost'])->name('ai-agents.social-posts.publish');
+        Route::delete('/ai-agents/social-posts/{post}', [AiAgentsController::class, 'deleteSocialPost'])->name('ai-agents.social-posts.destroy');
+        Route::post('/ai-agents/{agentId}/action', [AiAgentsController::class, 'executeAgentAction'])->name('ai-agents.execute-action');
+        Route::post('/ai-agents/{agentId}/toggle-autonomy', [AiAgentsController::class, 'toggleAgentAutonomy'])->name('ai-agents.toggle-autonomy');
+
+        Route::get('/attendance', [AiAgentsController::class, 'attendance'])->name('attendance.index');
+        Route::post('/attendance/block-contact', [AiAgentsController::class, 'blockContact'])->name('attendance.block-contact');
+        Route::delete('/attendance/blocked-contacts/{blockedContact}', [AiAgentsController::class, 'unblockContact'])->name('attendance.unblock-contact');
+        Route::post('/attendance/recovery-coupon', [AiAgentsController::class, 'updateRecoveryCoupon'])->name('attendance.recovery-coupon');
 
         Route::get('/cash-register', [CashRegisterController::class, 'index']);
         Route::post('/cash-register/open', [CashRegisterController::class, 'open']);
+        Route::post('/cash-register/movement', [CashRegisterController::class, 'storeMovement'])->name('cash-register.movement');
         Route::post('/cash-register/close', [CashRegisterController::class, 'close'])
             ->middleware('can:closeCashRegister,'.Order::class);
 
-        Route::resource('/expenses', App\Http\Controllers\ExpenseController::class)->except(['create', 'show', 'edit']);
+        Route::resource('/expenses', ExpenseController::class)->except(['create', 'show', 'edit']);
 
         Route::get('/products', [ProductController::class, 'index'])->name('products');
+        Route::get('/products/banners', [ProductController::class, 'banners'])->name('products.banners');
+        Route::post('/products/banners/generate', [ProductController::class, 'generateBanner'])->name('products.banners.generate');
+        Route::post('/products/banners/{banner}/toggle', [ProductController::class, 'toggleBanner'])->name('products.banners.toggle');
+        Route::delete('/products/banners/{banner}', [ProductController::class, 'destroyBanner'])->name('products.banners.destroy');
         Route::post('/products', [ProductController::class, 'store']);
+        Route::post('/products/toggle-category', [ProductController::class, 'toggleCategoryStatus'])->name('products.toggle-category');
+        Route::post('/products/remove-category-discounts', [ProductController::class, 'removeCategoryDiscounts'])->name('products.remove-category-discounts');
         Route::put('/products/{product}', [ProductController::class, 'update']);
         Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus']);
         Route::delete('/products/{product}', [ProductController::class, 'destroy']);
@@ -82,15 +190,21 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
         Route::post('/settings/status', [SettingsController::class, 'updateStoreStatus']);
+        Route::post('/settings/high-demand', [SettingsController::class, 'toggleHighDemand'])->name('settings.high-demand');
         Route::post('/settings/hours', [SettingsController::class, 'updateOpeningHours']);
         Route::post('/settings/receipt', [SettingsController::class, 'updateReceipt']);
         Route::post('/settings/printers/test-agent', [SettingsController::class, 'testPrint']);
 
         Route::middleware('role:admin')->group(function () {
             Route::resource('/users', UserController::class)->except(['create', 'show', 'edit']);
+            Route::patch('/users/{user}/toggle-active', [UserController::class, 'toggleActive'])->name('users.toggle-active');
+            Route::post('/users/{user}/revoke-sessions', [UserController::class, 'revokeSessions'])->name('users.revoke-sessions');
+            Route::post('/users/{user}/reset-link', [UserController::class, 'generateResetLink'])->name('users.reset-link');
+
             Route::post('/settings/profile', [SettingsController::class, 'updateProfile']);
             Route::post('/settings/branding', [SettingsController::class, 'updateBranding']);
             Route::post('/settings/integrations', [SettingsController::class, 'updateIntegrations']);
+            Route::post('/settings/integrations/test', [SettingsController::class, 'testIntegration'])->name('settings.integrations.test');
             Route::post('/settings/printers', [SettingsController::class, 'storePrinter']);
             Route::put('/settings/printers/{printer}', [SettingsController::class, 'updatePrinter']);
             Route::delete('/settings/printers/{printer}', [SettingsController::class, 'destroyPrinter']);
@@ -103,7 +217,7 @@ Route::middleware(['auth'])->group(function () {
         });
     });
 
-    Route::middleware('role:admin,cashier,caixa,waiter,garcom')->group(function () {
+    Route::middleware(['role:admin,supervisor,cashier,caixa,waiter,garcom', 'subscription.active'])->group(function () {
         Route::get('/neighborhoods', [NeighborhoodController::class, 'index'])->name('neighborhoods.index');
         Route::post('/neighborhoods/validate-admin-pin', [NeighborhoodController::class, 'validateAdminPin'])
             ->middleware('throttle:5,1')
@@ -126,6 +240,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/kds', [KdsController::class, 'index']);
         Route::post('/kds/{order}/status/{status}', [KdsController::class, 'updateStatus']);
         Route::post('/kds/{order}/print', [KdsController::class, 'reprint']);
+        Route::post('/orders/{order}/print', [OrderController::class, 'printOrder'])->name('orders.print');
         Route::get('/kds/print-agent-status', [KdsController::class, 'agentStatus']);
         Route::get('/api/customers/search', [CustomerController::class, 'search']);
         Route::post('/orders/{order}/delete-with-pin', [OrderController::class, 'destroyWithPin'])
@@ -162,7 +277,7 @@ Route::middleware(['auth'])->group(function () {
             ->name('settings.supervisor-pin.destroy');
     });
 
-    Route::middleware('role:admin,cashier,caixa,waiter,garcom')->group(function () {
+    Route::middleware(['role:admin,supervisor,cashier,caixa,waiter,garcom', 'subscription.active'])->group(function () {
         Route::get('/waiter', [WaiterController::class, 'index']);
         Route::get('/waiter/counter', [WaiterController::class, 'counter'])->name('waiter.counter');
         Route::post('/waiter/counter/order', [WaiterController::class, 'storeCounterOrder'])->name('waiter.counter.store');

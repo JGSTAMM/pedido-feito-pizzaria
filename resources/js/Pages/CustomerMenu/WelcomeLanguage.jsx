@@ -51,16 +51,20 @@ export default function WelcomeLanguage({ availableLocales = [], menuUrl = '/men
                             <a
                                 key={localeOption.code}
                                 href={`${menuUrl}?lang=${encodeURIComponent(localeOption.code)}`}
-                                className={`${luccheseMenuTheme.glass} group flex items-center justify-between rounded-[2rem] p-5 hover:border-primary/50 hover:bg-white/10 transition-all transform hover:-translate-y-1 active:scale-95 shadow-lg relative overflow-hidden`}
+                                className="group flex items-center justify-between rounded-2xl p-4 md:p-5 bg-[#181824] hover:bg-[#222232] border border-white/15 hover:border-purple-500/50 transition-all transform hover:-translate-y-0.5 active:scale-95 shadow-xl relative overflow-hidden"
                                 style={{ animationDelay: `${idx * 150}ms`, animationFillMode: 'both' }}
                             >
-                                <div className="absolute inset-0 bg-gradient-to-r from-primary/0 via-primary/5 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 pointer-events-none" />
+                                <div className="absolute inset-0 bg-gradient-to-r from-purple-500/0 via-purple-500/10 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 pointer-events-none" />
 
                                 <div className="flex items-center gap-4 relative z-10">
-                                    <img src={localeMap[localeOption.code]?.img} alt={localeOption.code} className="w-8 h-6 object-cover rounded-sm shadow-sm" />
-                                    <span className="font-black tracking-widest uppercase text-xs text-white">{localeMap[localeOption.code]?.label || localeOption.code}</span>
+                                    <img src={localeMap[localeOption.code]?.img} alt={localeOption.code} className="w-9 h-6 object-cover rounded-md shadow-md border border-white/10" />
+                                    <span className="font-bold tracking-wider uppercase text-sm text-white drop-shadow-sm">
+                                        {localeMap[localeOption.code]?.label || localeOption.code}
+                                    </span>
                                 </div>
-                                <span className="material-symbols-outlined text-white/30 group-hover:text-primary transition-colors relative z-10">east</span>
+                                <span className="material-symbols-outlined text-white/50 group-hover:text-purple-400 group-hover:translate-x-1 transition-all relative z-10">
+                                    arrow_forward
+                                </span>
                             </a>
                         ))}
                     </div>

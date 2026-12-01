@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { submitOrder } from '../services/customerMenuApi';
+import { trackPixelEvent } from '@/utils/metaPixel';
 
 const INITIAL_FORM_VALUES = {
     customerName: '',
@@ -16,6 +17,11 @@ const INITIAL_FORM_VALUES = {
     fulfillmentType: 'pickup',
     cardToken: null,
     installments: 1,
+    couponCode: '',
+    scheduledFor: '',
+    useCashback: false,
+    utmCampaign: '',
+    sessionId: '',
 };
 
 function mapCartItemsToPayload(items) {
@@ -154,6 +160,11 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
                 payment_method: finalValues.paymentMethod,
                 type: finalValues.fulfillmentType || 'pickup',
                 items: mapCartItemsToPayload(items),
+                coupon_code: finalValues.couponCode?.trim() || undefined,
+                scheduled_for: finalValues.scheduledFor?.trim() || undefined,
+                use_cashback: Boolean(finalValues.useCashback),
+                utm_campaign: finalValues.utmCampaign?.trim() || undefined,
+                session_id: finalValues.sessionId?.trim() || undefined,
             };
 
             // Only include card fields for credit_card or debit_card
@@ -188,6 +199,7 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
             }
 
             clearCart();
+            trackPixelEvent('Purchase', { currency: 'BRL', order_id: response.order_id }, `order_${response.order_id}`);
             
             // Set flag to force Inertia reload on menu pages when returning via back button
             if (typeof window !== 'undefined') {

@@ -1,0 +1,594 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AbandonedCart;
+use App\Models\AdCampaign;
+use App\Models\CampaignDispatch;
+use App\Models\Coupon;
+use App\Models\Customer;
+use App\Models\MarketingCampaign;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\StoreSetting;
+use App\Services\LoyaltyService;
+use App\Services\MetaAdsService;
+use App\Services\WhatsAppDispatchService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class MarketingController extends Controller
+{
+    public function __construct(
+        private readonly WhatsAppDispatchService $dispatchService,
+        private readonly MetaAdsService $metaAdsService,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        $settings = StoreSetting::current();
+
+        $coupons = Coupon::orderByDesc('created_at')->get();
+        $campaigns = MarketingCampaign::with('coupon')->orderByDesc('created_at')->get();
+        $adCampaigns = AdCampaign::orderByDesc('created_at')->get();
+
+        $campaignDispatches = CampaignDispatch::with('campaign')
+            ->orderByDesc('dispatched_at')
+            ->orderByDesc('created_at')
+            ->limit(40)
+            ->get()
+            ->map(fn (CampaignDispatch $d) => [
+                'id' => $d->id,
+                'campaign_title' => $d->campaign?->title ?? 'Disparo Direto WhatsApp',
+                'customer_name' => $d->customer_name,
+                'customer_phone' => $d->customer_phone,
+                'status' => $d->status,
+                'message' => $d->message,
+                'dispatched_at' => $d->dispatched_at?->format('d/m H:i') ?? $d->created_at?->format('d/m H:i'),
+                'wa_me_url' => $this->dispatchService->buildWaMeUrl((string) $d->customer_phone, (string) $d->message),
+            ]);
+
+        $totalOrdersWithCoupon = Order::whereNotNull('coupon_code')->count();
+        $newCustomersCount = Customer::where('orders_count', '<=', 1)->count();
+        $recurringCustomersCount = Customer::where('orders_count', '>=', 2)->count();
+
+        $inactiveCustomers = Customer::query()
+            ->where(function ($q) {
+                $q->where('last_order_at', '<=', now()->subDays(15))
+                    ->orWhereNull('last_order_at');
+            })
+            ->orderBy('last_order_at')
+            ->limit(25)
+            ->get()
+            ->map(function (Customer $c) {
+                $msg = "Olá {$c->name}! Sentimos sua falta 🍕 Liberamos o cupom *VOLTA10* com 10% OFF para você pedir hoje em nosso cardápio digital!";
+
+                return [
+                    'id' => $c->id,
+                    'name' => $c->name,
+                    'phone' => $c->phone,
+                    'orders_count' => (int) ($c->orders_count ?? 0),
+                    'cashback_balance' => round(((int) ($c->cashback_balance ?? 0)) / 100, 2),
+                    'last_order_at' => $c->last_order_at?->diffForHumans() ?? 'Sem pedido recente',
+                    'wa_me_url' => $this->dispatchService->buildWaMeUrl((string) $c->phone, $msg),
+                ];
+            });
+
+        $customersWithCashback = Customer::where('cashback_balance', '>', 0)
+            ->orderByDesc('cashback_balance')
+            ->limit(25)
+            ->get()
+            ->map(function (Customer $c) {
+                $balBrl = number_format($c->cashback_balance / 100, 2, ',', '.');
+                $msg = "Olá {$c->name}! 🎉 Você possui *R$ {$balBrl} de Cashback* disponível na nossa pizzaria! Peça hoje no cardápio digital e use seu saldo com 1 clique.";
+
+                return [
+                    'id' => $c->id,
+                    'name' => $c->name,
+                    'phone' => $c->phone,
+                    'cashback_balance' => round($c->cashback_balance / 100, 2),
+                    'points_balance' => (int) ($c->points_balance ?? 0),
+                    'orders_count' => (int) ($c->orders_count ?? 0),
+                    'wa_me_url' => $this->dispatchService->buildWaMeUrl((string) $c->phone, $msg),
+                ];
+            });
+
+        // Abandoned Carts recovery statistics (100% real from database)
+        $abandonedCarts = AbandonedCart::orderByDesc('last_heartbeat_at')
+            ->limit(30)
+            ->get()
+            ->map(function (AbandonedCart $cart) {
+                $itemsList = collect($cart->items_json ?? [])->map(fn ($i) => ($i['quantity'] ?? 1).'x '.($i['name'] ?? 'Item'))->join(', ');
+                $msg = 'Olá '.($cart->customer_name ?: 'Cliente')."! Notamos que você deixou seu pedido em aberto ({$itemsList}). Use o cupom *VOLTA10* para concluir agora com desconto!";
+
+                return array_merge($cart->toArray(), [
+                    'wa_me_url' => $cart->customer_phone ? $this->dispatchService->buildWaMeUrl($cart->customer_phone, $msg) : null,
+                ]);
+            });
+
+        $abandonedCount = AbandonedCart::where('status', 'abandoned')->count();
+        $recoveredCount = AbandonedCart::where('status', 'recovered')->count();
+        $recoveredAmount = (float) AbandonedCart::where('status', 'recovered')->sum('total_amount');
+        $abandonedAmount = (float) AbandonedCart::where('status', 'abandoned')->sum('total_amount');
+
+        $paidOrdersCount = Order::whereNotNull('paid_at')->count();
+        $topProducts = Product::where('is_active_delivery', true)->limit(4)->get(['id', 'name', 'price', 'promotional_price', 'category', 'image']);
+
+        return Inertia::render('Marketing/Index', [
+            'coupons' => $coupons,
+            'campaigns' => $campaigns,
+            'adCampaigns' => $adCampaigns,
+            'campaignDispatches' => $campaignDispatches,
+            'loyalty' => [
+                'cashback_enabled' => (bool) ($settings->cashback_enabled ?? true),
+                'cashback_percentage' => (float) ($settings->cashback_percentage ?? 5.0),
+                'cashback_valid_days' => (int) ($settings->cashback_valid_days ?? 30),
+                'points_enabled' => (bool) ($settings->points_enabled ?? true),
+                'points_per_real' => (int) ($settings->points_per_real ?? 1),
+                'points_reward_goal' => (int) ($settings->points_reward_goal ?? 100),
+                'points_reward_name' => $settings->points_reward_name ?? 'R$ 25 de Desconto no Próximo Pedido',
+                'customers_with_cashback' => $customersWithCashback,
+            ],
+            'smartBroadcasts' => [
+                'new_customers_count' => $newCustomersCount,
+                'recurring_customers_count' => $recurringCustomersCount,
+                'inactive_customers_count' => $inactiveCustomers->count(),
+                'coupon_orders_count' => $totalOrdersWithCoupon,
+                'inactive_customers' => $inactiveCustomers,
+                'campaigns' => $campaigns,
+            ],
+            'abandonedCartStats' => [
+                'abandoned_count' => $abandonedCount,
+                'recovered_count' => $recoveredCount,
+                'recovered_amount' => $recoveredAmount,
+                'abandoned_amount' => $abandonedAmount,
+                'carts' => $abandonedCarts,
+            ],
+            'paidTraffic' => [
+                'total_orders' => $paidOrdersCount,
+                'top_products' => $topProducts,
+                'ad_campaigns' => $adCampaigns,
+                'meta_ads_daily_budget' => (float) ($settings->meta_ads_daily_budget ?? 10.00),
+                'meta_ads_auto_pilot' => (bool) ($settings->meta_ads_auto_pilot ?? true),
+                'meta_ads_configured' => $this->metaAdsService->isConfigured($settings),
+                'meta_ad_account_id' => $this->metaAdsService->resolveCredentials($settings)['ad_account_id'] ?: null,
+            ],
+        ]);
+    }
+
+    // ==================== CAMPAIGNS & DISPATCHES ====================
+
+    public function storeCampaign(Request $request)
+    {
+        $validated = $request->validate([
+            'id' => ['nullable', 'uuid'],
+            'title' => ['required', 'string', 'max:255'],
+            'type' => ['required', 'string', 'in:smart_dispatch,winback,scheduled,seasonal'],
+            'audience_filter' => ['required', 'string', 'in:all,inactive_30d,inactive_15d,high_value,first_order'],
+            'channel' => ['required', 'string', 'in:whatsapp,sms,push'],
+            'message_template' => ['required', 'string', 'max:1000'],
+            'coupon_id' => ['nullable', 'uuid', 'exists:coupons,id'],
+            'discount_label' => ['nullable', 'string', 'max:50'],
+            'schedule_type' => ['required', 'string', 'in:immediate,recurring,trigger'],
+            'send_hour' => ['nullable', 'string', 'max:10'],
+            'days_of_week' => ['nullable', 'array'],
+        ]);
+
+        if (! empty($validated['id'])) {
+            $campaign = MarketingCampaign::findOrFail($validated['id']);
+            $campaign->update($validated);
+            $msg = 'Campanha atualizada com sucesso!';
+        } else {
+            $campaign = MarketingCampaign::create($validated);
+            $msg = 'Campanha de marketing criada com sucesso!';
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    public function toggleCampaign(MarketingCampaign $campaign)
+    {
+        $newStatus = $campaign->status === 'active' ? 'paused' : 'active';
+        $campaign->update(['status' => $newStatus]);
+
+        return redirect()->back()->with('success', $newStatus === 'active' ? 'Campanha ativada!' : 'Campanha pausada!');
+    }
+
+    public function deleteCampaign(MarketingCampaign $campaign)
+    {
+        $campaign->delete();
+
+        return redirect()->back()->with('success', 'Campanha removida com sucesso!');
+    }
+
+    public function triggerDispatch(Request $request, MarketingCampaign $campaign)
+    {
+        $customPhone = $request->input('custom_phone');
+        $customName = $request->input('custom_name');
+
+        $result = $this->dispatchService->dispatchCampaign($campaign, $customPhone, $customName);
+        $sentCount = $result['sent_count'];
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'sent_count' => $sentCount,
+                'dispatches' => $result['dispatches'],
+                'first_wa_me_url' => $result['first_wa_me_url'],
+            ]);
+        }
+
+        return redirect()->back()->with('success', "Disparo executado com sucesso para {$sentCount} cliente(s)!");
+    }
+
+    /**
+     * Dispatches an individual or test WhatsApp message to a specific customer or phone number.
+     */
+    public function sendDirectCustomerWhatsApp(Request $request)
+    {
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'max:30'],
+            'customer_name' => ['nullable', 'string', 'max:120'],
+            'message' => ['required', 'string', 'max:1000'],
+            'campaign_id' => ['nullable', 'uuid'],
+        ]);
+
+        $campaign = ! empty($validated['campaign_id'])
+            ? MarketingCampaign::find($validated['campaign_id'])
+            : MarketingCampaign::first();
+
+        if (! $campaign) {
+            $campaign = MarketingCampaign::create([
+                'title' => 'Disparo Direto & Individual WhatsApp',
+                'type' => 'smart_dispatch',
+                'audience_filter' => 'all',
+                'channel' => 'whatsapp',
+                'message_template' => $validated['message'],
+                'status' => 'active',
+                'schedule_type' => 'immediate',
+            ]);
+        }
+
+        $cleanPhone = $this->dispatchService->normalizePhone($validated['phone']);
+        $customerName = $validated['customer_name'] ?: 'Cliente WhatsApp';
+
+        $customer = Customer::firstOrCreate(
+            ['phone' => $cleanPhone],
+            ['name' => $customerName]
+        );
+
+        $renderedMsg = $this->dispatchService->renderTemplate($validated['message'], [
+            'name' => $customer->name,
+            'coupon' => Coupon::where('is_active', true)->value('code') ?? 'VOLTA10',
+        ]);
+
+        $delivery = $this->dispatchService->sendMessage($cleanPhone, $renderedMsg);
+
+        $dispatch = CampaignDispatch::create([
+            'marketing_campaign_id' => $campaign->id,
+            'customer_id' => $customer->id,
+            'customer_name' => $customer->name,
+            'customer_phone' => $cleanPhone,
+            'status' => $delivery['status'],
+            'message' => $renderedMsg,
+            'dispatched_at' => now(),
+        ]);
+
+        $campaign->increment('total_sent');
+        $campaign->update(['last_dispatched_at' => now()]);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'dispatch' => $dispatch,
+                'wa_me_url' => $delivery['wa_me_url'],
+                'delivered_via' => $delivery['delivered_via'],
+            ]);
+        }
+
+        return redirect()->back()->with('success', "Mensagem disparada para {$customer->name} ({$cleanPhone})!");
+    }
+
+    // ==================== ABANDONED CARTS ====================
+
+    public function triggerCartRecovery(Request $request, AbandonedCart $cart)
+    {
+        $result = $this->dispatchService->dispatchCartRecovery($cart, $request->input('coupon_code'));
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'wa_me_url' => $result['wa_me_url'],
+                'message' => $result['message'],
+                'delivered_via' => $result['delivered_via'],
+            ]);
+        }
+
+        return redirect()->back()->with('success', "Mensagem de recuperação enviada para {$cart->customer_name} no WhatsApp!");
+    }
+
+    public function recordCartHeartbeat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'session_id' => ['required', 'string', 'max:100'],
+            'customer_name' => ['nullable', 'string', 'max:255'],
+            'customer_phone' => ['nullable', 'string', 'max:30'],
+            'items' => ['required', 'array'],
+            'total_amount' => ['required', 'numeric', 'min:0'],
+            'current_step' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $cart = AbandonedCart::updateOrCreate(
+            ['session_id' => $validated['session_id']],
+            [
+                'customer_name' => $validated['customer_name'] ?? null,
+                'customer_phone' => ! empty($validated['customer_phone']) ? preg_replace('/\D+/', '', $validated['customer_phone']) : null,
+                'items_json' => $validated['items'],
+                'total_amount' => (float) $validated['total_amount'],
+                'current_step' => $validated['current_step'] ?? 'cart',
+                'status' => 'abandoned',
+                'last_heartbeat_at' => now(),
+            ]
+        );
+
+        return response()->json(['success' => true, 'cart_id' => $cart->id]);
+    }
+
+    // ==================== AD CAMPAIGNS (TRÁFEGO PAGO) ====================
+
+    public function storeAdCampaign(Request $request)
+    {
+        $validated = $request->validate([
+            'id' => ['nullable', 'uuid'],
+            'name' => ['required', 'string', 'max:255'],
+            'platform' => ['required', 'string', 'in:meta_ads,google_ads,tiktok'],
+            'utm_campaign' => ['required', 'string', 'max:100'],
+            'daily_budget' => ['required', 'numeric', 'min:5'],
+            'weekly_management_fee' => ['nullable', 'numeric', 'min:0'],
+            'target_audience' => ['nullable', 'string', 'max:255'],
+            'radius_km' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'ad_headline' => ['nullable', 'string', 'max:255'],
+            'ad_body' => ['nullable', 'string', 'max:1000'],
+            'creative_image_url' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (! empty($validated['id'])) {
+            $adCamp = AdCampaign::findOrFail($validated['id']);
+            $adCamp->update($validated);
+        } else {
+            $adCamp = AdCampaign::create(array_merge($validated, [
+                'status' => 'active',
+                'utm_source' => $validated['platform'] === 'meta_ads' ? 'meta_ads' : $validated['platform'],
+                'utm_medium' => 'cpc',
+            ]));
+        }
+
+        if ($adCamp->platform === 'meta_ads') {
+            $adCamp = $this->metaAdsService->publishOrSyncCampaign($adCamp);
+        }
+
+        $msg = $adCamp->meta_campaign_id
+            ? "Anúncio '{$adCamp->name}' publicado na Meta Marketing API (ID {$adCamp->meta_campaign_id})!"
+            : ($adCamp->last_sync_error
+                ? "Campanha salva localmente. Aviso Meta API: {$adCamp->last_sync_error}"
+                : 'Campanha salva em Rastreamento UTM Local! Conecte seu Token Meta em Configurações → Integrações para veicular automaticamente.');
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    public function toggleAdCampaign(AdCampaign $adCampaign)
+    {
+        $newStatus = $adCampaign->status === 'active' ? 'paused' : 'active';
+        $updated = $this->metaAdsService->updateRemoteStatus($adCampaign, $newStatus);
+
+        $msg = $updated->meta_campaign_id
+            ? ($newStatus === 'active' ? 'Anúncio ativado na Meta Ads!' : 'Anúncio pausado na Meta Ads!')
+            : ($newStatus === 'active' ? 'Rastreamento UTM ativado!' : 'Rastreamento UTM pausado!');
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    public function syncAdCampaign(AdCampaign $adCampaign)
+    {
+        $updated = empty($adCampaign->meta_campaign_id)
+            ? $this->metaAdsService->publishOrSyncCampaign($adCampaign)
+            : $this->metaAdsService->syncInsights($adCampaign);
+
+        if ($updated->last_sync_error) {
+            return redirect()->back()->with('error', "Erro Meta Ads: {$updated->last_sync_error}");
+        }
+
+        $msg = $updated->meta_campaign_id
+            ? "Campanha '{$updated->name}' sincronizada com a Meta ({$updated->effective_status})!"
+            : 'Meta Marketing API ainda não configurada. Conecte em Configurações → Integrações.';
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    public function syncAllAdCampaigns()
+    {
+        if (! $this->metaAdsService->isConfigured()) {
+            return redirect()->back()->with('error', 'Configure Meta Access Token, Ad Account ID e Page ID em Configurações → Integrações antes de sincronizar.');
+        }
+
+        $res = $this->metaAdsService->syncAllInsights();
+
+        return redirect()->back()->with('success', "Sincronização Meta Ads concluída: {$res['synced']} campanha(s) atualizada(s), {$res['errors']} erro(s).");
+    }
+
+    public function deleteAdCampaign(AdCampaign $adCampaign)
+    {
+        $this->metaAdsService->deleteRemoteCampaign($adCampaign);
+        $adCampaign->delete();
+
+        return redirect()->back()->with('success', 'Campanha de tráfego removida!');
+    }
+
+    // ==================== LOYALTY & COUPONS ====================
+
+    public function updateLoyalty(Request $request)
+    {
+        $validated = $request->validate([
+            'cashback_enabled' => ['required', 'boolean'],
+            'cashback_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
+            'cashback_valid_days' => ['nullable', 'integer', 'min:1', 'max:365'],
+            'points_enabled' => ['nullable', 'boolean'],
+            'points_per_real' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'points_reward_goal' => ['nullable', 'integer', 'min:10', 'max:10000'],
+            'points_reward_name' => ['nullable', 'string', 'max:255'],
+            'meta_ads_daily_budget' => ['nullable', 'numeric', 'min:5'],
+            'meta_ads_auto_pilot' => ['nullable', 'boolean'],
+        ]);
+
+        $settings = StoreSetting::firstOrCreate([], ['store_name' => 'Pedido Feito', 'is_open' => true]);
+        $settings->update([
+            'cashback_enabled' => (bool) $validated['cashback_enabled'],
+            'cashback_percentage' => (float) $validated['cashback_percentage'],
+            'cashback_valid_days' => (int) ($validated['cashback_valid_days'] ?? 30),
+            'points_enabled' => (bool) ($validated['points_enabled'] ?? false),
+            'points_per_real' => (int) ($validated['points_per_real'] ?? 1),
+            'points_reward_goal' => (int) ($validated['points_reward_goal'] ?? 100),
+            'points_reward_name' => $validated['points_reward_name'] ?? 'R$ 25 de Desconto no Próximo Pedido',
+            'meta_ads_daily_budget' => (float) ($validated['meta_ads_daily_budget'] ?? 10.00),
+            'meta_ads_auto_pilot' => (bool) ($validated['meta_ads_auto_pilot'] ?? true),
+        ]);
+
+        return redirect()->back()->with('success', 'Configurações de fidelidade e automação atualizadas!');
+    }
+
+    public function storeCoupon(Request $request)
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:40', 'unique:coupons,code'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'discount_type' => ['required', 'in:percentage,fixed,free_shipping'],
+            'discount_value' => ['required', 'numeric', 'min:0'],
+            'min_order_amount' => ['nullable', 'numeric', 'min:0'],
+            'max_uses' => ['nullable', 'integer', 'min:1'],
+            'max_uses_per_customer' => ['nullable', 'integer', 'min:1'],
+            'show_on_menu' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
+            'expires_at' => ['nullable', 'date'],
+        ]);
+
+        Coupon::create([
+            'code' => strtoupper(trim($validated['code'])),
+            'description' => $validated['description'] ?? null,
+            'discount_type' => $validated['discount_type'],
+            'discount_value' => (float) $validated['discount_value'],
+            'min_order_amount' => (float) ($validated['min_order_amount'] ?? 0),
+            'max_uses' => $validated['max_uses'] ?? null,
+            'max_uses_per_customer' => $validated['max_uses_per_customer'] ?? null,
+            'show_on_menu' => (bool) ($validated['show_on_menu'] ?? true),
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+            'expires_at' => $validated['expires_at'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', 'Cupom criado com sucesso!');
+    }
+
+    public function updateCoupon(Request $request, Coupon $coupon)
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:40', 'unique:coupons,code,'.$coupon->id],
+            'description' => ['nullable', 'string', 'max:255'],
+            'discount_type' => ['required', 'in:percentage,fixed,free_shipping'],
+            'discount_value' => ['required', 'numeric', 'min:0'],
+            'min_order_amount' => ['nullable', 'numeric', 'min:0'],
+            'max_uses' => ['nullable', 'integer', 'min:1'],
+            'max_uses_per_customer' => ['nullable', 'integer', 'min:1'],
+            'show_on_menu' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
+            'expires_at' => ['nullable', 'date'],
+        ]);
+
+        $coupon->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'description' => $validated['description'] ?? null,
+            'discount_type' => $validated['discount_type'],
+            'discount_value' => (float) $validated['discount_value'],
+            'min_order_amount' => (float) ($validated['min_order_amount'] ?? 0),
+            'max_uses' => $validated['max_uses'] ?? null,
+            'max_uses_per_customer' => $validated['max_uses_per_customer'] ?? null,
+            'show_on_menu' => array_key_exists('show_on_menu', $validated) ? (bool) $validated['show_on_menu'] : $coupon->show_on_menu,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $coupon->is_active,
+            'expires_at' => $validated['expires_at'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', 'Cupom atualizado com sucesso!');
+    }
+
+    public function toggleCoupon(Coupon $coupon)
+    {
+        $coupon->update(['is_active' => ! $coupon->is_active]);
+
+        return redirect()->back()->with('success', $coupon->is_active ? 'Cupom ativado!' : 'Cupom pausado!');
+    }
+
+    public function destroyCoupon(Coupon $coupon)
+    {
+        $coupon->delete();
+
+        return redirect()->back()->with('success', 'Cupom removido!');
+    }
+
+    // ==================== PUBLIC DIGITAL MENU API ====================
+
+    public function validateCouponApi(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:40'],
+            'subtotal' => ['required', 'numeric', 'min:0'],
+            'delivery_fee' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $code = strtoupper(trim($validated['code']));
+        $subtotal = (float) $validated['subtotal'];
+        $deliveryFee = (float) ($validated['delivery_fee'] ?? 0);
+
+        $coupon = Coupon::where('code', $code)->first();
+
+        if (! $coupon || ! $coupon->isValidFor($subtotal)) {
+            return response()->json([
+                'valid' => false,
+                'message' => $coupon && $subtotal < (float) $coupon->min_order_amount
+                    ? 'Pedido mínimo para este cupom é R$ '.number_format((float) $coupon->min_order_amount, 2, ',', '.')
+                    : 'Cupom inválido, expirado ou esgotado.',
+            ], 422);
+        }
+
+        $discount = $coupon->calculateDiscount($subtotal, $deliveryFee);
+
+        return response()->json([
+            'valid' => true,
+            'code' => $coupon->code,
+            'discount_type' => $coupon->discount_type,
+            'discount_value' => (float) $coupon->discount_value,
+            'discount' => $discount,
+            'discount_amount' => $discount,
+            'description' => $coupon->description,
+        ]);
+    }
+
+    public function customerLoyalty(Request $request, LoyaltyService $loyaltyService): JsonResponse
+    {
+        $phone = (string) $request->query('phone', '');
+        $data = $loyaltyService->lookup($phone);
+
+        if (! $data) {
+            return response()->json([
+                'found' => false,
+                'loyalty' => null,
+                'cashback_balance' => 0.0,
+                'points_balance' => 0,
+            ]);
+        }
+
+        return response()->json(array_merge([
+            'found' => true,
+            'loyalty' => $data,
+        ], $data));
+    }
+}

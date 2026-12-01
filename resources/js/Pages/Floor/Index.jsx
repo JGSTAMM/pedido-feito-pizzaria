@@ -50,6 +50,7 @@ export default function Index({
     // ── Drawer state ──
     const [selectedTable, setSelectedTable] = useState(null);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+    const [qrTable, setQrTable] = useState(null);
 
     const { data, setData, post, put, delete: destroy, processing, errors, reset, clearErrors } = useForm({
         name: '',
@@ -216,16 +217,27 @@ export default function Index({
                                         </div>
                                     )}
 
-                                    <div className="flex justify-between items-start mb-6 pt-2">
+                                    <div className="flex justify-between items-start mb-4 pt-1">
                                         <div>
-                                            <h3 className="text-2xl font-black text-white mb-1 group-hover:text-primary transition-colors">{table.name}</h3>
+                                            <h3 className="text-base font-bold text-white mb-0.5 group-hover:text-coral transition-colors">{table.name}</h3>
                                             {(table.capacity || table.seats) && (
-                                                <p className="text-sm text-gray-400">{(table.capacity || table.seats)} Lugares</p>
+                                                <p className="text-xs text-text-muted">{(table.capacity || table.seats)} Lugares</p>
                                             )}
                                         </div>
-                                        <div className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 ${table.status === 'occupied' ? 'bg-orange-500/10 text-orange-400 border-orange-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'}`}>
-                                            <span className={`w-1.5 h-1.5 rounded-full ${table.status === 'occupied' ? 'bg-orange-400 animate-pulse' : 'bg-emerald-400'}`}></span>
-                                            {table.status === 'occupied' ? t('floor.table.statusOccupied') : t('floor.table.statusFree')}
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); setQrTable(table); }}
+                                                title="QR Code da Mesa"
+                                                className="h-7 px-2 rounded-md border border-border-subtle bg-background-dark hover:border-coral text-text-muted hover:text-coral text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                            >
+                                                <span className="material-symbols-outlined text-[14px]">qr_code_2</span>
+                                                QR
+                                            </button>
+                                            <div className={`px-2 py-1 rounded-md text-[10px] font-bold border flex items-center gap-1 ${table.status === 'occupied' ? 'bg-orange-500/10 text-orange-500 border-orange-500/20' : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'}`}>
+                                                <span className={`w-1.5 h-1.5 rounded-full ${table.status === 'occupied' ? 'bg-orange-500 animate-pulse' : 'bg-emerald-500'}`}></span>
+                                                {table.status === 'occupied' ? t('floor.table.statusOccupied') : t('floor.table.statusFree')}
+                                            </div>
                                         </div>
                                     </div>
 
@@ -313,19 +325,43 @@ export default function Index({
                         <button
                             type="button"
                             onClick={() => setIsFormOpen(false)}
-                            className="px-4 py-2 rounded-xl text-sm font-bold text-text-muted hover:text-white transition-colors"
+                            className="h-8 px-3 rounded-lg text-xs font-semibold text-text-muted hover:text-white transition-colors"
                         >
                             {t('floor.form.cancel')}
                         </button>
                         <button
                             type="submit"
                             disabled={processing}
-                            className="px-4 py-2 rounded-xl text-sm font-bold bg-primary text-white hover:bg-primary-dark transition-colors disabled:opacity-50"
+                            className="h-8 px-4 rounded-lg text-xs font-semibold bg-coral-btn pf-keep-white text-white hover:bg-coral-hover transition-colors disabled:opacity-50"
                         >
                             {processing ? t('floor.form.saving') : t('floor.form.save')}
                         </button>
                     </div>
                 </form>
+            </Modal>
+
+            {/* Table QR Code Modal */}
+            <Modal isOpen={!!qrTable} onClose={() => setQrTable(null)} title={`QR Code — ${qrTable?.name || ''}`}>
+                {qrTable && (
+                    <div className="flex flex-col items-center gap-4 text-center">
+                        <img
+                            src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(`${typeof window !== 'undefined' ? window.location.origin : ''}/menu/checkout?table=${encodeURIComponent(qrTable.name)}`)}`}
+                            alt={`QR Code ${qrTable.name}`}
+                            className="w-48 h-48 rounded-xl bg-white p-2 border border-border-subtle"
+                        />
+                        <p className="text-xs text-text-muted">
+                            Ao escanear, o cliente abre o cardápio digital já vinculado à <strong>{qrTable.name}</strong>.
+                        </p>
+                        <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="h-8 px-4 rounded-lg bg-coral-btn hover:bg-coral-hover pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">print</span>
+                            Imprimir QR Code
+                        </button>
+                    </div>
+                )}
             </Modal>
         </AppLayout>
     );

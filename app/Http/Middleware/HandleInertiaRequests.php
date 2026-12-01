@@ -3,7 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\Order;
+use App\Models\SaasTenant;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
 use App\Services\StoreAvailabilityService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -13,6 +15,7 @@ class HandleInertiaRequests extends Middleware
     public function __construct(
         private readonly StoreAvailabilityService $storeAvailabilityService,
     ) {}
+
     /**
      * The root template that's loaded on the first page visit.
      *
@@ -53,11 +56,37 @@ class HandleInertiaRequests extends Middleware
                 ->count();
         }
 
+        $user = $request->user();
+        $subscriptionAlert = null;
+        if ($user && ! (bool) ($user->is_super_admin ?? false) && ! empty($user->saas_tenant_id)) {
+            $tenant = SaasTenant::find($user->saas_tenant_id);
+            if ($tenant && $tenant->isInGracePeriod()) {
+                $daysOver = $tenant->daysOverdue();
+                $graceLeft = max(0, (int) ($tenant->grace_period_days ?? 5) - $daysOver);
+                $subscriptionAlert = [
+                    'type' => 'grace_period',
+                    'due_date' => $tenant->next_due_date?->format('d/m/Y'),
+                    'amount' => (float) $tenant->monthly_fee,
+                    'days_overdue' => $daysOver,
+                    'days_left' => $graceLeft,
+                    'message' => "Sua mensalidade venceu em {$tenant->next_due_date?->format('d/m/Y')}. Regularize em até {$graceLeft} dia(s) para evitar bloqueio automático.",
+                ];
+            }
+        }
+
         return [
             ...parent::share($request),
             'auth' => [
-                'user' => $request->user()?->only(['id', 'name', 'email', 'role']),
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role,
+                    'is_super_admin' => (bool) ($user->is_super_admin ?? false),
+                    'saas_tenant_id' => $user->saas_tenant_id,
+                ] : null,
             ],
+            'subscriptionAlert' => $subscriptionAlert,
             'appName' => $storeSetting?->store_name ?? config('app.name', 'Pedido Feito'),
             'locale' => app()->getLocale(),
             'fallbackLocale' => config('app.fallback_locale'),
@@ -81,7 +110,31 @@ class HandleInertiaRequests extends Middleware
                 'receipt_footer' => $storeSetting->receipt_footer,
                 'receipt_show_cnpj' => $storeSetting->receipt_show_cnpj,
                 'whatsapp_phone_number' => $storeSetting->whatsapp_phone_number,
+                'high_demand_active' => (bool) ($storeSetting->high_demand_active ?? false),
+                'high_demand_extra_minutes' => (int) ($storeSetting->high_demand_extra_minutes ?? 20),
+                'estimated_delivery_minutes' => (int) ($storeSetting->estimated_delivery_minutes ?? 45),
+                'min_order_amount' => (int) ($storeSetting->min_order_amount ?? 1500),
+                'cashback_enabled' => (bool) ($storeSetting->cashback_enabled ?? true),
+                'cashback_percentage' => (float) ($storeSetting->cashback_percentage ?? 5),
+                'points_enabled' => (bool) ($storeSetting->points_enabled ?? false),
+                'whatsapp_ai_enabled' => (bool) ($storeSetting->whatsapp_ai_enabled ?? true),
+                'whatsapp_ai_agent_name' => $storeSetting->whatsapp_ai_agent_name ?? 'Bia',
+                'whatsapp_ai_greeting' => $storeSetting->whatsapp_ai_greeting,
+                'meta_pixel_id' => $storeSetting->meta_pixel_id ?: config('services.meta.pixel_id'),
             ] : null,
+            'referralStats' => $user ? (function () use ($user): array {
+                $prefix = mb_strtoupper(mb_substr((string) ($user->name ?? 'STOR'), 0, 4, 'UTF-8'), 'UTF-8');
+                $code = 'PF-'.$prefix.'-15';
+                $leadsCount = TrialLead::where('referral_code', $code)->count();
+                $convertedCount = TrialLead::where('referral_code', $code)->whereNotNull('converted_tenant_id')->count();
+
+                return [
+                    'code' => $code,
+                    'leads_count' => $leadsCount,
+                    'converted_count' => $convertedCount,
+                    'credits_earned' => $convertedCount * 100,
+                ];
+            })() : null,
             'storeAvailability' => $storeAvailability,
             'activeOrdersCount' => $activeOrdersCount,
             'flash' => [

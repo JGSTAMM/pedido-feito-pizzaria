@@ -46,4 +46,4 @@ Allow: /
 User-agent: Applebot-Extended
 Allow: /
 
-Sitemap: https://sresralucchesepizzaria.pedidofeito.tech/sitemap.xml
+Sitemap: https://pedidofeito.tech/sitemap.xml

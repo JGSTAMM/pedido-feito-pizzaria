@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdCampaign;
 use App\Models\Order;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -11,6 +12,14 @@ class CustomerMenuController extends Controller
 {
     public function index(Request $request): Response
     {
+        $utmCampaign = trim((string) $request->query('utm_campaign', ''));
+        if ($utmCampaign !== '' && ! $request->session()->has("utm_clicked_{$utmCampaign}")) {
+            $adCamp = AdCampaign::where('utm_campaign', $utmCampaign)->first();
+            if ($adCamp) {
+                $adCamp->increment('clicks_count');
+                $request->session()->put("utm_clicked_{$utmCampaign}", true);
+            }
+        }
         $hasLocaleSelection = $request->has('lang')
             || $request->has('locale')
             || $request->cookie('menu_locale_selected') === '1';

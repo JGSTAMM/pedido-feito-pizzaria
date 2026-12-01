@@ -4,11 +4,19 @@ namespace App\Application\Checkout;
 
 use App\Application\Printing\PrintQueueService;
 use App\Events\OrderCreated;
+use App\Models\AbandonedCart;
+use App\Models\AdCampaign;
+use App\Models\Coupon;
+use App\Models\Customer;
 use App\Models\Neighborhood;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PizzaFlavor;
 use App\Models\Product;
+use App\Models\StoreSetting;
 use App\Models\Table;
+use App\Services\LoyaltyService;
+use App\Services\MetaConversionsService;
 use App\Services\PaymentGatewayService;
 use App\Services\PizzaPriceService;
 use App\Services\StoreAvailabilityService;
@@ -87,8 +95,80 @@ class ProcessOnlineCheckoutAction
             $order->save();
 
             $itemsTotal = $this->createOrderItems($order, $validated['items']);
-            $total = $itemsTotal + $deliveryFee;
-            $order->forceFill(['total_amount' => $total])->save();
+
+            $discountReais = 0.0;
+            $appliedCouponCode = null;
+            if (! empty($validated['coupon_code'])) {
+                $coupon = Coupon::whereRaw('UPPER(code) = ?', [strtoupper(trim((string) $validated['coupon_code']))])->first();
+                if ($coupon && $coupon->isValidFor($itemsTotal)) {
+                    $discountReais = $coupon->calculateDiscount($itemsTotal, $deliveryFee);
+                    $appliedCouponCode = $coupon->code;
+                    $coupon->increment('used_count');
+                }
+            }
+
+            // Cashback redemption
+            $cashbackUsedReais = 0.0;
+            $cashbackUsedCents = 0;
+            if (! empty($validated['use_cashback'])) {
+                $cleanedPhone = preg_replace('/\D+/', '', (string) ($validated['customer_phone'] ?? ''));
+                $customer = Customer::where('phone', $cleanedPhone)->first();
+                if ($customer && $customer->cashback_balance > 0) {
+                    $subtotalRemainingCents = (int) round(max(0, ($itemsTotal + $deliveryFee - $discountReais)) * 100);
+                    $redeemCents = min((int) $customer->cashback_balance, $subtotalRemainingCents);
+                    if ($redeemCents > 0) {
+                        $cashbackUsedCents = $redeemCents;
+                        $cashbackUsedReais = round($cashbackUsedCents / 100, 2);
+                        $customer->decrement('cashback_balance', $cashbackUsedCents);
+                    }
+                }
+            }
+
+            $total = max(0.01, $itemsTotal + $deliveryFee - $discountReais - $cashbackUsedReais);
+            $settings = StoreSetting::first();
+            $cashbackPct = ($settings && $settings->cashback_enabled) ? (float) $settings->cashback_percentage : 0.0;
+            $cashbackEarnedCents = $cashbackPct > 0 ? (int) round(($total * ($cashbackPct / 100)) * 100) : 0;
+
+            // UTM Campaign Attribution
+            $utmCampaign = ! empty($validated['utm_campaign']) ? trim((string) $validated['utm_campaign']) : null;
+            if ($utmCampaign) {
+                $adCamp = AdCampaign::where('utm_campaign', $utmCampaign)->first();
+                if ($adCamp) {
+                    $adCamp->increment('orders_count');
+                    $adCamp->increment('revenue_generated', $total);
+                }
+            }
+
+            // Recover Abandoned Cart if matching
+            $abandonedCartId = null;
+            $cartSessionId = $validated['session_id'] ?? null;
+            $abandonedCart = null;
+            if ($cartSessionId) {
+                $abandonedCart = AbandonedCart::where('session_id', $cartSessionId)->where('status', 'abandoned')->first();
+            }
+            if (! $abandonedCart && ! empty($validated['customer_phone'])) {
+                $cleanPhone = preg_replace('/\D+/', '', (string) $validated['customer_phone']);
+                $abandonedCart = AbandonedCart::where('customer_phone', $cleanPhone)->where('status', 'abandoned')->latest()->first();
+            }
+            if ($abandonedCart) {
+                $abandonedCartId = $abandonedCart->id;
+                $abandonedCart->update([
+                    'status' => 'recovered',
+                    'recovered_order_id' => $order->id,
+                ]);
+            }
+
+            $order->forceFill([
+                'total_amount' => $total,
+                'discount_amount' => (int) round($discountReais * 100),
+                'coupon_code' => $appliedCouponCode,
+                'cashback_used' => $cashbackUsedCents,
+                'cashback_earned' => $cashbackEarnedCents,
+                'utm_campaign' => $utmCampaign,
+                'abandoned_cart_id' => $abandonedCartId,
+                'scheduled_for' => $validated['scheduled_for'] ?? null,
+                'source_channel' => 'digital_menu',
+            ])->save();
 
             // Start payment BEFORE committing so we can rollback on gateway failure
             $paymentResult = $this->startPayment($order, $validated);
@@ -112,7 +192,7 @@ class ProcessOnlineCheckoutAction
             if ($isCash) {
                 try {
                     $this->printQueueService->enqueueKitchenTicket($order);
-                } catch (\Throwable $queueEx) {
+                } catch (Throwable $queueEx) {
                     Log::warning('Failed to enqueue kitchen print job for online order: '.$queueEx->getMessage());
                 }
 
@@ -124,8 +204,20 @@ class ProcessOnlineCheckoutAction
                         shortCode: $order->short_code ?? '',
                         tableId: $tableId,
                     ));
-                } catch (\Throwable $broadcastEx) {
+                } catch (Throwable $broadcastEx) {
                     Log::warning('Broadcast failed for online order: '.$broadcastEx->getMessage());
+                }
+
+                try {
+                    app(LoyaltyService::class)->creditForOrder($order);
+                } catch (Throwable $loyaltyEx) {
+                    Log::warning('Loyalty credit failed for cash order: '.$loyaltyEx->getMessage());
+                }
+
+                try {
+                    app(MetaConversionsService::class)->sendOrderPurchaseEvent($order);
+                } catch (Throwable $capiEx) {
+                    Log::warning('Meta CAPI dispatch failed for cash order: '.$capiEx->getMessage());
                 }
             }
 
@@ -203,7 +295,7 @@ class ProcessOnlineCheckoutAction
     private function createPizzaItem(Order $order, array $item): float
     {
         $flavorIds = array_values(array_unique((array) ($item['flavor_ids'] ?? [])));
-        $activeFlavorsCount = \App\Models\PizzaFlavor::whereIn('id', $flavorIds)
+        $activeFlavorsCount = PizzaFlavor::whereIn('id', $flavorIds)
             ->where('is_active_delivery', true)
             ->where('show_on_digital_menu', true)
             ->count();
@@ -253,13 +345,17 @@ class ProcessOnlineCheckoutAction
             throw new \InvalidArgumentException("O item '{$product->name}' não está disponível para pedidos no cardápio digital.");
         }
 
-        $subtotal = (float) $product->price * $item['quantity'];
+        $unitPrice = ($product->promotional_price !== null && (float) $product->promotional_price > 0 && (float) $product->promotional_price < (float) $product->price)
+            ? (float) $product->promotional_price
+            : (float) $product->price;
+
+        $subtotal = $unitPrice * $item['quantity'];
 
         OrderItem::create([
             'order_id' => $order->id,
             'product_id' => $product->id,
             'quantity' => $item['quantity'],
-            'unit_price' => $product->price,
+            'unit_price' => $unitPrice,
             'subtotal' => $subtotal,
             'type' => 'product',
             'notes' => $item['notes'] ?? null,

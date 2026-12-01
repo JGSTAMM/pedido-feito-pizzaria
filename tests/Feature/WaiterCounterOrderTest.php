@@ -24,7 +24,7 @@ class WaiterCounterOrderTest extends TestCase
         $this->withoutVite();
 
         StoreSetting::create([
-            'store_name' => 'Sr. & Sra. Lucchese Pizzaria',
+            'store_name' => 'Pedido Feito',
             'is_open' => true,
         ]);
 

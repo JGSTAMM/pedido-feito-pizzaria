@@ -7,6 +7,7 @@ use App\Application\CashRegister\BuildCashRegisterSummaryAction;
 use App\Application\CashRegister\CashRegisterLockService;
 use App\Application\CashRegister\EnsureNoPendingOrdersForCloseAction;
 use App\Application\Orders\OrderActionException;
+use App\Models\CashMovement;
 use App\Models\CashRegister;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -100,5 +101,34 @@ class CashRegisterController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Caixa fechado com sucesso!');
+    }
+
+    public function storeMovement(Request $request)
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'in:sangria,suprimento'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'description' => ['required', 'string', 'max:255'],
+        ]);
+
+        $register = CashRegister::where('status', 'open')->latest()->first();
+
+        if (! $register) {
+            return redirect()->back()->withErrors([
+                'error' => 'Abra o caixa antes de registrar sangrias ou suprimentos.',
+            ]);
+        }
+
+        CashMovement::create([
+            'cash_register_id' => $register->id,
+            'user_id' => Auth::id(),
+            'type' => $validated['type'],
+            'amount' => (float) $validated['amount'],
+            'description' => $validated['description'],
+        ]);
+
+        $label = $validated['type'] === 'sangria' ? 'Sangria' : 'Suprimento';
+
+        return redirect()->back()->with('success', "{$label} registrado(a) com sucesso!");
     }
 }

@@ -47,7 +47,10 @@ export default function CheckoutFormPremium({
     const scanActiveRef = useRef(false);
 
     const activePaymentOptions = useMemo(() => {
-        const allowedMethods = storeSetting?.payment_methods || [];
+        const rawMethods = storeSetting?.payment_methods;
+        const allowedMethods = Array.isArray(rawMethods) && rawMethods.length > 0
+            ? rawMethods
+            : ['pix', 'credit_card', 'debit_card', 'cash'];
         const normalizedMethods = allowedMethods.map(m => String(m).toLowerCase().trim());
 
         return PAYMENT_OPTIONS.map(opt => {

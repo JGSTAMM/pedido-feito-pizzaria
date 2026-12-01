@@ -26,14 +26,14 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
     };
 
     return (
-        <div className="bg-background-dark text-white h-[100dvh] flex flex-col overflow-hidden selection:bg-primary selection:text-white">
+        <div className="pf-app-shell bg-background-dark text-white h-[100dvh] flex flex-col overflow-hidden selection:bg-primary selection:text-white">
             {/* Main Content — scrollable */}
             <main className="flex-1 overflow-y-auto overflow-x-hidden" onScroll={onScroll}>
                 {children}
             </main>
 
             {/* ─── Bottom Navigation Bar ─── */}
-            <nav className="flex-shrink-0 bg-[#111118]/95 backdrop-blur-xl border-t border-border-subtle"
+            <nav className="flex-shrink-0 bg-surface/95 dark:bg-[#111118]/95 backdrop-blur-xl border-t border-border-subtle"
                 style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}>
                 <div className="flex items-stretch justify-around h-16">
                     {navTabs.map((tab) => {

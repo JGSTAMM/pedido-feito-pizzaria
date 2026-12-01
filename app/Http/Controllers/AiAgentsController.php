@@ -1,0 +1,873 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AbandonedCart;
+use App\Models\AiAgentRun;
+use App\Models\AiConversation;
+use App\Models\AiMessage;
+use App\Models\BlockedContact;
+use App\Models\Coupon;
+use App\Models\SocialPost;
+use App\Models\StoreSetting;
+use App\Services\AgentChatService;
+use App\Services\AutonomousAgentsService;
+use App\Services\MetaAdsService;
+use App\Services\MetaSocialPublishService;
+use App\Services\OmnichannelAiService;
+use App\Services\OmnichannelDispatchService;
+use App\Services\WhatsAppDispatchService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Cache;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class AiAgentsController extends Controller
+{
+    public function __construct(
+        private readonly OmnichannelAiService $omnichannelService,
+        private readonly AutonomousAgentsService $agentsService,
+        private readonly WhatsAppDispatchService $dispatchService,
+        private readonly AgentChatService $chatService,
+        private readonly OmnichannelDispatchService $omnichannelDispatch,
+    ) {}
+
+    public function index(): Response
+    {
+        $settings = StoreSetting::current();
+
+        $agents = $this->agentsService->getSyncedAgents();
+        $agentRuns = AiAgentRun::orderByDesc('created_at')->limit(30)->get();
+        $conversations = AiConversation::with('messages')->orderByDesc('last_message_at')->orderByDesc('updated_at')->get();
+        $socialPosts = SocialPost::orderByDesc('created_at')->limit(30)->get();
+
+        return Inertia::render('AiAgents/Index', [
+            'agents' => $agents,
+            'agentRuns' => $agentRuns,
+            'conversations' => $conversations,
+            'socialPosts' => $socialPosts,
+            'whatsappConfig' => [
+                'enabled' => (bool) ($settings->whatsapp_ai_enabled ?? true),
+                'agent_name' => $settings->whatsapp_ai_agent_name ?: 'Bia',
+                'greeting' => $settings->whatsapp_ai_greeting ?: 'Olá! Sou a Bia, atendente virtual da '.($settings->store_name ?: 'Pedido Feito').'. Posso anotar seu pedido ou enviar nosso cardápio digital!',
+                'phone' => $settings->whatsapp_phone_number ?? '',
+                'store_name' => $settings->store_name ?: 'Pedido Feito',
+                'ai_provider' => $settings->ai_provider ?: 'native_nlp',
+                'instagram_handle' => $settings->instagram_handle ?? '',
+                'facebook_page_url' => $settings->facebook_page_url ?? '',
+            ],
+        ]);
+    }
+
+    public function updateWhatsappConfig(Request $request)
+    {
+        $validated = $request->validate([
+            'enabled' => ['nullable', 'boolean'],
+            'agent_name' => ['required', 'string', 'max:50'],
+            'greeting' => ['required', 'string', 'max:500'],
+            'instagram_handle' => ['nullable', 'string', 'max:100'],
+            'facebook_page_url' => ['nullable', 'string', 'max:255'],
+            'auto_recovery_enabled' => ['nullable', 'boolean'],
+            'recovery_delay_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
+            'order_updates_enabled' => ['nullable', 'boolean'],
+        ]);
+
+        $settings = StoreSetting::current();
+        $settings->update([
+            'whatsapp_ai_enabled' => array_key_exists('enabled', $validated) ? (bool) $validated['enabled'] : ($settings->whatsapp_ai_enabled ?? true),
+            'whatsapp_ai_agent_name' => $validated['agent_name'],
+            'whatsapp_ai_greeting' => $validated['greeting'],
+            'instagram_handle' => $validated['instagram_handle'] ?? $settings->instagram_handle,
+            'facebook_page_url' => $validated['facebook_page_url'] ?? $settings->facebook_page_url,
+            'whatsapp_auto_recovery_enabled' => array_key_exists('auto_recovery_enabled', $validated) ? (bool) $validated['auto_recovery_enabled'] : ($settings->whatsapp_auto_recovery_enabled ?? true),
+            'whatsapp_recovery_delay_minutes' => $validated['recovery_delay_minutes'] ?? ($settings->whatsapp_recovery_delay_minutes ?? 8),
+            'whatsapp_order_updates_enabled' => array_key_exists('order_updates_enabled', $validated) ? (bool) $validated['order_updates_enabled'] : ($settings->whatsapp_order_updates_enabled ?? true),
+        ]);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Configuração do Atendimento Omnichannel 24h salva com sucesso!',
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Configuração do Atendimento Omnichannel 24h salva com sucesso!');
+    }
+
+    /**
+     * Processes a customer message in a conversation (persisted in SQLite),
+     * extracts real catalog items into draft_cart, and returns the AI response.
+     */
+    public function simulateChat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'message' => ['required', 'string', 'max:1000'],
+            'conversation_id' => ['nullable', 'uuid'],
+            'channel' => ['nullable', 'string', 'in:whatsapp,instagram,facebook,google_business'],
+        ]);
+
+        $conversation = null;
+        if (! empty($validated['conversation_id'])) {
+            $conversation = AiConversation::find($validated['conversation_id']);
+        }
+        if (! $conversation && ! empty($validated['channel'])) {
+            $conversation = AiConversation::where('channel', $validated['channel'])->latest('last_message_at')->first();
+        }
+        if (! $conversation) {
+            $conversation = AiConversation::orderByDesc('last_message_at')->first();
+        }
+        if (! $conversation) {
+            $conversation = AiConversation::create([
+                'channel' => $validated['channel'] ?? 'whatsapp',
+                'customer_name' => 'Cliente Atendimento',
+                'customer_phone' => '51999998888',
+                'status' => 'bot_attending',
+                'ai_enabled' => true,
+                'last_message_at' => now(),
+            ]);
+        }
+
+        $result = $this->omnichannelService->processIncomingMessage($conversation, $validated['message']);
+        $settings = StoreSetting::first();
+        $agentName = $settings?->whatsapp_ai_agent_name ?: 'Bia';
+
+        return response()->json([
+            'agent' => $agentName,
+            'reply' => $result['bot_message']?->content ?? 'Atendimento humano assumido nesta conversa.',
+            'timestamp' => now()->format('H:i'),
+            'conversation' => $result['conversation'],
+            'draft_cart' => $result['conversation']->draft_cart,
+            'order_created' => $result['order_created'] ? [
+                'order_id' => $result['order_created']->id,
+                'short_code' => $result['order_created']->short_code,
+                'total' => number_format((float) $result['order_created']->total_amount, 2, ',', '.'),
+            ] : null,
+        ]);
+    }
+
+    /**
+     * Creates a new omnichannel conversation thread (WhatsApp, Instagram, Facebook, or Google).
+     */
+    public function createConversation(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'channel' => ['required', 'string', 'in:whatsapp,instagram,facebook,google_business'],
+            'customer_name' => ['required', 'string', 'max:120'],
+            'customer_phone' => ['nullable', 'string', 'max:30'],
+            'customer_handle' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $settings = StoreSetting::first();
+        $storeName = $settings?->store_name ?: 'Pedido Feito';
+        $agentName = $validated['channel'] === 'google_business' ? 'Kleber' : ($settings?->whatsapp_ai_agent_name ?: 'Bia');
+
+        $conversation = AiConversation::create([
+            'channel' => $validated['channel'],
+            'customer_name' => $validated['customer_name'],
+            'customer_phone' => ! empty($validated['customer_phone']) ? preg_replace('/\D+/', '', $validated['customer_phone']) : null,
+            'customer_handle' => $validated['customer_handle'] ?? null,
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'draft_cart' => [
+                'items' => [],
+                'subtotal' => 0,
+                'delivery_fee' => 8.00,
+                'discount' => 0,
+                'coupon_code' => null,
+                'total' => 0,
+            ],
+            'last_message_at' => now(),
+        ]);
+
+        AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => strtolower($agentName),
+            'content' => "Olá {$conversation->customer_name}! Sou {$agentName}, assistente inteligente da *{$storeName}* no canal ".strtoupper($conversation->channel).'. Como posso ajudar com seu pedido hoje?',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'conversation' => $conversation->fresh(['messages']),
+        ]);
+    }
+
+    /**
+     * Sends a manual operator message inside a conversation (and dispatches via WhatsApp if applicable).
+     */
+    public function sendOperatorMessage(Request $request, AiConversation $conversation): JsonResponse
+    {
+        $validated = $request->validate([
+            'message' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $msg = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'agent',
+            'agent_id' => 'human',
+            'content' => $validated['message'],
+        ]);
+
+        $conversation->update(['last_message_at' => now()]);
+
+        $delivery = $this->omnichannelDispatch->sendReply($conversation, $validated['message'], true);
+
+        return response()->json([
+            'success' => true,
+            'message' => $msg,
+            'conversation' => $conversation->fresh(['messages']),
+            'whatsapp_delivery' => $delivery,
+            'omnichannel_delivery' => $delivery,
+        ]);
+    }
+
+    /**
+     * Toggles whether the AI bot or a human operator is attending a conversation.
+     */
+    public function toggleConversationAi(AiConversation $conversation): JsonResponse
+    {
+        $newAiEnabled = ! $conversation->ai_enabled;
+        $conversation->update([
+            'ai_enabled' => $newAiEnabled,
+            'status' => $newAiEnabled ? 'bot_attending' : 'human_takeover',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'conversation' => $conversation->fresh(['messages']),
+        ]);
+    }
+
+    /**
+     * Converts a conversation (and its parsed draft_cart) into a real Order in the database.
+     */
+    public function createOrderFromChat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'conversation_id' => ['nullable', 'uuid'],
+            'customer_name' => ['nullable', 'string', 'max:255'],
+            'customer_phone' => ['nullable', 'string', 'max:30'],
+            'delivery_address' => ['nullable', 'string', 'max:500'],
+            'item_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $conversation = ! empty($validated['conversation_id'])
+            ? AiConversation::find($validated['conversation_id'])
+            : AiConversation::orderByDesc('last_message_at')->first();
+
+        if (! $conversation) {
+            $conversation = AiConversation::create([
+                'channel' => 'whatsapp',
+                'customer_name' => $validated['customer_name'] ?? 'Cliente WhatsApp',
+                'customer_phone' => $validated['customer_phone'] ?? '51999998888',
+                'delivery_address' => $validated['delivery_address'] ?? 'Rua XV de Novembro, 450 - Centro',
+                'status' => 'bot_attending',
+                'ai_enabled' => true,
+                'last_message_at' => now(),
+            ]);
+        }
+
+        $order = $this->omnichannelService->convertConversationToOrder($conversation, $validated);
+
+        AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => 'bia',
+            'content' => "✅ Pedido #{$order->short_code} criado com sucesso no valor de R$ ".number_format((float) $order->total_amount, 2, ',', '.').'! Já está visível no Gestor de Pedidos (Kanban) e no KDS da cozinha.',
+            'metadata' => ['order_id' => $order->id, 'short_code' => $order->short_code],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pedido #{$order->short_code} criado com sucesso pela IA e enviado ao Gestor de Pedidos!",
+            'order_id' => $order->id,
+            'short_code' => $order->short_code,
+            'total' => number_format((float) $order->total_amount, 2, ',', '.'),
+            'conversation' => $conversation->fresh(['messages']),
+        ]);
+    }
+
+    /**
+     * Executes a 100% real action for any of the 11 agents and records an audit run.
+     */
+    public function executeAgentAction(Request $request, string $agentId)
+    {
+        $run = $this->agentsService->executeAgent($agentId, 'manual');
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'run' => $run,
+                'agents' => $this->agentsService->getSyncedAgents(),
+            ]);
+        }
+
+        return redirect()->back()->with('success', $run->result_summary);
+    }
+
+    /**
+     * Toggles the autonomous auto-pilot mode for an individual AI agent.
+     */
+    public function toggleAgentAutonomy(Request $request, string $agentId)
+    {
+        $config = $this->agentsService->toggleAutonomy($agentId);
+        $msg = $config->is_autonomous
+            ? "Piloto Automático ativado para {$config->name}!"
+            : "Piloto Automático pausado para {$config->name}.";
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'config' => $config, 'message' => $msg]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Runs all autonomous agents enabled in the store in one coordinated cycle.
+     */
+    public function runAllAutonomous(Request $request)
+    {
+        $runs = $this->agentsService->runAllAutonomousAgents();
+        $msg = 'Ciclo autônomo executado com sucesso para '.count($runs).' agentes ativos!';
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'runs_count' => count($runs), 'runs' => $runs]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Creates or schedules a new Social Media Post (Instagram, Facebook, Google Business, TikTok).
+     */
+    public function storeSocialPost(Request $request)
+    {
+        $validated = $request->validate([
+            'platform' => ['required', 'string', 'in:instagram,facebook,google_business,tiktok'],
+            'post_type' => ['required', 'string', 'in:reels,story,feed,google_update'],
+            'title' => ['required', 'string', 'max:255'],
+            'caption' => ['required', 'string', 'max:2000'],
+            'hashtags' => ['nullable', 'string', 'max:500'],
+            'cta_url' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $baseUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/');
+        SocialPost::create([
+            'platform' => $validated['platform'],
+            'post_type' => $validated['post_type'],
+            'title' => $validated['title'],
+            'caption' => $validated['caption'],
+            'hashtags' => $validated['hashtags'] ?? '#pizzaria #delivery #pedidofeito',
+            'cta_url' => ($validated['cta_url'] ?? '') ?: "{$baseUrl}/menu?utm_source={$validated['platform']}&utm_campaign=social_post",
+            'status' => 'scheduled',
+            'scheduled_for' => now()->addHours(2),
+            'likes_count' => 0,
+            'clicks_count' => 0,
+        ]);
+
+        return redirect()->back()->with('success', 'Conteúdo social agendado com sucesso por Kleber IA!');
+    }
+
+    public function publishSocialPost(SocialPost $post, MetaSocialPublishService $socialPublishService)
+    {
+        $result = $socialPublishService->publishPost($post);
+
+        if (! empty($result['error'])) {
+            return redirect()->back()->with('error', $result['error']);
+        }
+
+        $platformLabel = strtoupper((string) $post->platform);
+        $msg = "Post '{$post->title}' publicado ao vivo em {$platformLabel} (ID: ".($result['external_post_id'] ?? 'ok').')!';
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    public function deleteSocialPost(SocialPost $post)
+    {
+        $post->delete();
+
+        return redirect()->back()->with('success', 'Publicação removida.');
+    }
+
+    /**
+     * Official Meta Webhook GET Challenge Verification (WhatsApp, Messenger & Instagram Messaging).
+     */
+    public function verifyWebhookChallenge(Request $request): HttpResponse
+    {
+        $query = $request->query();
+        $mode = (string) ($query['hub_mode'] ?? $query['hub.mode'] ?? '');
+        $token = (string) ($query['hub_verify_token'] ?? $query['hub.verify_token'] ?? '');
+        $challenge = (string) ($query['hub_challenge'] ?? $query['hub.challenge'] ?? '');
+
+        $settings = StoreSetting::first();
+        $expectedToken = trim((string) ($settings?->meta_webhook_verify_token ?: config('services.meta.webhook_verify_token', 'pedidofeito_meta_verify')));
+        if ($expectedToken === '') {
+            $expectedToken = 'pedidofeito_meta_verify';
+        }
+
+        if ($mode === 'subscribe' && $token !== '' && hash_equals($expectedToken, $token)) {
+            return response($challenge, 200)->header('Content-Type', 'text/plain');
+        }
+
+        return response('Forbidden', 403);
+    }
+
+    /**
+     * Public Webhook for real external WhatsApp (Coexy Meta Cloud API / Evolution API),
+     * Instagram Direct, Facebook Messenger, and Google Business Messages.
+     */
+    public function webhookOmnichannel(Request $request): JsonResponse
+    {
+        $rawBody = $request->getContent();
+        $hmacSecret = trim((string) config('services.coexy.hmac_secret', ''));
+        $signatureHeader = (string) $request->header('X-Coexy-Signature', '');
+
+        // Mandatory HMAC-SHA256 verification when COEXY_HMAC_SECRET is configured (or header is sent with secret)
+        if ($hmacSecret !== '') {
+            if (! WhatsAppDispatchService::verifyCoexyHmac($rawBody, $signatureHeader, $hmacSecret)) {
+                return response()->json(['success' => false, 'error' => 'Invalid X-Coexy-Signature'], 401);
+            }
+        }
+
+        // Delivery-level idempotency via Coexy webhook-id header
+        $webhookId = trim((string) $request->header('webhook-id', ''));
+        if ($webhookId !== '') {
+            $cacheKey = 'coexy_webhook_delivery:'.$webhookId;
+            if (! Cache::add($cacheKey, true, now()->addHours(24))) {
+                return response()->json(['success' => true, 'deduplicated' => true, 'webhook_id' => $webhookId]);
+            }
+        }
+
+        // Handle Coexy native lifecycle events (channel_status_update / channel_health_update)
+        $coexyEvent = $request->input('event');
+        if (in_array($coexyEvent, ['channel_status_update', 'channel_health_update'], true)) {
+            if ($coexyEvent === 'channel_status_update' && $request->input('status') === 'active') {
+                $phoneNumberId = $request->input('phone_number_id');
+                $displayPhone = $request->input('display_phone_number');
+                if ($phoneNumberId) {
+                    $settings = StoreSetting::first();
+                    if ($settings && empty($settings->whatsapp_gateway_instance)) {
+                        $settings->update([
+                            'whatsapp_gateway_instance' => $phoneNumberId,
+                            'whatsapp_phone_number' => $displayPhone ?: $settings->whatsapp_phone_number,
+                        ]);
+                    }
+                }
+            }
+
+            return response()->json(['success' => true, 'event' => $coexyEvent]);
+        }
+
+        // 0. Parse Official Meta Instagram Direct & Facebook Page Messenger Webhook Payload (entry[].messaging[])
+        $objectType = strtolower(trim((string) $request->input('object', '')));
+        if (in_array($objectType, ['instagram', 'page'], true) && is_array($request->input('entry'))) {
+            $channel = $objectType === 'instagram' ? 'instagram' : 'facebook';
+            $processedMessages = [];
+
+            foreach ((array) $request->input('entry', []) as $entry) {
+                foreach ((array) ($entry['messaging'] ?? []) as $event) {
+                    if (! empty($event['message']['is_echo'])) {
+                        continue;
+                    }
+
+                    $mid = (string) ($event['message']['mid'] ?? '');
+                    if ($mid !== '' && ! Cache::add('meta_msg_mid:'.$mid, true, now()->addDays(7))) {
+                        continue;
+                    }
+
+                    $senderId = trim((string) ($event['sender']['id'] ?? ''));
+                    $messageText = trim((string) ($event['message']['text'] ?? $event['postback']['title'] ?? ''));
+                    if ($senderId === '' || $messageText === '') {
+                        continue;
+                    }
+
+                    $conversation = AiConversation::where('channel', $channel)
+                        ->where('external_recipient_id', $senderId)
+                        ->first();
+
+                    if (! $conversation) {
+                        $labelPrefix = $channel === 'instagram' ? 'Cliente Instagram #' : 'Cliente Messenger #';
+                        $conversation = AiConversation::create([
+                            'channel' => $channel,
+                            'customer_name' => $labelPrefix.substr($senderId, -4),
+                            'customer_handle' => $channel === 'instagram' ? '@ig_'.substr($senderId, -6) : 'fb_'.substr($senderId, -6),
+                            'external_recipient_id' => $senderId,
+                            'status' => 'bot_attending',
+                            'ai_enabled' => true,
+                            'last_message_at' => now(),
+                        ]);
+                    }
+
+                    $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText);
+
+                    $outboundDelivery = null;
+                    $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
+                    if (! $skipExternal && $result['bot_message']) {
+                        $outboundDelivery = $this->omnichannelDispatch->sendReply(
+                            $conversation,
+                            $result['bot_message']->content,
+                            false
+                        );
+                    }
+
+                    $processedMessages[] = [
+                        'mid' => $mid,
+                        'channel' => $channel,
+                        'conversation_id' => $conversation->id,
+                        'reply' => $result['bot_message']?->content,
+                        'order_created_id' => $result['order_created']?->id,
+                        'outbound_delivery' => $outboundDelivery,
+                    ];
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'source' => 'meta_messaging_api',
+                'channel' => $channel,
+                'processed_count' => count($processedMessages),
+                'processed' => $processedMessages,
+            ]);
+        }
+
+        // 0b. Parse Official Google Business Messages Webhook Payload
+        if ($request->filled('conversationId') && is_array($request->input('message'))) {
+            $threadId = trim((string) $request->input('conversationId'));
+            $msgId = trim((string) ($request->input('message.messageId') ?? ''));
+            if ($msgId !== '' && ! Cache::add('gbm_msg_id:'.$msgId, true, now()->addDays(7))) {
+                return response()->json(['success' => true, 'deduplicated' => true]);
+            }
+
+            $messageText = trim((string) ($request->input('message.text') ?? ''));
+            if ($messageText === '') {
+                return response()->json(['success' => true, 'ignored' => true]);
+            }
+
+            $displayName = trim((string) ($request->input('context.userInfo.displayName') ?? 'Cliente Google Maps'));
+
+            $conversation = AiConversation::where('channel', 'google_business')
+                ->where('external_thread_id', $threadId)
+                ->first();
+
+            if (! $conversation) {
+                $conversation = AiConversation::create([
+                    'channel' => 'google_business',
+                    'customer_name' => $displayName,
+                    'customer_handle' => 'Google Maps • '.substr($threadId, -6),
+                    'external_thread_id' => $threadId,
+                    'status' => 'bot_attending',
+                    'ai_enabled' => true,
+                    'last_message_at' => now(),
+                ]);
+            }
+
+            $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText);
+
+            $outboundDelivery = null;
+            $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
+            if (! $skipExternal && $result['bot_message']) {
+                $outboundDelivery = $this->omnichannelDispatch->sendReply(
+                    $conversation,
+                    $result['bot_message']->content,
+                    false
+                );
+            }
+
+            return response()->json([
+                'success' => true,
+                'source' => 'google_business_messages',
+                'conversation_id' => $conversation->id,
+                'reply' => $result['bot_message']?->content,
+                'outbound_delivery' => $outboundDelivery,
+            ]);
+        }
+
+        // 1. Parse Official Meta WhatsApp Cloud API Payload (delivered verbatim by Coexy)
+        if ($request->input('object') === 'whatsapp_business_account' || is_array($request->input('entry'))) {
+            $processedMessages = [];
+
+            foreach ((array) $request->input('entry', []) as $entry) {
+                foreach ((array) ($entry['changes'] ?? []) as $change) {
+                    $value = (array) ($change['value'] ?? []);
+                    $contacts = (array) ($value['contacts'] ?? []);
+                    $contactName = $contacts[0]['profile']['name'] ?? 'Cliente WhatsApp';
+
+                    // Process inbound messages[]
+                    foreach ((array) ($value['messages'] ?? []) as $msg) {
+                        $wamid = (string) ($msg['id'] ?? '');
+                        if ($wamid !== '' && Cache::has('coexy_wamid:'.$wamid)) {
+                            continue;
+                        }
+                        if ($wamid !== '') {
+                            Cache::put('coexy_wamid:'.$wamid, true, now()->addDays(7));
+                        }
+
+                        $fromPhone = preg_replace('/\D+/', '', (string) ($msg['from'] ?? ($contacts[0]['wa_id'] ?? '')));
+                        $type = (string) ($msg['type'] ?? 'text');
+                        $messageText = match ($type) {
+                            'text' => (string) ($msg['text']['body'] ?? ''),
+                            'button' => (string) ($msg['button']['text'] ?? ''),
+                            'interactive' => (string) ($msg['interactive']['button_reply']['title'] ?? $msg['interactive']['list_reply']['title'] ?? ''),
+                            'audio' => '[Áudio recebido no WhatsApp] Quero fazer um pedido',
+                            'image' => (string) (($msg['image']['caption'] ?? '') ?: '[Imagem recebida no WhatsApp]'),
+                            default => '',
+                        };
+
+                        if (trim($messageText) === '') {
+                            continue;
+                        }
+
+                        $conversation = AiConversation::where('channel', 'whatsapp')
+                            ->when($fromPhone !== '', fn ($q) => $q->where('customer_phone', $fromPhone))
+                            ->first();
+
+                        if (! $conversation) {
+                            $conversation = AiConversation::create([
+                                'channel' => 'whatsapp',
+                                'customer_name' => $contactName,
+                                'customer_phone' => $fromPhone ?: '51999990000',
+                                'status' => 'bot_attending',
+                                'ai_enabled' => true,
+                                'last_message_at' => now(),
+                            ]);
+                        }
+
+                        $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText);
+
+                        $outboundDelivery = null;
+                        $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
+                        if (! $skipExternal && $result['bot_message'] && ! empty($conversation->customer_phone)) {
+                            $outboundDelivery = $this->omnichannelDispatch->sendReply(
+                                $conversation,
+                                $result['bot_message']->content,
+                                false,
+                                null,
+                                $wamid ? "reply-{$wamid}" : null
+                            );
+                        }
+
+                        $processedMessages[] = [
+                            'wamid' => $wamid,
+                            'conversation_id' => $conversation->id,
+                            'reply' => $result['bot_message']?->content,
+                            'order_created_id' => $result['order_created']?->id,
+                            'outbound_delivery' => $outboundDelivery,
+                        ];
+                    }
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'source' => 'meta_cloud_api',
+                'processed_count' => count($processedMessages),
+                'processed' => $processedMessages,
+            ]);
+        }
+
+        // 2. Fallback: Direct / Evolution API / Omnichannel Webhook Payload
+        $channel = $request->input('channel', 'whatsapp');
+        if (! in_array($channel, ['whatsapp', 'instagram', 'facebook', 'google_business'], true)) {
+            $channel = 'whatsapp';
+        }
+
+        $phone = preg_replace('/\D+/', '', (string) ($request->input('phone') ?? $request->input('from') ?? $request->input('data.key.remoteJid') ?? ''));
+        $handle = $request->input('handle') ?? $request->input('username') ?? null;
+        $recipientId = $request->input('recipient_id') ?? $request->input('sender_id') ?? null;
+        $threadId = $request->input('thread_id') ?? null;
+        $customerName = $request->input('customer_name') ?? $request->input('pushName') ?? 'Cliente '.ucfirst($channel);
+        $messageText = (string) ($request->input('message') ?? $request->input('text') ?? $request->input('data.message.conversation') ?? '');
+
+        if (trim($messageText) === '') {
+            return response()->json(['success' => false, 'error' => 'Empty message payload'], 422);
+        }
+
+        $conversation = AiConversation::where('channel', $channel)
+            ->when($phone !== '', fn ($q) => $q->where('customer_phone', $phone))
+            ->when($phone === '' && $handle, fn ($q) => $q->where('customer_handle', $handle))
+            ->first();
+
+        if (! $conversation) {
+            $conversation = AiConversation::create([
+                'channel' => $channel,
+                'customer_name' => $customerName,
+                'customer_phone' => $phone ?: '51999990000',
+                'customer_handle' => $handle,
+                'external_recipient_id' => $recipientId,
+                'external_thread_id' => $threadId,
+                'status' => 'bot_attending',
+                'ai_enabled' => true,
+                'last_message_at' => now(),
+            ]);
+        }
+
+        $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText);
+
+        $outboundDelivery = null;
+        $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
+        if (! $skipExternal && $result['bot_message']) {
+            $outboundDelivery = $this->omnichannelDispatch->sendReply($conversation, $result['bot_message']->content, false);
+        }
+
+        return response()->json([
+            'success' => true,
+            'conversation_id' => $conversation->id,
+            'reply' => $result['bot_message']?->content,
+            'draft_cart' => $result['conversation']->draft_cart,
+            'order_created_id' => $result['order_created']?->id,
+            'outbound_delivery' => $outboundDelivery,
+        ]);
+    }
+
+    /**
+     * Team Chat with the 11 AI Agents
+     */
+    public function team(Request $request): Response
+    {
+        $roster = $this->chatService->getAgentsRoster();
+        $selectedAgentId = $request->query('agent', $roster[0]['id']);
+        $messages = $this->chatService->getMessagesForAgent($selectedAgentId);
+
+        $selectedAgent = collect($roster)->firstWhere('id', $selectedAgentId) ?? $roster[0];
+
+        return Inertia::render('AiAgents/Team', [
+            'roster' => $roster,
+            'selectedAgent' => $selectedAgent,
+            'initialMessages' => $messages,
+        ]);
+    }
+
+    /**
+     * Send user message to specific team agent and receive intelligent action response.
+     */
+    public function postTeamMessage(Request $request): JsonResponse
+    {
+        $request->validate([
+            'agent_id' => 'required|string',
+            'message' => 'required|string|max:2000',
+        ]);
+
+        $agentId = (string) $request->input('agent_id');
+        $message = (string) $request->input('message');
+
+        $result = $this->chatService->handleUserMessage($agentId, $message);
+
+        return response()->json([
+            'success' => true,
+            'user_message' => $result['user_message'],
+            'agent_message' => $result['agent_message'],
+        ]);
+    }
+
+    /**
+     * Attendance & Recovery Module (Brendi Parity)
+     */
+    public function attendance(Request $request): Response
+    {
+        $settings = StoreSetting::current();
+        $tab = $request->query('tab', 'recuperador');
+
+        $blockedContacts = BlockedContact::orderByDesc('created_at')->get();
+        $activeCoupon = Coupon::where('is_active', true)->orderByDesc('created_at')->first();
+
+        // Real recovered metrics from database (0 when clean)
+        $recoveredOrders = AbandonedCart::where('status', 'recovered')->get();
+        $recoveredCount = $recoveredOrders->count();
+        $recoveredValue = (float) $recoveredOrders->sum('total_amount');
+
+        $conversations = AiConversation::with('messages')
+            ->orderByDesc('last_message_at')
+            ->limit(25)
+            ->get();
+
+        $storeName = $settings->store_name ?: 'Pedido Feito';
+
+        $coexy = $this->dispatchService->resolveCoexyCredentials($settings);
+        $metaAds = app(MetaAdsService::class);
+
+        return Inertia::render('Attendance/Index', [
+            'tab' => $tab,
+            'storeSetting' => $settings,
+            'activeCoupon' => $activeCoupon,
+            'recoveredCount' => $recoveredCount,
+            'recoveredValue' => $recoveredValue,
+            'blockedContacts' => $blockedContacts,
+            'conversations' => $conversations,
+            'whatsappConfig' => [
+                'enabled' => (bool) ($settings->whatsapp_ai_enabled ?? true),
+                'agent_name' => $settings->whatsapp_ai_agent_name ?: 'Maya',
+                'phone' => $settings->whatsapp_phone_number ?: '',
+                'greeting' => $settings->whatsapp_ai_greeting ?: "Olá! Sou a atendente virtual de {$storeName}. Como posso te ajudar hoje?",
+                'fallback_phone' => '',
+                'auto_recovery_enabled' => (bool) ($settings->whatsapp_auto_recovery_enabled ?? true),
+                'recovery_delay_minutes' => (int) ($settings->whatsapp_recovery_delay_minutes ?? 8),
+                'order_updates_enabled' => (bool) ($settings->whatsapp_order_updates_enabled ?? true),
+                'coexy_configured' => $coexy !== null,
+                'coexy_phone_id' => $coexy['phone_number_id'] ?? null,
+                'meta_configured' => $metaAds->isConfigured($settings),
+            ],
+        ]);
+    }
+
+    /**
+     * Block Contact
+     */
+    public function blockContact(Request $request): JsonResponse
+    {
+        $request->validate([
+            'phone' => 'required|string',
+            'reason' => 'nullable|string',
+        ]);
+
+        $phone = preg_replace('/\D+/', '', (string) $request->input('phone'));
+        $blocked = BlockedContact::updateOrCreate(
+            ['phone' => $phone],
+            [
+                'name' => $request->input('name') ?: 'Contato '.$phone,
+                'reason' => $request->input('reason') ?: 'Bloqueio manual via painel',
+                'blocked_by' => auth()->user()?->name ?? 'Admin',
+            ]
+        );
+
+        return response()->json(['success' => true, 'contact' => $blocked]);
+    }
+
+    /**
+     * Unblock Contact
+     */
+    public function unblockContact(string $id): JsonResponse
+    {
+        BlockedContact::where('id', $id)->delete();
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Update Recovery Coupon
+     */
+    public function updateRecoveryCoupon(Request $request): JsonResponse
+    {
+        $request->validate([
+            'code' => 'required|string|max:30',
+            'discount_percentage' => 'nullable|numeric|min:1|max:99',
+        ]);
+
+        $code = strtoupper(trim((string) $request->input('code')));
+        $discount = (float) ($request->input('discount_percentage') ?? 10);
+
+        $coupon = Coupon::updateOrCreate(
+            ['code' => $code],
+            [
+                'description' => 'Cupom de recuperação de conversas WhatsApp',
+                'discount_type' => 'percentage',
+                'discount_value' => $discount,
+                'min_order_amount' => 30,
+                'is_active' => true,
+            ]
+        );
+
+        return response()->json(['success' => true, 'coupon' => $coupon]);
+    }
+}

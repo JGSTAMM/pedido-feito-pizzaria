@@ -571,7 +571,7 @@ export default function TableOrderDrawer({
     // Desktop: render with fixed backdrop + slide-in sidebar
     const drawerClasses = isMobile
         ? 'fixed inset-0 w-full h-[100dvh] max-w-full max-h-full m-0 p-0 rounded-none bg-[#120F1D] z-[9999] flex flex-col overflow-hidden'
-        : 'fixed top-0 right-0 z-50 h-full w-full max-w-2xl bg-background-dark/95 backdrop-blur-2xl border-l border-border-subtle shadow-2xl flex flex-col animate-slide-in-right';
+        : 'fixed top-0 right-0 z-50 h-full w-full max-w-2xl bg-[#120F1D] border-l border-border-subtle shadow-2xl flex flex-col animate-slide-in-right';
 
     return (
         <>

@@ -46,4 +46,57 @@ return [
         'support_number' => env('WHATSAPP_SUPPORT_NUMBER'),
     ],
 
+    'coexy' => [
+        'base_url' => env('COEXY_BASE_URL', 'https://api.coexy.com.br/functions/v1'),
+        'meta_proxy_url' => env('COEXY_META_PROXY_URL', 'https://api.coexy.com.br/functions/v1/meta-proxy'),
+        'api_key' => env('COEXY_API_KEY'),
+        'channel_token' => env('COEXY_CHANNEL_TOKEN'),
+        'phone_number_id' => env('COEXY_PHONE_NUMBER_ID'),
+        'waba_id' => env('COEXY_WABA_ID'),
+        'hmac_secret' => env('COEXY_HMAC_SECRET'),
+    ],
+
+    'ai' => [
+        'provider' => env('AI_PROVIDER', 'native_nlp'),
+        'gemini_key' => env('GEMINI_API_KEY'),
+        'openai_key' => env('OPENAI_API_KEY'),
+    ],
+
+    'meta' => [
+        'graph_url' => env('META_GRAPH_URL', 'https://graph.facebook.com/v22.0'),
+        'access_token' => env('META_ACCESS_TOKEN'),
+        'ad_account_id' => env('META_AD_ACCOUNT_ID'),
+        'page_id' => env('META_PAGE_ID'),
+        'ig_user_id' => env('META_IG_USER_ID'),
+        'pixel_id' => env('META_PIXEL_ID'),
+        'capi_token' => env('META_CAPI_TOKEN'),
+        'webhook_verify_token' => env('META_WEBHOOK_VERIFY_TOKEN'),
+    ],
+
+    'ifood' => [
+        'base_url' => env('IFOOD_BASE_URL', 'https://merchant-api.ifood.com.br'),
+        'client_id' => env('IFOOD_CLIENT_ID'),
+        'client_secret' => env('IFOOD_CLIENT_SECRET'),
+        'merchant_id' => env('IFOOD_MERCHANT_ID'),
+        'webhook_secret' => env('IFOOD_WEBHOOK_SECRET'),
+    ],
+
+    'google_business' => [
+        'account_id' => env('GOOGLE_BUSINESS_ACCOUNT_ID'),
+        'location_id' => env('GOOGLE_BUSINESS_LOCATION_ID'),
+        'client_id' => env('GOOGLE_OAUTH_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_OAUTH_CLIENT_SECRET'),
+        'refresh_token' => env('GOOGLE_OAUTH_REFRESH_TOKEN'),
+        'agent_token' => env('GOOGLE_BUSINESS_AGENT_TOKEN'),
+    ],
+
+    'tiktok' => [
+        'access_token' => env('TIKTOK_ACCESS_TOKEN'),
+        'open_id' => env('TIKTOK_OPEN_ID'),
+    ],
+
+    'google_maps' => [
+        'api_key' => env('GOOGLE_MAPS_API_KEY'),
+    ],
+
 ];

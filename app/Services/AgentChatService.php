@@ -1,0 +1,679 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AbandonedCart;
+use App\Models\AdCampaign;
+use App\Models\AgentChatMessage;
+use App\Models\AiConversation;
+use App\Models\BlockedContact;
+use App\Models\CashRegister;
+use App\Models\Courier;
+use App\Models\Customer;
+use App\Models\Expense;
+use App\Models\Order;
+use App\Models\PizzaFlavor;
+use App\Models\Printer;
+use App\Models\Product;
+use App\Models\SocialPost;
+use App\Models\StoreSetting;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+
+class AgentChatService
+{
+    public function __construct(
+        private readonly AutonomousAgentsService $autonomousService,
+        private readonly WhatsAppDispatchService $dispatchService,
+    ) {}
+
+    public function getAgentsRoster(): array
+    {
+        $roster = [
+            [
+                'id' => 'bia',
+                'alias' => 'fred',
+                'name' => 'Bia',
+                'role' => 'Gerente Estratégica',
+                'subtitle' => 'Tire dúvidas sobre as estratégias e ações planejadas.',
+                'avatar_emoji' => '👩‍💼',
+                'color' => 'purple',
+                'bg' => 'bg-purple-500/15 text-purple-400 border-purple-500/30',
+                'suggestion_chips' => [
+                    'Como foram minhas vendas essa semana?',
+                    'Quanto falta para a minha meta de faturamento?',
+                    'Quanto dei de desconto e cashback no mês?',
+                ],
+            ],
+            [
+                'id' => 'theo',
+                'alias' => 'anderson',
+                'name' => 'Theo',
+                'role' => 'Gestor de Tráfego',
+                'subtitle' => 'Anúncios, orçamento e resultado do tráfego pago.',
+                'avatar_emoji' => '🚀',
+                'color' => 'blue',
+                'bg' => 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+                'suggestion_chips' => [
+                    'Subiu o anúncio novo?',
+                    'Como estão meus anúncios essa semana?',
+                    'Quanto custou cada pedido vindo de anúncio?',
+                ],
+            ],
+            [
+                'id' => 'lucas',
+                'alias' => 'kleber',
+                'name' => 'Lucas',
+                'role' => 'Social Media',
+                'subtitle' => 'Posts da semana, legendas e calendário editorial.',
+                'avatar_emoji' => '📱',
+                'color' => 'orange',
+                'bg' => 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+                'suggestion_chips' => [
+                    'Crie uma legenda para o post de hoje',
+                    'Qual o melhor horário para postar fotos do cardápio?',
+                    'Gere um reels destacando o prato mais vendido',
+                ],
+            ],
+            [
+                'id' => 'enzo',
+                'alias' => 'gabriel',
+                'name' => 'Enzo',
+                'role' => 'Engenheiro de Cardápio',
+                'subtitle' => 'Preços, combos, descrições e engenharia de vendas.',
+                'avatar_emoji' => '🧑‍🍳',
+                'color' => 'amber',
+                'bg' => 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+                'suggestion_chips' => [
+                    'Qual produto tem a maior margem de lucro?',
+                    'Crie um combo promocional com bebida',
+                    'Como melhorar as fotos e descrições do cardápio?',
+                ],
+            ],
+            [
+                'id' => 'clara',
+                'alias' => 'rosi',
+                'name' => 'Clara',
+                'role' => 'Gerente de Operações',
+                'subtitle' => 'Rotina da loja: salão, cozinha, preparo e KDS.',
+                'avatar_emoji' => '🍳',
+                'color' => 'pink',
+                'bg' => 'bg-pink-500/15 text-pink-400 border-pink-500/30',
+                'suggestion_chips' => [
+                    'Como está o tempo de preparo na cozinha?',
+                    'Temos pedidos atrasados no KDS hoje?',
+                    'Devo ativar o modo de alta demanda agora?',
+                ],
+            ],
+            [
+                'id' => 'maya',
+                'alias' => 'brenda',
+                'name' => 'Maya',
+                'role' => 'Atendente de WhatsApp',
+                'subtitle' => 'Configurações do atendimento e bot inteligente 24h.',
+                'avatar_emoji' => '💬',
+                'color' => 'emerald',
+                'bg' => 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+                'suggestion_chips' => [
+                    'Quantos clientes foram atendidos pelo WhatsApp hoje?',
+                    'Qual é a mensagem de recuperação de carrinho?',
+                    'Como o bot fecha pedidos com Pix automático?',
+                ],
+            ],
+            [
+                'id' => 'otavio',
+                'alias' => 'hugo',
+                'name' => 'Otávio',
+                'role' => 'Gerente de Logística',
+                'subtitle' => 'Motoboys, pagamento, entregas e taxas por bairro.',
+                'avatar_emoji' => '🛵',
+                'color' => 'indigo',
+                'bg' => 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
+                'suggestion_chips' => [
+                    'Quantos motoboys estão disponíveis agora?',
+                    'Qual bairro teve o maior número de entregas?',
+                    'Qual foi o tempo médio de entrega desta semana?',
+                ],
+            ],
+            [
+                'id' => 'lorena',
+                'alias' => 'marta',
+                'name' => 'Lorena',
+                'role' => 'Gestora de Clientes e CRM',
+                'subtitle' => 'Clientes que voltam a pedir: atrasados, VIPs e pós-venda.',
+                'avatar_emoji' => '💖',
+                'color' => 'fuchsia',
+                'bg' => 'bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30',
+                'suggestion_chips' => [
+                    'Quantos clientes estão inativos há mais de 20 dias?',
+                    'Crie um disparo de WhatsApp com cupom de retorno',
+                    'Qual o volume de cashback resgatado no mês?',
+                ],
+            ],
+            [
+                'id' => 'rafael',
+                'alias' => 'melissa',
+                'name' => 'Rafael',
+                'role' => 'Gestor de Marketplace',
+                'subtitle' => 'Números dos marketplaces, estratégia e canal próprio.',
+                'avatar_emoji' => '🏬',
+                'color' => 'violet',
+                'bg' => 'bg-violet-500/15 text-violet-400 border-violet-500/30',
+                'suggestion_chips' => [
+                    'Quanto economizei vendendo pelo cardápio próprio vs iFood?',
+                    'Como migrar mais clientes do iFood pro WhatsApp?',
+                    'Quais produtos vender exclusivamente no meu cardápio?',
+                ],
+            ],
+            [
+                'id' => 'davi',
+                'alias' => 'finn',
+                'name' => 'Davi',
+                'role' => 'Gestor Financeiro',
+                'subtitle' => 'Caixa, custos e o lucro real de cada prato (CMV).',
+                'avatar_emoji' => '💰',
+                'color' => 'teal',
+                'bg' => 'bg-teal-500/15 text-teal-400 border-teal-500/30',
+                'suggestion_chips' => [
+                    'Qual é o CMV estimado da nossa pizzaria?',
+                    'O caixa de hoje está conciliado com Pix e Cartão?',
+                    'Qual o lucro líquido projetado para este mês?',
+                ],
+            ],
+            [
+                'id' => 'samuel',
+                'alias' => 'wilson',
+                'name' => 'Samuel',
+                'role' => 'Suporte Especialista',
+                'subtitle' => 'Dúvidas do painel a qualquer hora, impressoras e configurações.',
+                'avatar_emoji' => '🧑‍💻',
+                'color' => 'sky',
+                'bg' => 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+                'suggestion_chips' => [
+                    'Como conectar uma impressora térmica ESC/POS?',
+                    'Como cadastrar uma pizza meio a meio com borda recheada?',
+                    'Como funciona o split de Pix automático?',
+                ],
+            ],
+        ];
+
+        // Enrich with last message preview and unread status
+        return array_map(function ($agent) {
+            $lastMsg = AgentChatMessage::where('agent_id', $agent['id'])
+                ->orWhere('agent_id', $agent['alias'])
+                ->orderByDesc('created_at')
+                ->first();
+
+            $agent['avatar_url'] = "/images/agents/{$agent['id']}.png";
+            $agent['last_message'] = $lastMsg ? Str::limit($lastMsg->content, 42) : 'Clique para conversar';
+            $agent['last_activity'] = $lastMsg ? $lastMsg->created_at->diffForHumans() : 'Agora';
+
+            return $agent;
+        }, $roster);
+    }
+
+    public function getMessagesForAgent(string $agentId): array
+    {
+        $resolvedId = $this->resolveAgentId($agentId);
+
+        $messages = AgentChatMessage::where('agent_id', $resolvedId)
+            ->orWhere('agent_id', $this->getAgentAlias($resolvedId))
+            ->orderBy('created_at', 'asc')
+            ->get();
+
+        return $messages->map(function ($msg) {
+            return [
+                'id' => $msg->id,
+                'sender' => $msg->sender,
+                'content' => $msg->content,
+                'action_taken' => $msg->action_taken,
+                'created_at' => $msg->created_at->format('H:i'),
+                'date_group' => $msg->created_at->isToday() ? 'Hoje' : ($msg->created_at->isYesterday() ? 'Ontem' : $msg->created_at->format('d/m')),
+            ];
+        })->toArray();
+    }
+
+    public function handleUserMessage(string $agentId, string $message): array
+    {
+        $resolvedId = $this->resolveAgentId($agentId);
+
+        // 1. Save user message
+        $userMsg = AgentChatMessage::create([
+            'agent_id' => $resolvedId,
+            'sender' => 'user',
+            'content' => trim($message),
+        ]);
+
+        // 2. Generate intelligent response & trigger action if applicable
+        $replyData = $this->generateAgentResponse($resolvedId, trim($message));
+
+        // 3. Save agent response
+        $agentMsg = AgentChatMessage::create([
+            'agent_id' => $resolvedId,
+            'sender' => 'agent',
+            'content' => $replyData['content'],
+            'action_taken' => $replyData['action_taken'] ?? null,
+            'metadata' => $replyData['metadata'] ?? null,
+        ]);
+
+        return [
+            'user_message' => [
+                'id' => $userMsg->id,
+                'sender' => 'user',
+                'content' => $userMsg->content,
+                'created_at' => $userMsg->created_at->format('H:i'),
+                'date_group' => 'Hoje',
+            ],
+            'agent_message' => [
+                'id' => $agentMsg->id,
+                'sender' => 'agent',
+                'content' => $agentMsg->content,
+                'action_taken' => $agentMsg->action_taken,
+                'created_at' => $agentMsg->created_at->format('H:i'),
+                'date_group' => 'Hoje',
+            ],
+        ];
+    }
+
+    private function generateAgentResponse(string $agentId, string $input): array
+    {
+        $inputLower = mb_strtolower($input);
+        $settings = StoreSetting::current();
+        $storeName = $settings->store_name ?: 'Pedido Feito';
+
+        $weekStart = now()->startOfWeek();
+        $weekOrders = Order::where('created_at', '>=', $weekStart)->count();
+        $weekRevenue = ((float) Order::where('created_at', '>=', $weekStart)->sum('total_amount')) / 100;
+        $weekTicket = $weekOrders > 0 ? $weekRevenue / $weekOrders : 0.0;
+        $todayOrders = Order::whereDate('created_at', today())->count();
+        $todayRevenue = ((float) Order::whereDate('created_at', today())->sum('total_amount')) / 100;
+        $monthDiscount = ((float) Order::where('created_at', '>=', now()->startOfMonth())->sum('discount_amount')) / 100;
+        $monthCashback = ((float) Order::where('created_at', '>=', now()->startOfMonth())->sum('cashback_used')) / 100;
+
+        // If external LLM (Gemini 2.5 Flash or OpenAI GPT-4o-mini) is configured, enrich specialist persona with live DB metrics
+        $llmReply = $this->trySpecialistLlmReply($agentId, $input, $settings, [
+            'store_name' => $storeName,
+            'today_orders' => $todayOrders,
+            'today_revenue' => $todayRevenue,
+            'week_orders' => $weekOrders,
+            'week_revenue' => $weekRevenue,
+            'week_ticket' => $weekTicket,
+            'month_discount' => $monthDiscount,
+            'month_cashback' => $monthCashback,
+        ]);
+        if ($llmReply !== null) {
+            return $llmReply;
+        }
+
+        switch ($agentId) {
+            case 'bia':
+                if (str_contains($inputLower, 'recalcular') || str_contains($inputLower, 'definir meta') || str_contains($inputLower, 'criar meta')) {
+                    $run = $this->autonomousService->executeAgent('fred', 'chat');
+
+                    return [
+                        'content' => $run->result_summary,
+                        'action_taken' => 'Recalculou e salvou as metas diárias reais no painel (Bia Estratégica).',
+                    ];
+                }
+                if (str_contains($inputLower, 'venda') || str_contains($inputLower, 'semana')) {
+                    return [
+                        'content' => "Resumo real de {$storeName} nesta semana: R$ ".number_format($weekRevenue, 2, ',', '.')." em {$weekOrders} pedido(s), com ticket médio de R$ ".number_format($weekTicket, 2, ',', '.').". Hoje foram {$todayOrders} pedido(s) totalizando R$ ".number_format($todayRevenue, 2, ',', '.').'.',
+                        'action_taken' => 'Consultou pedidos e faturamento reais da semana no banco de dados.',
+                    ];
+                }
+                if (str_contains($inputLower, 'desconto') || str_contains($inputLower, 'cashback')) {
+                    return [
+                        'content' => 'Neste mês foram concedidos R$ '.number_format($monthDiscount, 2, ',', '.').' em descontos de cupons e R$ '.number_format($monthCashback, 2, ',', '.').' resgatados em cashback.',
+                        'action_taken' => 'Consultou descontos e resgates reais de cashback do mês.',
+                    ];
+                }
+                if (str_contains($inputLower, 'meta')) {
+                    $goal = (float) ($settings->daily_revenue_goal ?? 0);
+                    $pct = $goal > 0 ? round(($todayRevenue / $goal) * 100, 1) : 0;
+                    $goalMsg = $goal > 0
+                        ? 'Sua meta diária atual está em R$ '.number_format($goal, 2, ',', '.').". Até o momento alcançamos {$pct}% (R$ ".number_format($todayRevenue, 2, ',', '.').').'
+                        : 'Você ainda não definiu uma meta diária de faturamento. Receita de hoje: R$ '.number_format($todayRevenue, 2, ',', '.').'.';
+
+                    return [
+                        'content' => $goalMsg,
+                        'action_taken' => 'Verificou meta diária e faturamento real de hoje.',
+                    ];
+                }
+
+                return [
+                    'content' => "Indicadores reais de {$storeName}: {$todayOrders} pedido(s) hoje (R$ ".number_format($todayRevenue, 2, ',', '.')."), {$weekOrders} na semana e ".Product::count().' produto(s) cadastrados no catálogo. Como posso ajudar agora?',
+                    'action_taken' => 'Consultou indicadores operacionais reais no painel.',
+                ];
+
+            case 'theo':
+                $metaAdsService = app(MetaAdsService::class);
+                if (str_contains($inputLower, 'crie') || str_contains($inputLower, 'criar') || str_contains($inputLower, 'lançar') || str_contains($inputLower, 'subir')) {
+                    preg_match('/r\$\s*(\d+(?:[.,]\d+)?)/i', $input, $budgetMatch);
+                    $budget = isset($budgetMatch[1]) ? max(5.0, (float) str_replace(',', '.', $budgetMatch[1])) : 15.00;
+                    $slug = 'theo_chat_'.substr(md5($input.microtime()), 0, 6);
+                    $adCamp = AdCampaign::create([
+                        'name' => Str::limit('Meta Ads IA — '.trim($input), 80),
+                        'platform' => 'meta_ads',
+                        'utm_source' => 'meta_ads',
+                        'utm_medium' => 'cpc',
+                        'utm_campaign' => $slug,
+                        'daily_budget' => $budget,
+                        'weekly_management_fee' => 0,
+                        'status' => 'active',
+                        'radius_km' => (int) ($settings->meta_ads_radius_km ?: 5),
+                        'target_audience' => 'Raio de '.($settings->meta_ads_radius_km ?: 5).'km - Público 18 a 55 anos',
+                    ]);
+                    $synced = $metaAdsService->publishOrSyncCampaign($adCamp, $settings);
+                    $modeText = $synced->meta_campaign_id
+                        ? "publicada na Meta Marketing API (ID {$synced->meta_campaign_id}, status {$synced->effective_status})"
+                        : "salva em modo Rastreamento UTM Local (`/menu?utm_campaign={$synced->utm_campaign}`) — conecte seu Token Meta em Configurações → Integrações para veiculação automática";
+
+                    return [
+                        'content' => "Campanha '{$synced->name}' (R$ ".number_format($budget, 2, ',', '.')."/dia) {$modeText}.",
+                        'action_taken' => "Criou campanha '{$synced->name}' ({$synced->effective_status}).",
+                    ];
+                }
+
+                if (str_contains($inputLower, 'pausar')) {
+                    $activeAds = AdCampaign::where('status', 'active')->get();
+                    foreach ($activeAds as $ad) {
+                        $metaAdsService->updateRemoteStatus($ad, 'paused', $settings);
+                    }
+
+                    return [
+                        'content' => 'Pausei '.$activeAds->count().' campanha(s) de tráfego pago ativa(s) no painel'.($metaAdsService->isConfigured($settings) ? ' e na Meta Marketing API.' : '.'),
+                        'action_taken' => 'Pausou '.$activeAds->count().' campanha(s) ativa(s).',
+                    ];
+                }
+
+                if (str_contains($inputLower, 'sincronizar') || str_contains($inputLower, 'atualizar')) {
+                    $res = $metaAdsService->syncAllInsights($settings);
+
+                    return [
+                        'content' => "Sincronização concluída: {$res['synced']} campanha(s) atualizada(s) e {$res['errors']} erro(s).",
+                        'action_taken' => 'Sincronizou métricas de campanhas Meta Ads.',
+                    ];
+                }
+
+                $campaignsCount = AdCampaign::count();
+                $adOrders = (int) AdCampaign::sum('orders_count');
+                $adRevenue = (float) AdCampaign::sum('revenue_generated');
+                $dailyBudget = (float) AdCampaign::where('status', 'active')->sum('daily_budget');
+
+                if ($campaignsCount === 0) {
+                    return [
+                        'content' => 'Ainda não há campanhas de tráfego pago cadastradas. Crie seu primeiro anúncio em Marketing → Tráfego Pago para começar a rastrear pedidos via link UTM.',
+                        'action_taken' => 'Verificou tabela real de campanhas Meta Ads (0 campanhas ativas).',
+                    ];
+                }
+
+                return [
+                    'content' => "Status real das suas {$campaignsCount} campanha(s) de tráfego pago: orçamento ativo de R$ ".number_format($dailyBudget, 2, ',', '.')."/dia, {$adOrders} pedido(s) atribuídos via UTM e R$ ".number_format($adRevenue, 2, ',', '.').' em faturamento rastreado.',
+                    'action_taken' => 'Consultou métricas reais de campanhas UTM no banco.',
+                ];
+
+            case 'lucas':
+                $postsCount = SocialPost::count();
+                $topProd = Product::where('is_active_delivery', true)->first();
+                $prodHint = $topProd ? "Destaque sugerido do seu cardápio: {$topProd->name} (R$ ".number_format((float) $topProd->price, 2, ',', '.').').' : 'Cadastre produtos no Editor de Cardápio para eu gerar legendas personalizadas com preço real.';
+
+                return [
+                    'content' => "Você possui {$postsCount} publicação(ões) registradas no calendário social. {$prodHint}",
+                    'action_taken' => 'Consultou posts sociais e catálogo real da loja.',
+                ];
+
+            case 'enzo':
+                if (str_contains($inputLower, 'crie') || str_contains($inputLower, 'criar') || str_contains($inputLower, 'combo')) {
+                    $run = $this->autonomousService->executeAgent('gabriel', 'chat');
+
+                    return [
+                        'content' => $run->result_summary,
+                        'action_taken' => 'Criou/atualizou combo promocional real no cardápio digital.',
+                    ];
+                }
+                $prodCount = Product::count();
+                $flavorCount = PizzaFlavor::count();
+                if ($prodCount === 0 && $flavorCount === 0) {
+                    return [
+                        'content' => 'Seu cardápio está limpo (0 produtos e 0 sabores cadastrados). Cadastre seus itens em Editor de Cardápio para eu analisar margens e sugerir combos.',
+                        'action_taken' => 'Auditou catálogo atual (0 itens cadastrados).',
+                    ];
+                }
+
+                return [
+                    'content' => "Seu cardápio conta atualmente com {$prodCount} produto(s) e {$flavorCount} sabor(es) de pizza cadastrados. Posso ajudar a estruturar combos promocionais ou revisar preços.",
+                    'action_taken' => 'Analisou itens ativos no catálogo do banco.',
+                ];
+
+            case 'clara':
+                if (str_contains($inputLower, 'ativar') || str_contains($inputLower, 'desativar') || str_contains($inputLower, 'alternar')) {
+                    $run = $this->autonomousService->executeAgent('rosi', 'chat');
+
+                    return [
+                        'content' => $run->result_summary,
+                        'action_taken' => 'Alterou o status de Alta Demanda do KDS e cardápio digital.',
+                    ];
+                }
+                $activeKds = Order::whereIn('status', ['pending', 'accepted', 'preparing'])->count();
+                $highDemand = $settings->high_demand_active ? 'Ativo (+'.($settings->high_demand_extra_minutes ?? 20).' min)' : 'Desativado';
+
+                return [
+                    'content' => "Cozinha & KDS em tempo real: {$activeKds} pedido(s) em andamento na fila agora. Modo Alta Demanda: {$highDemand}.",
+                    'action_taken' => 'Consultou fila ao vivo do KDS e status de alta demanda.',
+                ];
+
+            case 'maya':
+                $convCount = AiConversation::count();
+                $recovered = AbandonedCart::where('status', 'recovered')->count();
+                $blocked = BlockedContact::count();
+
+                return [
+                    'content' => "Atendimento WhatsApp & Omnichannel em tempo real: {$convCount} conversa(s) registradas, {$recovered} carrinho(s) recuperado(s) e {$blocked} contato(s) na lista de bloqueio.",
+                    'action_taken' => 'Consultou conversas omnichannel, recuperações e lista de bloqueio reais.',
+                ];
+
+            case 'otavio':
+                if (str_contains($inputLower, 'despachar') || str_contains($inputLower, 'alocar')) {
+                    $run = $this->autonomousService->executeAgent('hugo', 'chat');
+
+                    return [
+                        'content' => $run->result_summary,
+                        'action_taken' => 'Alocou motoboy ativo às entregas pendentes.',
+                    ];
+                }
+                $couriersCount = Courier::where('is_active', true)->count();
+                $deliveryOrders = Order::where('type', 'delivery')->whereIn('status', ['ready', 'dispatched'])->count();
+
+                return [
+                    'content' => "Logística atual: {$couriersCount} motoboy(s) ativo(s) cadastrados e {$deliveryOrders} entrega(s) prontas ou em rota agora.",
+                    'action_taken' => 'Consultou motoboys ativos e entregas em andamento.',
+                ];
+
+            case 'lorena':
+                if (str_contains($inputLower, 'disparar') || str_contains($inputLower, 'reativar') || str_contains($inputLower, 'executar')) {
+                    $run = $this->autonomousService->executeAgent('marta', 'chat');
+
+                    return [
+                        'content' => $run->result_summary,
+                        'action_taken' => 'Executou campanha real de reativação com cupom no WhatsApp.',
+                    ];
+                }
+                $inactiveCount = Customer::where(function ($q) {
+                    $q->where('last_order_at', '<=', now()->subDays(15))->orWhereNull('last_order_at');
+                })->count();
+                $totalCustomers = Customer::count();
+
+                return [
+                    'content' => "Base real de CRM: {$totalCustomers} cliente(s) cadastrados, sendo {$inactiveCount} elegíveis para campanhas de reconquista (+15 dias sem pedir).",
+                    'action_taken' => 'Consultou base real de clientes e inativos no CRM.',
+                ];
+
+            case 'rafael':
+                $totalRevenue = ((float) Order::sum('total_amount')) / 100;
+                $saved27 = round($totalRevenue * 0.27, 2);
+
+                return [
+                    'content' => 'Análise real de canais: sobre R$ '.number_format($totalRevenue, 2, ',', '.').' vendidos no seu canal próprio, você economizou R$ '.number_format($saved27, 2, ',', '.').' em comparação a taxas de 27% de marketplaces.',
+                    'action_taken' => 'Calculou economia real sobre o faturamento registrado.',
+                ];
+
+            case 'davi':
+                $openRegister = CashRegister::where('status', 'open')->latest()->first();
+                $expenses30d = ((float) Expense::where('expense_date', '>=', now()->subDays(30)->toDateString())->sum('amount')) / 100;
+                $revenue30d = ((float) Order::whereNotNull('paid_at')->where('created_at', '>=', now()->subDays(30))->sum('total_amount')) / 100;
+                $cmvTotal = max(0, (float) ($settings->cmv_initial_stock ?? 0) + (float) ($settings->cmv_purchases ?? 0) - (float) ($settings->cmv_final_stock ?? 0));
+                $cmvPct = $revenue30d > 0 ? round(($cmvTotal / $revenue30d) * 100, 1) : 0;
+                $caixaTxt = $openRegister ? 'Caixa ABERTO' : 'Caixa FECHADO';
+
+                return [
+                    'content' => "Auditoria Financeira real: {$caixaTxt} | Receita paga (30d): R$ ".number_format($revenue30d, 2, ',', '.').' | Despesas (30d): R$ '.number_format($expenses30d, 2, ',', '.')." | CMV apurado: {$cmvPct}%.",
+                    'action_taken' => 'Auditou caixa, receitas pagas, despesas e CMV reais.',
+                ];
+
+            case 'samuel':
+                $printersCount = Printer::count();
+                $mpStatus = (! empty($settings->mercadopago_access_token) || ! empty(config('services.mercadopago.access_token')))
+                    ? 'Configurado'
+                    : 'Não configurado';
+                $coexy = $this->dispatchService->resolveCoexyCredentials($settings);
+                $waStatus = $coexy
+                    ? "Coexy Cloud API conectado (Phone ID {$coexy['phone_number_id']})"
+                    : (! empty($settings->whatsapp_gateway_url) ? 'Gateway conectado' : 'Modo link wa.me');
+
+                return [
+                    'content' => "Diagnóstico real do painel {$storeName}: {$printersCount} impressora(s) cadastrada(s) | Mercado Pago PIX: {$mpStatus} | WhatsApp: {$waStatus}. Qualquer dúvida sobre configurações, pode perguntar!",
+                    'action_taken' => 'Verificou status real de impressoras, PIX e Coexy WhatsApp.',
+                ];
+
+            default:
+                return [
+                    'content' => 'Recebi sua solicitação e consultei os dados reais do painel. Em que mais posso ajudar?',
+                    'action_taken' => null,
+                ];
+        }
+    }
+
+    private function trySpecialistLlmReply(string $agentId, string $input, StoreSetting $settings, array $metrics): ?array
+    {
+        $provider = $settings->ai_provider ?: config('services.ai.provider', 'native_nlp');
+        $apiKey = trim((string) ($settings->ai_api_key ?? ''));
+
+        if ($apiKey === '' && $provider === 'gemini') {
+            $apiKey = trim((string) config('services.ai.gemini_key', ''));
+        } elseif ($apiKey === '' && $provider === 'openai') {
+            $apiKey = trim((string) config('services.ai.openai_key', ''));
+        } elseif ($apiKey === '' && config('services.ai.gemini_key')) {
+            $provider = 'gemini';
+            $apiKey = trim((string) config('services.ai.gemini_key', ''));
+        } elseif ($apiKey === '' && config('services.ai.openai_key')) {
+            $provider = 'openai';
+            $apiKey = trim((string) config('services.ai.openai_key', ''));
+        }
+
+        if ($apiKey === '' || ! in_array($provider, ['openai', 'gemini'], true)) {
+            return null;
+        }
+
+        $rosterItem = collect($this->getAgentsRoster())->firstWhere('id', $agentId);
+        $agentName = $rosterItem['name'] ?? ucfirst($agentId);
+        $agentRole = $rosterItem['role'] ?? 'Especialista';
+
+        $contextJson = json_encode(array_merge($metrics, [
+            'products_count' => Product::count(),
+            'pizza_flavors_count' => PizzaFlavor::count(),
+            'active_kds_orders' => Order::whereIn('status', ['pending', 'accepted', 'preparing'])->count(),
+            'active_couriers' => Courier::where('is_active', true)->count(),
+            'customers_count' => Customer::count(),
+            'open_cash_register' => CashRegister::where('status', 'open')->exists(),
+            'coexy_connected' => $this->dispatchService->resolveCoexyCredentials($settings) !== null,
+        ]), JSON_UNESCAPED_UNICODE);
+
+        $systemPrompt = "Você é {$agentName} ({$agentRole}) do restaurante {$metrics['store_name']} no sistema Pedido Feito 2.0. "
+            ."Dados reais ao vivo do banco da loja: {$contextJson}. "
+            .'Responda em português de forma objetiva, amigável e baseada estritamente nos dados reais fornecidos.';
+
+        try {
+            if ($provider === 'openai') {
+                $res = Http::timeout(8)
+                    ->withToken($apiKey)
+                    ->post('https://api.openai.com/v1/chat/completions', [
+                        'model' => 'gpt-4o-mini',
+                        'messages' => [
+                            ['role' => 'system', 'content' => $systemPrompt],
+                            ['role' => 'user', 'content' => $input],
+                        ],
+                        'max_tokens' => 280,
+                    ]);
+
+                if ($res->successful()) {
+                    $text = trim((string) $res->json('choices.0.message.content'));
+                    if ($text !== '') {
+                        return [
+                            'content' => $text,
+                            'action_taken' => "Consultou dados reais da loja via OpenAI ({$agentName}).",
+                        ];
+                    }
+                }
+            } elseif ($provider === 'gemini') {
+                $res = Http::timeout(8)
+                    ->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
+                        'contents' => [
+                            ['parts' => [['text' => $systemPrompt."\n\nPergunta do gestor: ".$input]]],
+                        ],
+                    ]);
+
+                if ($res->successful()) {
+                    $text = trim((string) $res->json('candidates.0.content.parts.0.text'));
+                    if ($text !== '') {
+                        return [
+                            'content' => $text,
+                            'action_taken' => "Consultou dados reais da loja via Gemini 2.5 Flash ({$agentName}).",
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return null;
+    }
+
+    private function resolveAgentId(string $id): string
+    {
+        $map = [
+            'fred' => 'bia',
+            'anderson' => 'theo',
+            'kleber' => 'lucas',
+            'gabriel' => 'enzo',
+            'rosi' => 'clara',
+            'brenda' => 'maya',
+            'hugo' => 'otavio',
+            'marta' => 'lorena',
+            'melissa' => 'rafael',
+            'finn' => 'davi',
+            'wilson' => 'samuel',
+        ];
+
+        return $map[$id] ?? $id;
+    }
+
+    private function getAgentAlias(string $id): string
+    {
+        $reverseMap = [
+            'bia' => 'fred',
+            'theo' => 'anderson',
+            'lucas' => 'kleber',
+            'enzo' => 'gabriel',
+            'clara' => 'rosi',
+            'maya' => 'brenda',
+            'otavio' => 'hugo',
+            'lorena' => 'marta',
+            'rafael' => 'melissa',
+            'davi' => 'finn',
+            'samuel' => 'wilson',
+        ];
+
+        return $reverseMap[$id] ?? $id;
+    }
+}

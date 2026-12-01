@@ -1,6 +1,6 @@
 {
   "id": "/login",
-  "name": "Pedido Feito — Sr. & Sra. Lucchese",
+  "name": "Pedido Feito — Painel & Gestão",
   "short_name": "Pedido Feito",
   "description": "Acesso ao sistema interno e App do Garçom.",
   "start_url": "/login",
@@ -11,13 +11,13 @@
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/icon.png",
+      "src": "/icon.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/apple-touch-icon.png",
+      "src": "/apple-touch-icon.png?v=4",
       "sizes": "180x180",
       "type": "image/png"
     }

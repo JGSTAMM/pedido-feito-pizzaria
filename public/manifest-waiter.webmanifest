@@ -1,6 +1,6 @@
 {
   "id": "/waiter",
-  "name": "App do Garçom — Sr. & Sra. Lucchese",
+  "name": "App do Garçom — Pedido Feito",
   "short_name": "Garçom",
   "description": "App do Garçom para mesas, comandas e vendas balcão.",
   "start_url": "/waiter",
@@ -11,13 +11,13 @@
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/icon.png",
+      "src": "/icon.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/apple-touch-icon.png",
+      "src": "/apple-touch-icon.png?v=4",
       "sizes": "180x180",
       "type": "image/png"
     }

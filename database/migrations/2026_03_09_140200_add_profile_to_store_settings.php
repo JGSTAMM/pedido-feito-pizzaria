@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('store_settings', function (Blueprint $table) {
-            $table->string('store_name')->default('Lucchese Pizza')->after('id');
+            $table->string('store_name')->default('Pedido Feito')->after('id');
             $table->string('cnpj')->default('00.000.000/0001-00')->after('store_name');
         });
     }

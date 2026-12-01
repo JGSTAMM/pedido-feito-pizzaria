@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Order;
+use App\Models\StoreSetting;
 use App\Models\Table;
 use App\Policies\OrderPolicy;
 use App\Policies\TablePolicy;
@@ -30,6 +31,10 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(Order::class, OrderPolicy::class);
         Gate::policy(Table::class, TablePolicy::class);
+
+        if (! app()->runningUnitTests()) {
+            StoreSetting::applyDynamicMailConfig();
+        }
 
         Model::preventLazyLoading(! app()->isProduction());
 

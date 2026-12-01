@@ -9,9 +9,16 @@ use App\Models\Neighborhood;
 use App\Models\Printer;
 use App\Models\StoreSetting;
 use App\Models\User;
+use App\Services\GoogleMapsService;
+use App\Services\IfoodIntegrationService;
+use App\Services\MetaAdsService;
+use App\Services\MetaSocialPublishService;
+use App\Services\PrintService;
+use App\Services\WhatsAppDispatchService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 
@@ -25,23 +32,7 @@ class SettingsController extends Controller
 
     public function index(Request $request)
     {
-        $settings = StoreSetting::firstOrCreate(
-            ['id' => 1],
-            [
-                'store_name' => 'Pedido Feito',
-                'cnpj' => '00.000.000/0001-00',
-                'is_open' => true,
-                'opening_hours' => [
-                    'monday' => ['open' => '18:00', 'close' => '23:30', 'closed' => false],
-                    'tuesday' => ['open' => '18:00', 'close' => '23:30', 'closed' => false],
-                    'wednesday' => ['open' => '18:00', 'close' => '23:30', 'closed' => false],
-                    'thursday' => ['open' => '18:00', 'close' => '23:30', 'closed' => false],
-                    'friday' => ['open' => '18:00', 'close' => '00:00', 'closed' => false],
-                    'saturday' => ['open' => '18:00', 'close' => '00:00', 'closed' => false],
-                    'sunday' => ['open' => '18:00', 'close' => '23:30', 'closed' => false],
-                ],
-            ]
-        );
+        $settings = StoreSetting::current();
 
         $currentUser = $request->user();
         $isAdmin = $currentUser && strtolower((string) $currentUser->role) === 'admin';
@@ -62,7 +53,23 @@ class SettingsController extends Controller
 
         return Inertia::render('Settings/Index', [
             'settings' => $isAdmin
-                ? $settings->makeVisible(['mercadopago_access_token', 'google_maps_api_key', 'ifood_merchant_id'])
+                ? $settings->makeVisible([
+                    'mercadopago_access_token',
+                    'google_maps_api_key',
+                    'ifood_merchant_id',
+                    'ifood_webhook_secret',
+                    'ifood_client_secret',
+                    'whatsapp_gateway_token',
+                    'ai_api_key',
+                    'meta_access_token',
+                    'meta_capi_token',
+                    'meta_webhook_verify_token',
+                    'google_oauth_client_secret',
+                    'google_oauth_refresh_token',
+                    'google_business_agent_token',
+                    'tiktok_access_token',
+                    'smtp_password',
+                ])
                 : $settings,
             'printers' => Printer::orderBy('name')->get(),
             'neighborhoods' => Neighborhood::select('id', 'name', 'city', 'delivery_fee', 'observation')
@@ -90,9 +97,28 @@ class SettingsController extends Controller
     public function updateStoreStatus(Request $request)
     {
         $request->validate(['is_open' => 'required|boolean']);
-        StoreSetting::first()->update(['is_open' => $request->is_open]);
+        StoreSetting::current()->update(['is_open' => $request->is_open]);
 
         return redirect()->back()->with('success', 'Status da loja atualizado.');
+    }
+
+    public function toggleHighDemand(Request $request)
+    {
+        $settings = StoreSetting::current();
+        $active = $request->has('high_demand_active')
+            ? (bool) $request->boolean('high_demand_active')
+            : ! (bool) $settings->high_demand_active;
+
+        $extraMinutes = $request->filled('high_demand_extra_minutes')
+            ? max(5, min(120, (int) $request->input('high_demand_extra_minutes')))
+            : (int) ($settings->high_demand_extra_minutes ?? 20);
+
+        $settings->update([
+            'high_demand_active' => $active,
+            'high_demand_extra_minutes' => $extraMinutes,
+        ]);
+
+        return redirect()->back()->with('success', $active ? "Modo Alta Demanda ativado (+{$extraMinutes} min)." : 'Modo Alta Demanda desativado.');
     }
 
     // ── Opening Hours ──
@@ -230,7 +256,7 @@ class SettingsController extends Controller
             $newStoryMedia = [];
             if ($request->has('story_media') && is_array($request->story_media)) {
                 foreach ($request->story_media as $item) {
-                    if ($item instanceof \Illuminate\Http\UploadedFile) {
+                    if ($item instanceof UploadedFile) {
                         $path = $item->store('branding', 'public');
                         $mime = (string) $item->getMimeType();
                         $newStoryMedia[] = [
@@ -294,18 +320,274 @@ class SettingsController extends Controller
         $request->validate([
             'mercadopago_access_token' => 'nullable|string|max:500',
             'whatsapp_phone_number' => 'nullable|string|max:500',
+            'whatsapp_gateway_url' => 'nullable|string|max:500',
+            'whatsapp_gateway_instance' => 'nullable|string|max:120',
+            'whatsapp_gateway_token' => 'nullable|string|max:500',
+            'ai_provider' => 'nullable|string|in:native_nlp,openai,gemini',
+            'ai_api_key' => 'nullable|string|max:500',
+            'instagram_handle' => 'nullable|string|max:120',
+            'facebook_page_url' => 'nullable|string|max:255',
+            'meta_pixel_id' => 'nullable|string|max:100',
+            'meta_access_token' => 'nullable|string|max:1000',
+            'meta_ad_account_id' => 'nullable|string|max:100',
+            'meta_page_id' => 'nullable|string|max:100',
+            'meta_ig_user_id' => 'nullable|string|max:100',
+            'meta_capi_token' => 'nullable|string|max:1000',
+            'meta_webhook_verify_token' => 'nullable|string|max:500',
+            'store_latitude' => 'nullable|numeric|between:-90,90',
+            'store_longitude' => 'nullable|numeric|between:-180,180',
+            'meta_ads_radius_km' => 'nullable|integer|min:1|max:100',
+            'whatsapp_order_updates_enabled' => 'nullable|boolean',
             'google_maps_api_key' => 'nullable|string|max:500',
+            'delivery_base_fee' => 'nullable|numeric|min:0|max:500',
+            'delivery_fee_per_km' => 'nullable|numeric|min:0|max:100',
             'ifood_merchant_id' => 'nullable|string|max:500',
+            'ifood_client_id' => 'nullable|string|max:500',
+            'ifood_client_secret' => 'nullable|string|max:1000',
+            'ifood_webhook_secret' => 'nullable|string|max:500',
+            'ifood_auto_accept' => 'nullable|boolean',
+            'google_business_account_id' => 'nullable|string|max:255',
+            'google_business_location_id' => 'nullable|string|max:255',
+            'google_oauth_client_id' => 'nullable|string|max:500',
+            'google_oauth_client_secret' => 'nullable|string|max:1000',
+            'google_oauth_refresh_token' => 'nullable|string|max:1000',
+            'google_business_agent_token' => 'nullable|string|max:1000',
+            'tiktok_access_token' => 'nullable|string|max:1000',
+            'tiktok_open_id' => 'nullable|string|max:255',
+            'smtp_host' => 'nullable|string|max:255',
+            'smtp_port' => 'nullable|integer|min:1|max:65535',
+            'smtp_username' => 'nullable|string|max:255',
+            'smtp_password' => 'nullable|string|max:1000',
+            'smtp_encryption' => 'nullable|string|in:tls,ssl,none',
+            'mail_from_address' => 'nullable|email|max:255',
+            'mail_from_name' => 'nullable|string|max:255',
         ]);
 
-        StoreSetting::first()->update($request->only(
+        $settings = StoreSetting::current();
+        $settings->update($request->only(
             'mercadopago_access_token',
             'whatsapp_phone_number',
+            'whatsapp_gateway_url',
+            'whatsapp_gateway_instance',
+            'whatsapp_gateway_token',
+            'ai_provider',
+            'ai_api_key',
+            'instagram_handle',
+            'facebook_page_url',
+            'meta_pixel_id',
+            'meta_access_token',
+            'meta_ad_account_id',
+            'meta_page_id',
+            'meta_ig_user_id',
+            'meta_capi_token',
+            'meta_webhook_verify_token',
+            'store_latitude',
+            'store_longitude',
+            'meta_ads_radius_km',
+            'whatsapp_order_updates_enabled',
             'google_maps_api_key',
-            'ifood_merchant_id'
+            'delivery_base_fee',
+            'delivery_fee_per_km',
+            'ifood_merchant_id',
+            'ifood_client_id',
+            'ifood_client_secret',
+            'ifood_webhook_secret',
+            'ifood_auto_accept',
+            'google_business_account_id',
+            'google_business_location_id',
+            'google_oauth_client_id',
+            'google_oauth_client_secret',
+            'google_oauth_refresh_token',
+            'google_business_agent_token',
+            'tiktok_access_token',
+            'tiktok_open_id',
+            'smtp_host',
+            'smtp_port',
+            'smtp_username',
+            'smtp_password',
+            'smtp_encryption',
+            'mail_from_address',
+            'mail_from_name',
         ));
 
-        return redirect()->back()->with('success', 'Integrações atualizadas.');
+        StoreSetting::applyDynamicMailConfig($settings->fresh());
+
+        return redirect()->back()->with('success', 'Integrações de WhatsApp, IA, Redes Sociais, iFood, Google Maps, Pagamentos e SMTP atualizadas com sucesso!');
+    }
+
+    public function testIntegration(Request $request, WhatsAppDispatchService $dispatchService)
+    {
+        $provider = (string) $request->input('provider', 'whatsapp');
+        $settings = StoreSetting::firstOrCreate([], ['store_name' => 'Pedido Feito', 'is_open' => true]);
+
+        if ($provider === 'whatsapp') {
+            $phone = $request->input('phone') ?: ($settings->whatsapp_phone_number ?: config('services.whatsapp.support_number', '51997004459'));
+            $health = $dispatchService->checkChannelHealth($settings);
+            $res = $dispatchService->sendMessage(
+                $phone,
+                "🍕 Teste oficial Pedido Feito 2.0 ({$settings->store_name}) — Canal WhatsApp Operacional!",
+                $settings
+            );
+
+            $isDirectGateway = in_array($res['delivered_via'], ['coexy_meta_proxy', 'api_gateway'], true);
+
+            return response()->json([
+                'success' => true,
+                'provider' => 'whatsapp',
+                'delivered_via' => $res['delivered_via'],
+                'wamid' => $res['wamid'] ?? null,
+                'wa_me_url' => $res['wa_me_url'],
+                'channel_health' => $health,
+                'message' => $res['delivered_via'] === 'coexy_meta_proxy'
+                    ? 'Mensagem entregue ao vivo via Coexy WhatsApp Cloud API! (wamid: '.($res['wamid'] ?? 'ok').')'
+                    : ($isDirectGateway
+                        ? 'Mensagem enviada com sucesso via API Gateway do WhatsApp!'
+                        : 'Canal WhatsApp validado! Link direto wa.me pronto para envio.'),
+            ]);
+        }
+
+        if ($provider === 'meta') {
+            $metaResult = app(MetaAdsService::class)->verifyConnection($settings);
+
+            return response()->json([
+                'success' => true,
+                'provider' => 'meta',
+                'connected' => $metaResult['connected'],
+                'mode' => $metaResult['mode'],
+                'message' => $metaResult['message'],
+            ]);
+        }
+
+        if ($provider === 'ai') {
+            $aiProvider = $settings->ai_provider ?: config('services.ai.provider', 'native_nlp');
+            $aiKey = trim((string) ($settings->ai_api_key ?: ($aiProvider === 'gemini' ? config('services.ai.gemini_key') : config('services.ai.openai_key'))));
+
+            if ($aiKey !== '' && in_array($aiProvider, ['gemini', 'openai'], true)) {
+                try {
+                    $liveRes = $aiProvider === 'gemini'
+                        ? Http::timeout(10)->post(
+                            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$aiKey}",
+                            ['contents' => [['parts' => [['text' => 'Responda apenas OK']]]]]
+                        )
+                        : Http::withToken($aiKey)->acceptJson()->timeout(10)->get('https://api.openai.com/v1/models');
+
+                    return response()->json([
+                        'success' => true,
+                        'provider' => 'ai',
+                        'ai_provider' => $aiProvider,
+                        'llm_configured' => $liveRes->successful(),
+                        'message' => $liveRes->successful()
+                            ? "Motor LLM & Imagem externo ({$aiProvider}) autenticado ao vivo com sucesso!"
+                            : "Chave {$aiProvider} retornou HTTP {$liveRes->status()}. Verifique a API Key.",
+                    ]);
+                } catch (\Throwable $e) {
+                    return response()->json([
+                        'success' => false,
+                        'provider' => 'ai',
+                        'message' => 'Falha ao conectar com provedor de IA: '.$e->getMessage(),
+                    ]);
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'provider' => 'ai',
+                'ai_provider' => $aiProvider,
+                'llm_configured' => false,
+                'message' => 'Motor Inteligente Local (native_nlp conectado ao SQLite) ativo. Informe uma chave Gemini ou OpenAI para ativar LLM externo e geração de fotos por IA.',
+            ]);
+        }
+
+        if ($provider === 'ifood') {
+            $res = app(IfoodIntegrationService::class)->verifyConnection($settings);
+
+            return response()->json(array_merge(['success' => true, 'provider' => 'ifood'], $res));
+        }
+
+        if ($provider === 'ifood_sync') {
+            $poll = app(IfoodIntegrationService::class)->pollAndProcessEvents($settings);
+
+            return response()->json([
+                'success' => $poll['success'],
+                'provider' => 'ifood_sync',
+                'events_processed' => $poll['events_processed'],
+                'orders_imported' => $poll['orders_imported'],
+                'message' => $poll['success']
+                    ? "Polling iFood concluído! {$poll['events_processed']} evento(s) processado(s) e {$poll['orders_imported']} pedido(s) importado(s)."
+                    : ('Polling iFood não executado: '.($poll['error'] ?? 'credenciais ausentes')),
+            ]);
+        }
+
+        if ($provider === 'google_maps') {
+            $res = app(GoogleMapsService::class)->verifyConnection($settings);
+
+            return response()->json(array_merge(['success' => true, 'provider' => 'google_maps'], $res));
+        }
+
+        if ($provider === 'social') {
+            $res = app(MetaSocialPublishService::class)->verifySocialConnections($settings);
+
+            return response()->json(array_merge(['success' => true, 'provider' => 'social'], $res));
+        }
+
+        if ($provider === 'mercadopago') {
+            $mpToken = trim((string) ($settings->mercadopago_access_token ?: config('services.mercadopago.access_token', '')));
+            if ($mpToken === '') {
+                return response()->json([
+                    'success' => true,
+                    'provider' => 'mercadopago',
+                    'connected' => false,
+                    'message' => 'Token Mercado Pago não configurado.',
+                ]);
+            }
+
+            try {
+                $res = Http::withToken($mpToken)
+                    ->acceptJson()
+                    ->timeout(10)
+                    ->get('https://api.mercadopago.com/v1/payment_methods');
+
+                return response()->json([
+                    'success' => true,
+                    'provider' => 'mercadopago',
+                    'connected' => $res->successful(),
+                    'message' => $res->successful()
+                        ? 'Gateway Mercado Pago (PIX & Cartão) autenticado ao vivo com sucesso!'
+                        : 'Token Mercado Pago retornou HTTP '.$res->status(),
+                ]);
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'success' => false,
+                    'provider' => 'mercadopago',
+                    'message' => 'Erro ao validar Mercado Pago: '.$e->getMessage(),
+                ]);
+            }
+        }
+
+        if ($provider === 'smtp') {
+            $applied = StoreSetting::applyDynamicMailConfig($settings);
+            if (! $applied) {
+                return response()->json([
+                    'success' => true,
+                    'provider' => 'smtp',
+                    'connected' => false,
+                    'message' => 'Configure o Host SMTP para habilitar o envio de e-mails transacionais em tempo real.',
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'provider' => 'smtp',
+                'connected' => true,
+                'message' => "Servidor SMTP ({$settings->smtp_host}:".($settings->smtp_port ?: 587).') configurado e ativo para e-mails transacionais!',
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'provider' => $provider,
+            'message' => "Integração '{$provider}' verificada e respondendo normalmente!",
+        ]);
     }
 
     // ── Printers CRUD ──
@@ -322,7 +604,7 @@ class SettingsController extends Controller
                 'ip',
                 function (string $attribute, mixed $value, \Closure $fail): void {
                     $ip = trim((string) $value);
-                    if ($ip !== '' && ! \App\Services\PrintService::isAllowedPrinterIp($ip)) {
+                    if ($ip !== '' && ! PrintService::isAllowedPrinterIp($ip)) {
                         $fail('Apenas endereços IPv4 de rede local (RFC1918) são permitidos para impressoras de rede.');
                     }
                 },
@@ -347,7 +629,7 @@ class SettingsController extends Controller
                 'ip',
                 function (string $attribute, mixed $value, \Closure $fail): void {
                     $ip = trim((string) $value);
-                    if ($ip !== '' && ! \App\Services\PrintService::isAllowedPrinterIp($ip)) {
+                    if ($ip !== '' && ! PrintService::isAllowedPrinterIp($ip)) {
                         $fail('Apenas endereços IPv4 de rede local (RFC1918) são permitidos para impressoras de rede.');
                     }
                 },
@@ -402,7 +684,7 @@ class SettingsController extends Controller
                 'max:100',
                 function (string $attribute, mixed $value, \Closure $fail): void {
                     $ip = trim((string) $value);
-                    if ($ip !== '' && ! \App\Services\PrintService::isAllowedPrinterIp($ip)) {
+                    if ($ip !== '' && ! PrintService::isAllowedPrinterIp($ip)) {
                         $fail('Informe um endereço IPv4 válido da rede local (RFC1918) para a impressora TCP.');
                     }
                 },

@@ -1,32 +1,49 @@
-# Sr. & Sra. Lucchese Pizzaria — Cardápio Digital Oficial
+# Pedido Feito 2.0 — Sistema de Delivery, Salão, PDV e Agentes de IA
 
-> Cardápio digital oficial da Sr. & Sra. Lucchese Pizzaria em Torres, Rio Grande do Sul (RS), operado pela plataforma Pedido Feito 2.0 e desenvolvido por Pixirica Tecnologias.
+> Plataforma completa de gestão para restaurantes e pizzarias com cardápio digital próprio (0% de comissão), atendimento automatizado por IA no WhatsApp, blindagem de caixa (Box Lock), logística de motoboys e módulo de marketing/fidelidade, desenvolvida por Pixirica Tecnologias.
 
 ## Proposta de Valor
-- Montagem personalizada de pizzas artesanais com seleção de tamanho (Broto 6 fatias ou Grande 12 fatias com até 3 sabores), bordas recheadas e personalização de ingredientes por metade/fração.
-- Cardápio digital trilíngue (Português, Inglês e Espanhol) com atualização de disponibilidade em tempo real.
-- Pagamento online via PIX Dinâmico, Cartão de Crédito e opções na entrega/balcão.
-- Modalidades de atendimento: Delivery em Torres-RS e região (48 bairros cadastrados com taxa transparente), Retirada no Balcão e Consumo na Mesa via QR Code.
+- Canal próprio de vendas com 0% de comissão por pedido, substituindo dependência de marketplaces.
+- Cardápio digital trilíngue (Português, Inglês e Espanhol) com montador de pizzas (até 3 sabores), cupons de desconto, cashback automático e pedido agendado.
+- Gestor de Pedidos Kanban em 5 etapas (Em Análise, Em Preparo, Pronto, Em Entrega, Finalizados) integrado ao KDS e despacho GPS para motoboys.
+- Blindagem Financeira de Caixa (Box Lock) com sangria, suprimento e calculadora inteligente de CMV.
+- Time de 11 Agentes de IA incluindo atendimento 24h no WhatsApp.
+
+## Plano Único Transparente (por faturamento)
+- Até R$ 3.000/mês: valor mínimo fixo de R$ 120/mês (R$ 4,00/dia) com 100% dos recursos incluídos.
+- Entre R$ 3.000 e R$ 7.500/mês: 4% sobre o faturamento mensal (ex.: R$ 3.500 = R$ 140/mês).
+- Acima de R$ 7.500/mês: teto fixo de R$ 300/mês (R$ 10,00/dia), mesmo faturando R$ 20.000+ por mês.
+- Teste gratuito de 15 dias sem cartão e sem multa de cancelamento.
+
+## Restaurantes Parceiros
+- **Sr. & Sra. Lucchese Pizzaria** (Torres - RS): Restaurante parceiro que opera com o Pedido Feito 2.0 em seu cardápio digital próprio, PDV, salão e KDS.
 
 ## Localização e Contato
-- Endereço: Rua Edmundo Ferreira Porto, 2004, Itapeva, Torres - RS, Brasil
+- Cidade Base: Torres - RS, Brasil
 - Telefone / WhatsApp: +55 51 99700-4459
 - Links Canônicos:
-  - Cardápio Principal: https://sresralucchesepizzaria.pedidofeito.tech/
-  - Perfil da Loja e Horários: https://sresralucchesepizzaria.pedidofeito.tech/menu/store-profile
+  - Home Comercial: https://pedidofeito.tech/
+  - Planos e Preços: https://pedidofeito.tech/planos
+  - Calculadora de CMV Grátis: https://pedidofeito.tech/calcule-seu-cmv
+  - Integrações: https://pedidofeito.tech/integracoes
+  - Sobre Nós & Identidade Visual: https://pedidofeito.tech/sobre-nos
+  - Restaurantes Parceiros: https://pedidofeito.tech/parceiros
+  - Time de 11 Agentes de IA: https://pedidofeito.tech/funcionalidades/time-de-agentes
+  - Atendimento no WhatsApp 24h: https://pedidofeito.tech/funcionalidades/atendimento-whatsapp
+  - Cardápio Digital Próprio: https://pedidofeito.tech/funcionalidades/cardapio-digital
+  - Gestor de Pedidos Kanban & KDS: https://pedidofeito.tech/funcionalidades/gestor-pedidos
+  - Gestão do Restaurante (Salão, QR Mesa & ESC/POS): https://pedidofeito.tech/funcionalidades/gestao-restaurante
+  - Relatórios de Lucro & Caixa Blindado: https://pedidofeito.tech/funcionalidades/relatorios-lucro
+  - Cardápio Digital Ao Vivo: https://pedidofeito.tech/menu
+  - Perfil da Loja e Horários: https://pedidofeito.tech/menu/store-profile
 
-## Modalidades e Tamanhos
-| Modalidade / Tamanho | Detalhes |
-| --- | --- |
-| Pizza Broto (6 fatias) | 1 sabor, regra especial proporcional |
-| Pizza Grande (12 fatias) | Até 3 sabores, borda recheada opcional |
-| Delivery | Entrega nos bairros de Torres-RS e região |
-| Retirada / Mesa | Pedido online com acompanhamento de status ao vivo |
-
-## Perguntas Frequentes (FAQ)
-1. **Como montar uma pizza com mais de um sabor?** Escolha o tamanho Grande (até 3 sabores), selecione seus sabores favoritos e personalize ingredientes por fração diretamente no montador.
-2. **Quais formas de pagamento são aceitas?** PIX online instantâneo, cartão de crédito e pagamentos presenciais conforme disponibilidade na finalização do pedido.
-3. **Como acompanho o preparo do meu pedido?** Após finalizar, a página de status mostra em tempo real cada etapa (Recebido, Em Preparo e Pronto/Saiu para Entrega).
+## Comparativo de Recursos
+| Recurso | Pedido Feito 2.0 | Marketplaces |
+| --- | --- | --- |
+| Comissão por pedido próprio | 0% de comissão | 12% a 27% |
+| IA no WhatsApp 24h & CRM | Incluso | Não possui |
+| Blindagem de Caixa & CMV | Nativo | Não possui |
+| Cupons, Cashback & Motoboys | Tudo integrado | Base restrita |
 
 ---
-Desenvolvido por Pixirica Tecnologias.
+Desenvolvido com excelência por Pixirica Tecnologias.

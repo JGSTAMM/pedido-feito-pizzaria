@@ -6,6 +6,7 @@ use App\Http\Resources\NeighborhoodResource;
 use App\Http\Resources\PizzaFlavorResource;
 use App\Http\Resources\PizzaSizeResource;
 use App\Http\Resources\ProductResource;
+use App\Models\MenuBanner;
 use App\Models\Neighborhood;
 use App\Models\PizzaFlavor;
 use App\Models\PizzaSize;
@@ -56,6 +57,7 @@ class GetDigitalCatalogAction
         return [
             'storeSetting' => $storeSetting,
             'store_availability' => $availability,
+            'banners' => MenuBanner::where('is_active', true)->orderBy('display_order')->limit(3)->get(),
             'pizza_sizes' => PizzaSizeResource::collection(PizzaSize::all()),
             'pizza_flavors' => PizzaFlavorResource::collection($flavors),
             'products' => ProductResource::collection($products),

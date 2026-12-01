@@ -38,16 +38,16 @@ export default function CatalogList({ filteredCategories, t, formatCurrency, onA
                                         onAddItem(product, 1);
                                     }
                                 }}
-                                className={`w-full flex items-start gap-4 ${luccheseMenuTheme.glass} border-white/5 rounded-3xl p-4 text-left transition-all hover:bg-white/10 active:scale-[0.98]`}
+                                className="w-full flex items-start gap-4 bg-[#161622] hover:bg-[#1E1E2D] border border-white/10 hover:border-purple-500/40 rounded-3xl p-4 text-left transition-all active:scale-[0.98] shadow-lg cursor-pointer"
                             >
                                 <div className="flex-1 min-w-0 pr-2">
                                     <h3 className="text-sm font-bold text-white mb-1 leading-snug">{product.name}</h3>
                                     <p className="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">
                                         {product.description || product.ingredients || t('digital_menu.home.click_to_add')}
                                     </p>
-                                    <p className="text-sm font-black text-primary">{formatCurrency(product.price)}</p>
+                                    <p className="text-sm font-black text-purple-400">{formatCurrency(product.price)}</p>
                                 </div>
-                                <div className="w-28 h-28 bg-black/40 rounded-2xl flex-shrink-0 flex items-center justify-center overflow-hidden border border-white/10">
+                                <div className="w-28 h-28 bg-[#101018] rounded-2xl flex-shrink-0 flex items-center justify-center overflow-hidden border border-white/10">
                                     {product.image_url ? (
                                         <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
                                     ) : (

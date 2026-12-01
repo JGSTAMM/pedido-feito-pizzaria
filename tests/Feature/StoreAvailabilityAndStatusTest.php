@@ -7,11 +7,9 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\StoreSetting;
 use App\Models\User;
-use App\Services\PaymentGatewayService;
 use App\Services\StoreAvailabilityService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Mockery;
 use Tests\TestCase;
 
 class StoreAvailabilityAndStatusTest extends TestCase
@@ -48,7 +46,7 @@ class StoreAvailabilityAndStatusTest extends TestCase
     private function createSetting(bool $isOpen = true, ?array $openingHours = null): StoreSetting
     {
         return StoreSetting::create([
-            'store_name' => 'Sr & Sra Lucchese Pizzaria',
+            'store_name' => 'Pedido Feito',
             'is_open' => $isOpen,
             'opening_hours' => $openingHours ?? [
                 'sunday' => ['open' => '18:00', 'close' => '23:30', 'closed' => false],

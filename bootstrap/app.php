@@ -1,15 +1,24 @@
 <?php
 
+use App\Http\Middleware\EnsureSubscriptionIsActive;
+use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetRequestLocale;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\PostTooLargeException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -23,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
+            'super_admin' => EnsureSuperAdmin::class,
+            'subscription.active' => EnsureSubscriptionIsActive::class,
         ]);
 
         $trustedProxies = array_values(array_filter(array_map(
@@ -38,15 +49,15 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(
             append: [
-                \App\Http\Middleware\SecurityHeaders::class,
-                \Illuminate\Session\Middleware\AuthenticateSession::class,
+                SecurityHeaders::class,
+                AuthenticateSession::class,
                 SetRequestLocale::class,
                 HandleInertiaRequests::class,
             ],
         );
         $middleware->api(prepend: [
             HandleCors::class,
-            \App\Http\Middleware\SecurityHeaders::class,
+            SecurityHeaders::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
@@ -73,14 +84,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
 
-            if ($exception instanceof \Illuminate\Validation\ValidationException ||
-                $exception instanceof \Illuminate\Auth\AuthenticationException ||
-                $exception instanceof \Illuminate\Auth\Access\AuthorizationException ||
-                $exception instanceof \Illuminate\Database\Eloquent\ModelNotFoundException) {
+            if ($exception instanceof ValidationException ||
+                $exception instanceof AuthenticationException ||
+                $exception instanceof AuthorizationException ||
+                $exception instanceof ModelNotFoundException) {
                 return null;
             }
 
-            if ($exception instanceof \Illuminate\Http\Exceptions\ThrottleRequestsException) {
+            if ($exception instanceof ThrottleRequestsException) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Muitas tentativas em pouco tempo. Aguarde alguns instantes antes de tentar novamente.',

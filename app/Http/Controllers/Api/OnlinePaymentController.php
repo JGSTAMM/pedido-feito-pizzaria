@@ -53,6 +53,12 @@ class OnlinePaymentController extends Controller
             // Card fields (only meaningful for credit_card method)
             'card_token' => 'nullable|string',
             'installments' => 'nullable|integer|min:1|max:12',
+            // Coupon & scheduling
+            'coupon_code' => 'nullable|string|max:40',
+            'scheduled_for' => 'nullable|date',
+            'use_cashback' => 'nullable|boolean',
+            'utm_campaign' => 'nullable|string|max:100',
+            'session_id' => 'nullable|string|max:100',
         ]);
 
         if ($validator->fails()) {

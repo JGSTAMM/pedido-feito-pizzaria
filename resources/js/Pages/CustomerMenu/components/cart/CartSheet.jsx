@@ -26,7 +26,7 @@ export default function CartSheet({
                 aria-label={t('digital_menu.cart.close_cart')}
             />
 
-            <aside className="absolute inset-x-0 bottom-0 h-[86vh] rounded-t-3xl border border-white/5 bg-surface/80 backdrop-blur-xl shadow-[0_-18px_48px_rgba(0,0,0,0.45)] md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-full md:max-w-md md:rounded-none md:border-l md:border-t-0 md:border-r-0 md:border-b-0 md:shadow-[-18px_0_48px_rgba(0,0,0,0.45)]">
+            <aside className="absolute inset-x-0 bottom-0 h-[86vh] rounded-t-3xl border border-white/10 bg-[#13131A]/95 backdrop-blur-xl shadow-[0_-18px_48px_rgba(0,0,0,0.45)] md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-full md:max-w-md md:rounded-none md:border-l md:border-t-0 md:border-r-0 md:border-b-0 md:shadow-[-18px_0_48px_rgba(0,0,0,0.45)]">
                 <div className="flex h-full flex-col">
                     <header className="flex items-center justify-between gap-4 border-b border-white/5 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
                         <div>
@@ -97,7 +97,7 @@ export default function CartSheet({
                         )}
                     </div>
 
-                    <footer className="sticky bottom-0 border-t border-white/5 bg-surface/90 px-5 pb-5 pt-4 backdrop-blur-xl sm:px-6 sm:pb-6">
+                    <footer className="sticky bottom-0 border-t border-white/10 bg-[#13131A]/95 px-5 pb-5 pt-4 backdrop-blur-xl sm:px-6 sm:pb-6">
                         <div className="mb-3 flex items-center justify-between">
                             <span className="text-sm text-text-muted">{t('digital_menu.cart.subtotal')}</span>
                             <strong className="text-lg font-black text-white">{formatCurrency(cartTotal)}</strong>

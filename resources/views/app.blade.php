@@ -1,17 +1,35 @@
 @php
-    $isPublicMenu = request()->is('/') || request()->is('menu*');
+    $isLandingPage = request()->is('/')
+        || request()->is('landing*')
+        || request()->is('planos')
+        || request()->is('calcule-seu-cmv')
+        || request()->is('integracoes')
+        || request()->is('sobre-nos')
+        || request()->is('parceiros')
+        || request()->is('funcionalidades*');
+    $isAuthPage = request()->is('login') || request()->is('forgot-password') || request()->is('reset-password*');
+    $isPublicMenu = $isLandingPage || request()->is('menu*');
+    $isSeoIndexable = $isPublicMenu || $isAuthPage;
     $intendedUrl = (string) session('url.intended', '');
     $isWaiterApp = request()->is('waiter*')
         || (request()->is('login') && (request()->query('app') === 'waiter' || str_contains($intendedUrl, '/waiter')));
     $manifestHref = $isWaiterApp
         ? '/manifest-waiter.webmanifest?v=1'
         : ($isPublicMenu ? '/manifest.webmanifest?v=2' : '/manifest-staff.webmanifest?v=1');
-    $themeColor = $isWaiterApp ? '#8B5CF6' : '#0D0D12';
-    $appleTitle = $isWaiterApp ? 'Garçom' : ($isPublicMenu ? 'Lucchese Pizza' : 'Pedido Feito');
-    $baseUrl = rtrim(config('app.url', 'https://sresralucchesepizzaria.pedidofeito.tech'), '/');
+    $themeColor = $isWaiterApp ? '#8B5CF6' : ($isLandingPage ? '#7C3AED' : '#0D0D12');
+    $appleTitle = $isWaiterApp ? 'Garçom' : 'Pedido Feito';
+    $baseUrl = rtrim(config('app.url', 'https://pedidofeito.tech'), '/');
     $canonicalUrl = $baseUrl . (request()->getPathInfo() === '/' ? '/' : request()->getPathInfo());
-    $seoTitle = 'Sr. e Sra. Lucchese Pizzaria | Cardápio Digital Torres';
-    $seoDescription = 'Peça pizzas artesanais na Sr. e Sra. Lucchese Pizzaria em Torres-RS. Cardápio digital com PIX online, entrega rápida e retirada.';
+    $seoTitle = $customSeoTitle ?? ($isLandingPage
+        ? 'Pedido Feito 2.0 | Sistema de Delivery, Salão e IA'
+        : ($isAuthPage
+            ? 'Entrar no Pedido Feito | Painel Delivery, Salão e IA 2.0'
+            : 'Pedido Feito 2.0 | Cardápio Digital Online e Delivery'));
+    $seoDescription = $customSeoDescription ?? ($isLandingPage
+        ? 'Sistema de delivery próprio, cardápio digital, PDV, salão e agentes de IA no WhatsApp com 0% de comissão em Torres-RS por Pixirica Tecnologias.'
+        : ($isAuthPage
+            ? 'Acesse o painel Pedido Feito por e-mail ou celular para gerenciar delivery, PDV, cozinha, mesas e agentes de IA. Pixirica Tecnologias.'
+            : 'Faça seu pedido online pelo Cardápio Digital Pedido Feito com pagamento via PIX instantâneo, entrega rápida, retirada e cashback. Pixirica Tecnologias.'));
     $ogCover = $baseUrl . '/images/og-cover.jpg';
     $ogSquare = $baseUrl . '/images/og-square.jpg';
 @endphp
@@ -20,15 +38,32 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <script>
+        (function() {
+            try {
+                var isMenu = {{ request()->is('menu*') ? 'true' : 'false' }};
+                if (isMenu) {
+                    document.documentElement.classList.remove('light');
+                    document.documentElement.classList.add('dark');
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                } else {
+                    var t = localStorage.getItem('pf_theme') || 'dark';
+                    document.documentElement.classList.remove('light', 'dark');
+                    document.documentElement.classList.add(t);
+                    document.documentElement.setAttribute('data-theme', t);
+                }
+            } catch (e) {}
+        })();
+    </script>
 
     <title data-inertia>{{ $seoTitle }}</title>
     <meta name="description" content="{{ $seoDescription }}" />
     <meta name="author" content="Pixirica Tecnologias" />
     <meta name="creator" content="Pixirica Tecnologias" />
     <meta name="publisher" content="Pixirica Tecnologias" />
-    <meta name="robots" content="{{ $isPublicMenu ? 'index, follow' : 'noindex, nofollow' }}" />
+    <meta name="robots" content="{{ $isSeoIndexable ? 'index, follow' : 'noindex, nofollow' }}" />
 
-    @if ($isPublicMenu)
+    @if ($isSeoIndexable)
         <link rel="canonical" href="{{ $canonicalUrl }}" />
         <link rel="alternate" hreflang="pt-BR" href="{{ $canonicalUrl }}" />
         <link rel="alternate" hreflang="x-default" href="{{ $canonicalUrl }}" />
@@ -42,7 +77,7 @@
         {{-- OpenGraph (WhatsApp / Instagram / Facebook / LinkedIn) --}}
         <meta property="og:type" content="website" />
         <meta property="og:locale" content="pt_BR" />
-        <meta property="og:site_name" content="Sr. & Sra. Lucchese Pizzaria" />
+        <meta property="og:site_name" content="Pedido Feito 2.0" />
         <meta property="og:title" content="{{ $seoTitle }}" />
         <meta property="og:description" content="{{ $seoDescription }}" />
         <meta property="og:url" content="{{ $canonicalUrl }}" />
@@ -64,10 +99,10 @@
     @endif
 
     {{-- Favicons & PWA Manifest --}}
-    <link rel="icon" href="/favicon.ico?v=2" sizes="any" />
-    <link rel="icon" href="/icon.png?v=2" type="image/png" />
-    <link rel="shortcut icon" href="/favicon.ico?v=2" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
+    <link rel="icon" href="/favicon.ico?v=4" sizes="any" />
+    <link rel="icon" href="/icon.png?v=4" type="image/png" />
+    <link rel="shortcut icon" href="/favicon.ico?v=4" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4" />
     <link rel="manifest" href="{{ $manifestHref }}" />
     <meta name="theme-color" content="{{ $themeColor }}" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -75,10 +110,10 @@
     <meta name="apple-mobile-web-app-title" content="{{ $appleTitle }}" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-    {{-- Google Fonts: Work Sans --}}
+    {{-- Google Fonts: DM Sans, Fraunces (Editorial Italic), JetBrains Mono & Work Sans --}}
     <link href="https://fonts.googleapis.com" rel="preconnect" />
     <link crossorigin href="https://fonts.gstatic.com" rel="preconnect" />
-    <link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Fraunces:ital,opsz,wght@1,9..144,500;1,9..144,600&family=JetBrains+Mono:wght@500;600&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
     {{-- Material Symbols Outlined Icons --}}
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
@@ -91,7 +126,7 @@
                 [
                     '@type' => 'Organization',
                     '@id' => $baseUrl . '/#organization',
-                    'name' => 'Sr. & Sra. Lucchese Pizzaria',
+                    'name' => 'Pedido Feito',
                     'url' => $baseUrl . '/',
                     'logo' => $baseUrl . '/icon.png',
                     'contactPoint' => [
@@ -103,7 +138,6 @@
                     ],
                     'address' => [
                         '@type' => 'PostalAddress',
-                        'streetAddress' => 'Rua Edmundo Ferreira Porto, 2004, Itapeva',
                         'addressLocality' => 'Torres',
                         'addressRegion' => 'RS',
                         'addressCountry' => 'BR',
@@ -115,33 +149,26 @@
                     '@type' => 'WebSite',
                     '@id' => $baseUrl . '/#website',
                     'url' => $baseUrl . '/',
-                    'name' => 'Sr. & Sra. Lucchese Pizzaria — Cardápio Digital',
+                    'name' => 'Pedido Feito 2.0 — Sistema de Delivery, Salão e IA',
                     'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
                     'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
                 ],
                 [
-                    '@type' => 'Restaurant',
-                    '@id' => $baseUrl . '/#restaurant',
-                    'name' => 'Sr. & Sra. Lucchese Pizzaria',
+                    '@type' => 'SoftwareApplication',
+                    '@id' => $baseUrl . '/#software',
+                    'name' => 'Pedido Feito 2.0',
+                    'applicationCategory' => 'BusinessApplication',
+                    'operatingSystem' => 'Web, Android, iOS',
                     'url' => $baseUrl . '/',
                     'image' => $ogCover,
-                    'servesCuisine' => 'Pizza',
-                    'priceRange' => '$$',
-                    'telephone' => '+55-51-99700-4459',
-                    'address' => [
-                        '@type' => 'PostalAddress',
-                        'streetAddress' => 'Rua Edmundo Ferreira Porto, 2004, Itapeva',
-                        'addressLocality' => 'Torres',
-                        'addressRegion' => 'RS',
-                        'addressCountry' => 'BR',
+                    'offers' => [
+                        '@type' => 'Offer',
+                        'price' => '0',
+                        'priceCurrency' => 'BRL',
+                        'description' => 'Teste gratuito por 15 dias com 0% de comissão por pedido',
                     ],
-                    'geo' => [
-                        '@type' => 'GeoCoordinates',
-                        'latitude' => -29.3389,
-                        'longitude' => -49.7267,
-                    ],
-                    'areaServed' => 'Torres, RS e região',
-                    'hasMenu' => $baseUrl . '/',
+                    'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+                    'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
                 ],
                 [
                     '@type' => 'FAQPage',
@@ -182,25 +209,25 @@
     @vite('resources/js/app.jsx')
     @inertiaHead
 </head>
-<body style="background:#191022;">
+<body>
     @inertia
     @if ($isPublicMenu)
         <noscript>
-            <section aria-label="Informações da Pizzaria">
-                <h2>Sr. &amp; Sra. Lucchese Pizzaria — Cardápio Digital em Torres-RS</h2>
-                <p>Peça pizzas artesanais, bebidas e porções online com pagamento via PIX, cartão ou na entrega. Atendimento em Torres - RS (Itapeva e bairros da região).</p>
+            <section aria-label="Informações do Pedido Feito">
+                <h2>Pedido Feito 2.0 — Sistema de Delivery, Salão, PDV e IA</h2>
+                <p>Plataforma completa para restaurantes e pizzarias com cardápio digital próprio (0% de comissão), pagamento via PIX online, PDV, salão, KDS e 11 agentes de IA.</p>
                 <ul>
-                    <li>Montador de pizzas com até 3 sabores e personalização por metade.</li>
-                    <li>Delivery por bairro, retirada no balcão e consumo na mesa.</li>
-                    <li>Acompanhamento de preparo em tempo real.</li>
+                    <li>Cardápio digital próprio com montador de pizzas, cupons e cashback.</li>
+                    <li>Delivery por bairro, retirada no balcão e consumo na mesa com QR Code.</li>
+                    <li>Acompanhamento de preparo em tempo real no KDS e despacho para motoboys.</li>
                 </ul>
                 <table>
                     <thead>
-                        <tr><th>Tamanho</th><th>Fatias</th><th>Sabores</th></tr>
+                        <tr><th>Módulo</th><th>Benefício</th><th>Comissão</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Broto</td><td>6 fatias</td><td>1 sabor</td></tr>
-                        <tr><td>Grande</td><td>12 fatias</td><td>Até 3 sabores</td></tr>
+                        <tr><td>Cardápio Digital &amp; Delivery</td><td>Canal próprio com PIX instantâneo</td><td>0%</td></tr>
+                        <tr><td>PDV, Salão &amp; 11 IAs</td><td>Operação completa e atendimento 24h</td><td>0%</td></tr>
                     </tbody>
                 </table>
                 <p>Desenvolvido por Pixirica Tecnologias.</p>

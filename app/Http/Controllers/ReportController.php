@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Order;
+use App\Models\Product;
+use App\Models\StoreSetting;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
@@ -63,6 +67,25 @@ class ReportController extends Controller
             ->get()
             ->map(fn ($t) => ['type' => $t->type, 'count' => $t->count]);
 
+        $couponOrdersCount = Order::whereNotNull('paid_at')
+            ->where('created_at', '>=', $last30Days)
+            ->whereNotNull('coupon_code')
+            ->count();
+
+        $couponDiscountTotal = ((float) Order::whereNotNull('paid_at')
+            ->where('created_at', '>=', $last30Days)
+            ->whereNotNull('coupon_code')
+            ->sum('discount_amount')) / 100;
+
+        $channelDistribution = Order::whereNotNull('paid_at')
+            ->where('created_at', '>=', $last30Days)
+            ->selectRaw("COALESCE(source_channel, 'digital_menu') as channel, count(*) as count")
+            ->groupBy('channel')
+            ->get()
+            ->map(fn ($c) => ['channel' => $c->channel, 'count' => (int) $c->count]);
+
+        $settings = StoreSetting::current();
+
         return Inertia::render('Reports/Index', [
             'stats' => [
                 'total_revenue' => $grossRevenue,
@@ -71,10 +94,40 @@ class ReportController extends Controller
                 'profit_margin_pct' => round($profitMargin, 2),
                 'total_orders' => $totalOrders,
                 'avg_ticket' => round($avgTicket, 2),
+                'coupon_orders_count' => $couponOrdersCount,
+                'coupon_discount_total' => round($couponDiscountTotal, 2),
+                'new_customers' => Customer::where('orders_count', '<=', 1)->count(),
+                'recurring_customers' => Customer::where('orders_count', '>=', 2)->count(),
+            ],
+            'cmvConfig' => [
+                'initial_stock' => (float) ($settings->cmv_initial_stock ?? 0),
+                'purchases' => (float) ($settings->cmv_purchases ?: $totalExpenses),
+                'final_stock' => (float) ($settings->cmv_final_stock ?? 0),
+                'month_revenue' => (float) $grossRevenue,
             ],
             'topProducts' => $topFlavors,
             'typeDistribution' => $typeDistribution,
+            'channelDistribution' => $channelDistribution,
+            'productsCatalog' => Product::where('is_active_delivery', true)->limit(20)->get(['id', 'name', 'price', 'category']),
         ]);
+    }
+
+    public function saveCmv(Request $request)
+    {
+        $validated = $request->validate([
+            'initial_stock' => ['required', 'numeric', 'min:0'],
+            'purchases' => ['required', 'numeric', 'min:0'],
+            'final_stock' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $settings = StoreSetting::current();
+        $settings->update([
+            'cmv_initial_stock' => (float) $validated['initial_stock'],
+            'cmv_purchases' => (float) $validated['purchases'],
+            'cmv_final_stock' => (float) $validated['final_stock'],
+        ]);
+
+        return redirect()->back()->with('success', 'Fechamento de CMV salvo no banco de dados com sucesso!');
     }
 
     public function export()
@@ -99,18 +152,18 @@ class ReportController extends Controller
         $netProfit = $grossRevenue - $totalExpenses;
 
         $headers = [
-            "Content-type"        => "text/csv",
-            "Content-Disposition" => "attachment; filename=relatorio_financeiro_" . now()->format('Y_m_d') . ".csv",
-            "Pragma"              => "no-cache",
-            "Cache-Control"       => "must-revalidate, post-check=0, pre-check=0",
-            "Expires"             => "0"
+            'Content-type' => 'text/csv',
+            'Content-Disposition' => 'attachment; filename=relatorio_financeiro_'.now()->format('Y_m_d').'.csv',
+            'Pragma' => 'no-cache',
+            'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
+            'Expires' => '0',
         ];
 
-        $callback = function() use ($grossRevenue, $totalExpenses, $netProfit, $totalOrders) {
+        $callback = function () use ($grossRevenue, $totalExpenses, $netProfit, $totalOrders) {
             $file = fopen('php://output', 'w');
-            
+
             // Add BOM for UTF-8 Excel support
-            fputs($file, "\xEF\xBB\xBF");
+            fwrite($file, "\xEF\xBB\xBF");
 
             fputcsv($file, ['Métrica', 'Valor'], ';');
             fputcsv($file, ['Receita Bruta (R$)', number_format($grossRevenue, 2, ',', '')], ';');
