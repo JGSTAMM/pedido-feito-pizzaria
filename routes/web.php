@@ -27,7 +27,7 @@ use App\Http\Controllers\WaiterController;
 use App\Models\Order;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [LandingController::class, 'homeOrTenantMenu'])->name('home');
+Route::get('/', [LandingController::class, 'index'])->name('home');
 Route::get('/landing', [LandingController::class, 'index'])->name('landing');
 Route::get('/planos', [LandingController::class, 'plans'])->name('landing.plans');
 Route::get('/calcule-seu-cmv', [LandingController::class, 'cmvCalculator'])->name('landing.cmv');

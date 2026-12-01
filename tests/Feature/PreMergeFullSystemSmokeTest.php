@@ -355,7 +355,7 @@ class PreMergeFullSystemSmokeTest extends TestCase
         $this->assertFileExists(base_path('coexy-spec.md'));
     }
 
-    public function test_dual_store_url_routing_supports_slug_and_subdomain_simultaneously(): void
+    public function test_store_slug_url_routing_and_root_landing_work_cleanly(): void
     {
         // 1. www.pedidofeito.tech/sresralucchese opens Digital Menu WelcomeLanguage with menuUrl=/sresralucchese
         $slugResp = $this->get('http://www.pedidofeito.tech/sresralucchese');
@@ -380,20 +380,12 @@ class PreMergeFullSystemSmokeTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page->component('CustomerMenu/Index'));
 
-        // 3. Subdomain root (sresralucchesepizzaria.pedidofeito.tech/) still opens CustomerMenu directly
-        $this->get('http://sresralucchesepizzaria.pedidofeito.tech/')
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->component('CustomerMenu/WelcomeLanguage')
-                ->where('menuUrl', '/')
-            );
-
-        // 4. Main domain root (www.pedidofeito.tech/) opens Commercial Landing Page
+        // 3. Main domain root (www.pedidofeito.tech/) opens Commercial Landing Page
         $this->get('http://www.pedidofeito.tech/')
             ->assertOk()
             ->assertInertia(fn ($page) => $page->component('Landing/Index'));
 
-        // 5. Unknown slug still returns 404
+        // 4. Unknown slug still returns 404
         $this->get('http://www.pedidofeito.tech/slug-inexistente-404')->assertNotFound();
     }
 }

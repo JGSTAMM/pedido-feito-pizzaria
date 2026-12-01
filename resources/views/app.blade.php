@@ -1,9 +1,6 @@
 @php
-    $host = strtolower((string) request()->getHost());
-    $isTenantSubdomain = str_ends_with($host, '.pedidofeito.tech')
-        && ! in_array($host, ['pedidofeito.tech', 'www.pedidofeito.tech'], true);
     $isMenuSlugRoute = request()->routeIs('customer-menu.*');
-    $isLandingPage = ! $isTenantSubdomain && ! $isMenuSlugRoute && (
+    $isLandingPage = ! $isMenuSlugRoute && (
         request()->is('/')
         || request()->is('landing*')
         || request()->is('planos')
@@ -14,7 +11,7 @@
         || request()->is('funcionalidades*')
     );
     $isAuthPage = request()->is('login') || request()->is('forgot-password') || request()->is('reset-password*');
-    $isPublicMenu = $isLandingPage || $isTenantSubdomain || $isMenuSlugRoute || request()->is('menu*');
+    $isPublicMenu = $isLandingPage || $isMenuSlugRoute || request()->is('menu*');
     $isSeoIndexable = $isPublicMenu || $isAuthPage;
     $intendedUrl = (string) session('url.intended', '');
     $isWaiterApp = request()->is('waiter*')
@@ -47,7 +44,7 @@
     <script>
         (function() {
             try {
-                var isMenu = {{ ($isTenantSubdomain || $isMenuSlugRoute || request()->is('menu*')) ? 'true' : 'false' }};
+                var isMenu = {{ ($isMenuSlugRoute || request()->is('menu*')) ? 'true' : 'false' }};
                 if (isMenu) {
                     document.documentElement.classList.remove('light');
                     document.documentElement.classList.add('dark');
