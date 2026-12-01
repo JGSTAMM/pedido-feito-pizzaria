@@ -89,6 +89,19 @@ class LandingController extends Controller
         ],
     ];
 
+    public function homeOrTenantMenu(Request $request): Response
+    {
+        $host = strtolower((string) $request->getHost());
+        $isTenantSubdomain = str_ends_with($host, '.pedidofeito.tech')
+            && ! in_array($host, ['pedidofeito.tech', 'www.pedidofeito.tech'], true);
+
+        if ($isTenantSubdomain) {
+            return app(CustomerMenuController::class)->index($request);
+        }
+
+        return $this->index();
+    }
+
     public function index(): Response
     {
         return $this->renderLandingPage('Landing/Index', self::PAGE_SEO['home']);

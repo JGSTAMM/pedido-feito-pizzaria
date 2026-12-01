@@ -25,21 +25,9 @@ use App\Http\Controllers\SizeController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WaiterController;
 use App\Models\Order;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function (Request $request) {
-    $host = strtolower((string) $request->getHost());
-    $isTenantSubdomain = str_ends_with($host, '.pedidofeito.tech')
-        && ! in_array($host, ['pedidofeito.tech', 'www.pedidofeito.tech'], true);
-
-    if ($isTenantSubdomain) {
-        return app(CustomerMenuController::class)->index($request);
-    }
-
-    return app(LandingController::class)->index($request);
-})->name('home');
+Route::get('/', [LandingController::class, 'homeOrTenantMenu'])->name('home');
 Route::get('/landing', [LandingController::class, 'index'])->name('landing');
 Route::get('/planos', [LandingController::class, 'plans'])->name('landing.plans');
 Route::get('/calcule-seu-cmv', [LandingController::class, 'cmvCalculator'])->name('landing.cmv');
@@ -64,11 +52,7 @@ Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.update');
 
 Route::get('/menu', [CustomerMenuController::class, 'index'])->name('customer-menu.index');
-Route::get('/menu/reset-locale', function () {
-    return redirect('/')
-        ->withCookie(Cookie::forget('menu_locale_selected'))
-        ->withCookie(Cookie::forget('app_locale'));
-})->name('customer-menu.reset-locale');
+Route::get('/menu/reset-locale', [CustomerMenuController::class, 'resetLocale'])->name('customer-menu.reset-locale');
 Route::get('/menu/checkout', [CustomerMenuController::class, 'checkout'])->name('customer-menu.checkout');
 Route::get('/menu/orders', [CustomerMenuController::class, 'orders'])->name('customer-menu.orders');
 Route::get('/menu/cart', [CustomerMenuController::class, 'cart'])->name('customer-menu.cart');

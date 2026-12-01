@@ -44,7 +44,7 @@ return new class extends Migration
             Schema::create('cash_movements', function (Blueprint $table) {
                 $table->uuid('id')->primary();
                 $table->foreignUuid('cash_register_id')->constrained('cash_registers')->cascadeOnDelete();
-                $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
+                $table->foreignUuid('user_id')->nullable()->constrained('users')->nullOnDelete();
                 $table->string('type'); // sangria, suprimento
                 $table->decimal('amount', 10, 2);
                 $table->string('description');

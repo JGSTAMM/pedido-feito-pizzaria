@@ -6,7 +6,9 @@ use App\Models\AdCampaign;
 use App\Models\Order;
 use App\Models\PartnerRestaurant;
 use App\Models\SaasTenant;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -187,6 +189,13 @@ class CustomerMenuController extends Controller
     public function storeProfile(): Response
     {
         return Inertia::render('CustomerMenu/StoreProfile');
+    }
+
+    public function resetLocale(): RedirectResponse
+    {
+        return redirect('/')
+            ->withCookie(Cookie::forget('menu_locale_selected'))
+            ->withCookie(Cookie::forget('app_locale'));
     }
 
     public function status(Request $request, Order $order): Response
