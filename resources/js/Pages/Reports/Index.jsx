@@ -100,7 +100,7 @@ export default function Index({
         <AppLayout>
             <div className="flex-1 overflow-y-auto">
                 {/* Header */}
-                <header className="flex flex-wrap items-center justify-between gap-4 px-6 lg:px-10 py-5 sticky top-0 bg-[#0A0A0B]/90 backdrop-blur-md z-10 border-b border-border-subtle">
+                <header className="flex flex-wrap items-center justify-between gap-4 px-6 lg:px-10 py-5 sticky top-0 bg-background-dark/85 backdrop-blur-md z-10 border-b border-border-subtle">
                     <div className="flex items-center gap-4">
                         <div className="size-10 bg-primary/20 rounded-xl flex items-center justify-center text-primary">
                             <span className="material-symbols-outlined">analytics</span>
