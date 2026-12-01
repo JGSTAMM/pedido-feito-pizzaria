@@ -56,12 +56,18 @@ export function NeighborhoodSearchSelect({
     }, [neighborhoods, searchQuery]);
 
     const groupedNeighborhoods = useMemo(() => {
-        return filteredNeighborhoods.reduce((acc, curr) => {
+        if (typeof Object.groupBy === 'function') {
+            return Object.groupBy(filteredNeighborhoods, (curr) => curr.city || 'Outros');
+        }
+
+        const groups = {};
+        for (const curr of filteredNeighborhoods) {
             const city = curr.city || 'Outros';
-            if (!acc[city]) acc[city] = [];
-            acc[city].push(curr);
-            return acc;
-        }, {});
+            if (!groups[city]) groups[city] = [];
+            groups[city].push(curr);
+        }
+
+        return groups;
     }, [filteredNeighborhoods]);
 
     // Format currency

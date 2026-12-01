@@ -306,6 +306,9 @@ export default function Index({ flavors = [] }) {
                                 className="flex-1 bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white focus:border-primary/50 outline-none"
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
+                                        if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                                            return;
+                                        }
                                         e.preventDefault();
                                         addIngredient(e.target.value);
                                         e.target.value = '';

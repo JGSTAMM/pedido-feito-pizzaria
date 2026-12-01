@@ -226,6 +226,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     @if (! empty($googleSiteVerification))
         <meta name="google-site-verification" content="{{ $googleSiteVerification }}" />
     @endif
@@ -233,15 +234,18 @@
         (function() {
             try {
                 var isMenu = {{ ($isMenuSlugRoute || request()->is('menu*')) ? 'true' : 'false' }};
+                var csMeta = document.querySelector('meta[name="color-scheme"]');
                 if (isMenu) {
                     document.documentElement.classList.remove('light');
                     document.documentElement.classList.add('dark');
                     document.documentElement.setAttribute('data-theme', 'dark');
+                    if (csMeta) csMeta.setAttribute('content', 'dark');
                 } else {
                     var t = localStorage.getItem('pf_theme') || 'dark';
                     document.documentElement.classList.remove('light', 'dark');
                     document.documentElement.classList.add(t);
                     document.documentElement.setAttribute('data-theme', t);
+                    if (csMeta) csMeta.setAttribute('content', t);
                 }
             } catch (e) {}
         })();

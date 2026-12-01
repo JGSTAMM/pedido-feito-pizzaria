@@ -124,6 +124,7 @@ export default function PinDeleteConfirmModal({
                             type="password"
                             inputMode="numeric"
                             maxLength={4}
+                            autoComplete="one-time-code"
                             autoFocus
                             placeholder="••••"
                             value={pin}

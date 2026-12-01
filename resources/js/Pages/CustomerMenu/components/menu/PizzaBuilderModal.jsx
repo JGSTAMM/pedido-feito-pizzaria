@@ -147,7 +147,7 @@ export default function PizzaBuilderModal({
 
         const finalNotes = finalNotesArray.join('|');
 
-        const customPizzaId = `custom-pizza-${selectedPizzaSizeOption.id}-${selectedFlavorInstances.map(i => `${i.flavorId}-${(i.removed || []).slice().sort().join('_')}`).join('|')}-${Date.now()}`;
+        const customPizzaId = `custom-pizza-${selectedPizzaSizeOption.id}-${selectedFlavorInstances.map(i => `${i.flavorId}-${(i.removed || []).toSorted().join('_')}`).join('|')}-${Date.now()}`;
 
         addItem({
             id: customPizzaId,

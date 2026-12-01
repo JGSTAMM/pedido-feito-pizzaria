@@ -810,6 +810,7 @@ export default function Index({ users = [], partners = [], kpis = {}, canManageP
                                             type="password"
                                             inputMode="numeric"
                                             maxLength={4}
+                                            autoComplete="one-time-code"
                                             value={userForm.data.pin}
                                             onChange={(e) => userForm.setData('pin', e.target.value.replace(/\D/g, '').slice(0, 4))}
                                             className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3.5 text-sm text-white focus:outline-none focus:border-purple-500 font-mono"
@@ -826,6 +827,7 @@ export default function Index({ users = [], partners = [], kpis = {}, canManageP
                                 </label>
                                 <input
                                     type="password"
+                                    autoComplete="new-password"
                                     value={userForm.data.password}
                                     onChange={(e) => userForm.setData('password', e.target.value)}
                                     className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3.5 text-sm text-white focus:outline-none focus:border-purple-500"

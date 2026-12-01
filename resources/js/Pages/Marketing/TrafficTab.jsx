@@ -46,7 +46,7 @@ export default function TrafficTab({ adCampaigns = [], storeSetting = {}, paidTr
     const roas = estimatedWeeklySpend > 0 ? totalRevenueFromAds / estimatedWeeklySpend : 0;
 
     const displayedCampaigns = filterMode === 'top'
-        ? [...adCampaigns].sort((a, b) => Number(b.orders_count || 0) - Number(a.orders_count || 0))
+        ? adCampaigns.toSorted((a, b) => Number(b.orders_count || 0) - Number(a.orders_count || 0))
         : adCampaigns;
 
     const formatBRL = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;

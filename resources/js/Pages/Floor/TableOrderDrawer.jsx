@@ -1044,6 +1044,9 @@ export default function TableOrderDrawer({
                                     autoFocus
                                     onKeyDown={e => {
                                         if (e.key === 'Enter' && !e.shiftKey) {
+                                            if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                                                return;
+                                            }
                                             e.preventDefault();
                                             confirmQuickItem();
                                         }

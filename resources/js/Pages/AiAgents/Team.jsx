@@ -88,6 +88,9 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                return;
+            }
             e.preventDefault();
             handleSendMessage();
         }

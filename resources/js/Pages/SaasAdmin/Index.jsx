@@ -1018,6 +1018,7 @@ export default function Index({
                                     </label>
                                     <input
                                         type="password"
+                                        autoComplete="new-password"
                                         value={tenantForm.data.owner_password}
                                         onChange={(e) => tenantForm.setData('owner_password', e.target.value)}
                                         className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3.5 text-sm text-white"

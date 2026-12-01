@@ -238,6 +238,9 @@ export default function CheckoutFormPremium({
                 className="space-y-8 mt-6"
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+                        if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                            return;
+                        }
                         e.preventDefault();
                         if (handleSubmit) handleSubmit(e);
                     }

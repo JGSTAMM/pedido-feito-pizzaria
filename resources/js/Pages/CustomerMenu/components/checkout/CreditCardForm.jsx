@@ -240,7 +240,7 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail }) =
                         <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__cardholderName">
                             {t('digital_menu.checkout.card_form.cardholder_name')}
                         </label>
-                        <input type="text" id="form-checkout__cardholderName" className="w-full h-[52px] px-4 rounded-2xl bg-white/5 border border-white/10 text-white placeholder:text-white/20 focus:outline-none focus:border-emerald-500/50 focus:bg-white/10 transition-all shadow-inner" />
+                        <input type="text" id="form-checkout__cardholderName" autoComplete="cc-name" className="w-full h-[52px] px-4 rounded-2xl bg-white/5 border border-white/10 text-white placeholder:text-white/20 focus:outline-none focus:border-emerald-500/50 focus:bg-white/10 transition-all shadow-inner" />
                     </div>
 
                     {/* Hidden fields required by MP SDK */}

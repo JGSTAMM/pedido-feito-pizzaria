@@ -441,6 +441,9 @@ export default function PaymentModal({ isOpen, onClose, onConfirm, total }) {
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter') {
+            if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                return;
+            }
             e.preventDefault();
             addPayment();
         }

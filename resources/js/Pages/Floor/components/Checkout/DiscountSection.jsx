@@ -86,6 +86,9 @@ export default function DiscountSection({
                                 onChange={setLocalVal}
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
+                                        if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                                            return;
+                                        }
                                         e.preventDefault();
                                         handleApply();
                                     }

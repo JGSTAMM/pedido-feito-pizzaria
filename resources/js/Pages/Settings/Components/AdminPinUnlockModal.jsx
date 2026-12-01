@@ -74,6 +74,7 @@ export default function AdminPinUnlockModal({ isOpen, onClose, onUnlocked }) {
                         type="password"
                         inputMode="numeric"
                         maxLength={4}
+                        autoComplete="one-time-code"
                         autoFocus
                         placeholder="••••"
                         value={pin}
