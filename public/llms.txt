@@ -22,7 +22,8 @@
 ## Localização e Contato
 - Desenvolvedora: Pixirica Tecnologias
 - Cidade Base: Torres - RS, Brasil
-- Telefone / WhatsApp: +55 51 99700-4459
+- Telefone / WhatsApp: +55 51 99700-4458
+- Perfil da Empresa no Google: https://share.google/lkUcH95lusGhLCYgf
 - Documentação Completa para LLMs: https://www.pedidofeito.tech/llms-full.txt
 - Links Canônicos:
   - Home Comercial: https://www.pedidofeito.tech/

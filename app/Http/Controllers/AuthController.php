@@ -308,9 +308,9 @@ class AuthController extends Controller
 
     private function resolveSupportWhatsapp(StoreSetting $storeSetting): string
     {
-        $digits = preg_replace('/\D+/', '', (string) ($storeSetting->whatsapp_phone_number ?: '51997004459'));
+        $digits = preg_replace('/\D+/', '', (string) ($storeSetting->whatsapp_phone_number ?: '51997004458'));
         if ($digits === '' || $digits === null) {
-            return '5551997004459';
+            return '5551997004458';
         }
 
         return str_starts_with($digits, '55') ? $digits : '55'.$digits;

@@ -112,7 +112,7 @@ export default function AppLayout({ children, topBar = null }) {
     const referralUrl = typeof window !== 'undefined'
         ? `${window.location.origin}/r/${referralCode}`
         : `/r/${referralCode}`;
-    const supportPhoneDigits = String(storeSetting.whatsapp_phone_number || '51997004459').replace(/\D/g, '');
+    const supportPhoneDigits = String(storeSetting.whatsapp_phone_number || '51997004458').replace(/\D/g, '');
     const supportWhatsappHref = `https://wa.me/${supportPhoneDigits.startsWith('55') ? supportPhoneDigits : `55${supportPhoneDigits}`}?text=${encodeURIComponent(
         'Olá, preciso de ajuda com o painel Pedido Feito.'
     )}`;

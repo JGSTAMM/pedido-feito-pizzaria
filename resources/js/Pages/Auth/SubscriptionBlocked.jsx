@@ -6,7 +6,7 @@ import AuthSplitShell from './AuthSplitShell';
 export default function SubscriptionBlocked({
     tenant = {},
     invoice = {},
-    supportWhatsapp = '5551997004459',
+    supportWhatsapp = '5551997004458',
     hasMercadoPago = false,
     storeName = 'Pedido Feito',
 }) {

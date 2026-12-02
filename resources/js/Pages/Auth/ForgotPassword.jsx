@@ -5,7 +5,7 @@ import { formatPhoneMask } from '@/utils/phoneMask';
 
 export default function ForgotPassword({
     storeName = 'Pedido Feito',
-    supportWhatsapp = '5551997004459',
+    supportWhatsapp = '5551997004458',
     status = null,
 }) {
     const [loginMode, setLoginMode] = useState('email');
@@ -129,7 +129,7 @@ export default function ForgotPassword({
                                         type="tel"
                                         value={data.phone}
                                         onChange={(e) => setData('phone', formatPhoneMask(e.target.value))}
-                                        placeholder="(51) 99700-4459"
+                                        placeholder="(51) 99700-4458"
                                         required
                                         autoFocus
                                         className="w-full h-11 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-[#14141B] pl-10 pr-4 text-sm text-slate-900 dark:text-white outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20"

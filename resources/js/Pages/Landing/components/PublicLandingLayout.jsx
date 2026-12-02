@@ -439,7 +439,8 @@ export default function PublicLandingLayout({
                                 • CONTATO &amp; ACESSO
                             </p>
                             <p className="text-white/75">Torres, Rio Grande do Sul - BR</p>
-                            <p className="text-white/75">+55 (51) 99700-4459</p>
+                            <a href="tel:+5551997004458" className="block text-white/75 hover:text-white">+55 (51) 99700-4458</a>
+                            <a href="https://share.google/lkUcH95lusGhLCYgf" target="_blank" rel="noopener noreferrer" className="block text-white/75 hover:text-white">Perfil no Google</a>
                             <Link href="/menu" className="block text-purple-300 hover:text-white pt-1">
                                 Cardápio Demonstração
                             </Link>

@@ -674,7 +674,7 @@ class SaasAdminController extends Controller
 
         $openInvoice = $this->resolveOrCreateCurrentInvoice($tenant);
         $storeSetting = StoreSetting::current();
-        $digits = preg_replace('/\D+/', '', (string) ($storeSetting->whatsapp_phone_number ?: '51997004459'));
+        $digits = preg_replace('/\D+/', '', (string) ($storeSetting->whatsapp_phone_number ?: '51997004458'));
         $supportWhatsapp = str_starts_with((string) $digits, '55') ? $digits : '55'.$digits;
         $hasMercadoPago = trim((string) (config('services.mercadopago.access_token') ?: $storeSetting->mercadopago_access_token ?: '')) !== '';
 

@@ -9,7 +9,7 @@ export default function AuthSplitShell({
     headTitle,
     headDescription,
     storeName = 'Pedido Feito',
-    supportWhatsapp = '5551997004459',
+    supportWhatsapp = '5551997004458',
     partnerTestimonial = null,
     children,
 }) {
@@ -24,7 +24,7 @@ export default function AuthSplitShell({
     const supportMessage = encodeURIComponent(
         `Olá! Preciso de ajuda para acessar minha conta no painel ${storeName} (Pedido Feito).`
     );
-    const supportWhatsappUrl = `https://wa.me/${String(supportWhatsapp).replace(/\D/g, '') || '5551997004459'}?text=${supportMessage}`;
+    const supportWhatsappUrl = `https://wa.me/${String(supportWhatsapp).replace(/\D/g, '') || '5551997004458'}?text=${supportMessage}`;
 
     return (
         <div className="min-h-screen bg-white text-slate-900 dark:bg-[#0D0D12] dark:text-slate-100 grid grid-cols-1 lg:grid-cols-2 transition-colors">

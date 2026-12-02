@@ -6,7 +6,7 @@ export default function ResetPassword({
     token,
     email = '',
     storeName = 'Pedido Feito',
-    supportWhatsapp = '5551997004459',
+    supportWhatsapp = '5551997004458',
 }) {
     const [showPassword, setShowPassword] = useState(false);
 

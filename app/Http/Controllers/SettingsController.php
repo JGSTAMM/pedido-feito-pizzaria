@@ -425,7 +425,7 @@ class SettingsController extends Controller
         $settings = StoreSetting::firstOrCreate([], ['store_name' => 'Pedido Feito', 'is_open' => true]);
 
         if ($provider === 'whatsapp') {
-            $phone = $request->input('phone') ?: ($settings->whatsapp_phone_number ?: config('services.whatsapp.support_number', '51997004459'));
+            $phone = $request->input('phone') ?: ($settings->whatsapp_phone_number ?: config('services.whatsapp.support_number', '51997004458'));
             $health = $dispatchService->checkChannelHealth($settings);
             $res = $dispatchService->sendMessage(
                 $phone,

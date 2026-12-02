@@ -94,6 +94,8 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
             $graphByType = collect($jsonLd['@graph'])->keyBy('@type');
             $this->assertSame('Pedido Feito', $graphByType['WebSite']['name'] ?? null);
             $this->assertSame('https://www.pedidofeito.tech/icon.png', $graphByType['Organization']['logo']['url'] ?? null);
+            $this->assertSame('+55-51-99700-4458', $graphByType['Organization']['contactPoint']['telephone'] ?? null);
+            $this->assertSame('+55-51-99700-4458', $graphByType['LocalBusiness']['telephone'] ?? null);
             $this->assertContains('https://maps.app.goo.gl/pedidofeito', $graphByType['Organization']['sameAs'] ?? []);
             $this->assertContains('https://www.instagram.com/pedido_feito', $graphByType['Organization']['sameAs'] ?? []);
             $this->assertSame('https://www.pedidofeito.tech/images/og-cover.jpg', $graphByType['WebPage']['primaryImageOfPage']['url'] ?? null);

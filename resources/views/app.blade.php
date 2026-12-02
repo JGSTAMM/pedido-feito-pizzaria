@@ -86,7 +86,7 @@
             'sameAs' => $sameAsUrls ?: null,
             'contactPoint' => [
                 '@type' => 'ContactPoint',
-                'telephone' => '+55-51-99700-4459',
+                'telephone' => '+55-51-99700-4458',
                 'contactType' => 'customer service',
                 'areaServed' => 'BR',
                 'availableLanguage' => ['Portuguese', 'English', 'Spanish'],
@@ -155,7 +155,7 @@
             'name' => 'Pedido Feito — Pixirica Tecnologias',
             'image' => [$ogCover, $ogSquare],
             'url' => $baseUrl . '/',
-            'telephone' => '+55-51-99700-4459',
+            'telephone' => '+55-51-99700-4458',
             'priceRange' => 'R$ 120 - R$ 300',
             'address' => $orgAddress,
             'geo' => [
@@ -446,7 +446,7 @@
                 <h2>Perguntas Frequentes (FAQ)</h2>
                 <p><strong>O Pedido Feito cobra taxa por pedido?</strong> Não. Todos os pedidos no cardápio digital próprio e no WhatsApp têm 0% de comissão.</p>
                 <p><strong>Posso testar grátis antes de assinar?</strong> Sim, são 15 dias grátis sem cartão de crédito e sem multa de cancelamento.</p>
-                <p><strong>Onde fica a sede e qual o contato?</strong> Desenvolvido por Pixirica Tecnologias em Torres - RS, Brasil. Atendimento via WhatsApp: +55 (51) 99700-4459.</p>
+                <p><strong>Onde fica a sede e qual o contato?</strong> Desenvolvido por Pixirica Tecnologias em Torres - RS, Brasil. Atendimento via WhatsApp: +55 (51) 99700-4458.</p>
             </section>
         </noscript>
     @endif

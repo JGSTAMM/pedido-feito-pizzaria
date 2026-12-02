@@ -5,7 +5,7 @@ import { formatPhoneMask } from '@/utils/phoneMask';
 
 export default function Login({
     storeName = 'Pedido Feito',
-    supportWhatsapp = '5551997004459',
+    supportWhatsapp = '5551997004458',
     partnerTestimonial = null,
     isWaiterApp = false,
     status = null,
@@ -158,7 +158,7 @@ export default function Login({
                                         name="phone"
                                         value={data.phone}
                                         onChange={(e) => setData('phone', formatPhoneMask(e.target.value))}
-                                        placeholder="(51) 99700-4459"
+                                        placeholder="(51) 99700-4458"
                                         autoComplete="tel"
                                         required
                                         autoFocus

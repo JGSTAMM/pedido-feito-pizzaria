@@ -778,7 +778,7 @@ export default function Index({ users = [], partners = [], kpis = {}, canManageP
                                         value={userForm.data.phone}
                                         onChange={(e) => userForm.setData('phone', formatPhoneMask(e.target.value))}
                                         className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3.5 text-sm text-white focus:outline-none focus:border-purple-500"
-                                        placeholder="(51) 99700-4459"
+                                        placeholder="(51) 99700-4458"
                                     />
                                     {userForm.errors.phone && <p className="text-red-500 text-xs mt-1">{userForm.errors.phone}</p>}
                                 </div>
