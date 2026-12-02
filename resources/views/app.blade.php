@@ -24,17 +24,17 @@
     $baseUrl = rtrim(config('app.url', 'https://www.pedidofeito.tech'), '/');
     $canonicalUrl = $baseUrl . (request()->getPathInfo() === '/' ? '/' : request()->getPathInfo());
     $seoTitle = $customSeoTitle ?? ($isLandingPage
-        ? 'Sistema para Delivery, Cardápio Digital e IA | Pedido Feito'
+        ? 'Pedido Feito — Sistema de Delivery, Cardápio Digital e IA'
         : ($isAuthPage
             ? 'Entrar no Pedido Feito | Painel Delivery, Salão e IA 2.0'
             : 'Pedido Feito 2.0 | Cardápio Digital Online e Delivery'));
     $seoDescription = $customSeoDescription ?? ($isLandingPage
-        ? 'Sistema para restaurante, pizzaria e delivery próprio com cardápio digital 0% comissão, PDV, salão, KDS e IA no WhatsApp em Torres-RS. Pixirica Tecnologias.'
+        ? 'Pare de pagar 27% em apps! Pedido Feito: cardápio digital 0% comissão, IA no WhatsApp 24h, PDV, salão e KDS. Teste 15 dias grátis! Pixirica Tecnologias.'
         : ($isAuthPage
             ? 'Acesse o painel Pedido Feito por e-mail ou celular para gerenciar delivery, PDV, cozinha, mesas e agentes de IA. Pixirica Tecnologias.'
             : 'Faça seu pedido online pelo Cardápio Digital Pedido Feito com pagamento via PIX instantâneo, entrega rápida, retirada e cashback. Pixirica Tecnologias.'));
     $seoKeywords = $customSeoKeywords ?? ($isLandingPage
-        ? 'sistema para delivery, sistema para restaurante, sistema para pizzaria, cardápio digital sem comissão, pdv frente de caixa, atendimento whatsapp ia, kds cozinha, gestão de salão, torres rs, pixirica tecnologias'
+        ? 'pedido feito, sistema pedido feito, sistema para delivery, sistema para restaurante, sistema para pizzaria, cardápio digital sem comissão, pdv frente de caixa, atendimento whatsapp ia, kds cozinha, gestão de salão, torres rs, pixirica tecnologias'
         : 'cardápio digital online, pedido online pix, delivery pizzaria, entrega rápida, pedido feito 2.0');
     $ogCover = $baseUrl . '/images/og-cover.jpg';
     $ogSquare = $baseUrl . '/images/og-square.jpg';
@@ -48,6 +48,14 @@
     $gbpState = config('services.seo.gbp_state', 'RS');
     $gbpLat = config('services.seo.gbp_lat', '-29.3389');
     $gbpLng = config('services.seo.gbp_lng', '-49.7267');
+    $rawSocialSameAs = (string) config('services.seo.social_same_as', '');
+    $sameAsUrls = array_values(array_unique(array_filter(
+        array_merge(
+            $gbpMapsUrl ? [trim((string) $gbpMapsUrl)] : [],
+            array_map('trim', explode(',', $rawSocialSameAs))
+        ),
+        fn (string $url): bool => $url !== '' && filter_var($url, FILTER_VALIDATE_URL) !== false
+    )));
 
     $orgAddress = array_filter([
         '@type' => 'PostalAddress',
@@ -63,10 +71,19 @@
             '@type' => 'Organization',
             '@id' => $baseUrl . '/#organization',
             'name' => 'Pedido Feito',
-            'alternateName' => 'Pedido Feito 2.0',
+            'alternateName' => ['Pedido Feito 2.0', 'Pedido-Feito', 'pedidofeito.tech'],
             'url' => $baseUrl . '/',
-            'logo' => $baseUrl . '/icon.png',
-            'sameAs' => $gbpMapsUrl ? [$gbpMapsUrl] : null,
+            'logo' => [
+                '@type' => 'ImageObject',
+                '@id' => $baseUrl . '/#logo',
+                'url' => $baseUrl . '/icon.png',
+                'contentUrl' => $baseUrl . '/icon.png',
+                'width' => 512,
+                'height' => 512,
+                'caption' => 'Pedido Feito',
+            ],
+            'image' => [$ogCover, $ogSquare],
+            'sameAs' => $sameAsUrls ?: null,
             'contactPoint' => [
                 '@type' => 'ContactPoint',
                 'telephone' => '+55-51-99700-4459',
@@ -82,7 +99,8 @@
             '@type' => 'WebSite',
             '@id' => $baseUrl . '/#website',
             'url' => $baseUrl . '/',
-            'name' => 'Pedido Feito 2.0 — Sistema de Delivery, Salão e IA',
+            'name' => 'Pedido Feito',
+            'alternateName' => ['Pedido Feito 2.0', 'Pedido-Feito', 'pedidofeito.tech'],
             'inLanguage' => 'pt-BR',
             'potentialAction' => [
                 '@type' => 'SearchAction',
@@ -92,14 +110,50 @@
             'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
             'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
         ],
+        [
+            '@type' => 'WebPage',
+            '@id' => $canonicalUrl . '#webpage',
+            'url' => $canonicalUrl,
+            'name' => $seoTitle,
+            'description' => $seoDescription,
+            'inLanguage' => 'pt-BR',
+            'isPartOf' => ['@id' => $baseUrl . '/#website'],
+            'about' => ['@id' => $baseUrl . '/#organization'],
+            'thumbnailUrl' => $ogSquare,
+            'primaryImageOfPage' => [
+                '@type' => 'ImageObject',
+                '@id' => $canonicalUrl . '#primaryimage',
+                'url' => $ogCover,
+                'contentUrl' => $ogCover,
+                'width' => 1200,
+                'height' => 630,
+                'caption' => 'Pedido Feito — Sistema de Delivery 0% Comissão, Cardápio Digital, Salão, PDV e IA no WhatsApp',
+            ],
+            'image' => [
+                [
+                    '@type' => 'ImageObject',
+                    'url' => $ogCover,
+                    'width' => 1200,
+                    'height' => 630,
+                ],
+                [
+                    '@type' => 'ImageObject',
+                    'url' => $ogSquare,
+                    'width' => 600,
+                    'height' => 600,
+                ],
+            ],
+            'creator' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+            'publisher' => ['@type' => 'Organization', 'name' => 'Pixirica Tecnologias'],
+        ],
     ];
 
     if ($isLandingPage) {
         $graphNodes[] = array_filter([
             '@type' => 'LocalBusiness',
             '@id' => $baseUrl . '/#localbusiness',
-            'name' => 'Pedido Feito 2.0 — Pixirica Tecnologias',
-            'image' => $ogCover,
+            'name' => 'Pedido Feito — Pixirica Tecnologias',
+            'image' => [$ogCover, $ogSquare],
             'url' => $baseUrl . '/',
             'telephone' => '+55-51-99700-4459',
             'priceRange' => 'R$ 120 - R$ 300',
@@ -128,11 +182,12 @@
         $graphNodes[] = [
             '@type' => 'SoftwareApplication',
             '@id' => $baseUrl . '/#software',
-            'name' => 'Pedido Feito 2.0',
+            'name' => 'Pedido Feito',
+            'alternateName' => 'Pedido Feito 2.0',
             'applicationCategory' => 'BusinessApplication',
             'operatingSystem' => 'Web, Windows, Linux, Android, iOS',
             'url' => $baseUrl . '/',
-            'image' => $ogCover,
+            'image' => [$ogCover, $ogSquare],
             'featureList' => 'Cardápio Digital Próprio 0% Comissão, Atendimento WhatsApp 24h com IA, PDV Frente de Caixa, Mapa de Salão e QR Mesa, App Garçom, KDS Cozinha, Despacho GPS Motoboys, Blindagem de Caixa Box Lock, Calculadora CMV, Cashback e Cupons, Integração PIX Mercado Pago e iFood',
             'offers' => [
                 '@type' => 'AggregateOffer',
@@ -220,6 +275,10 @@
             ],
         ];
     }
+    $jsonLdPayload = json_encode([
+        '@context' => 'https://schema.org',
+        '@graph' => $graphNodes,
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
 @endphp
 <!DOCTYPE html>
 <html class="dark" lang="pt-BR">
@@ -270,10 +329,12 @@
         <meta name="geo.position" content="{{ $gbpLat }};{{ $gbpLng }}" />
         <meta name="ICBM" content="{{ $gbpLat }}, {{ $gbpLng }}" />
 
-        {{-- OpenGraph (WhatsApp / Instagram / Facebook / LinkedIn) --}}
+        {{-- OpenGraph (WhatsApp / Instagram / Facebook / LinkedIn) & SERP Thumbnail --}}
+        <meta name="thumbnail" content="{{ $ogSquare }}" />
+        <link rel="image_src" href="{{ $ogCover }}" />
         <meta property="og:type" content="website" />
         <meta property="og:locale" content="pt_BR" />
-        <meta property="og:site_name" content="Pedido Feito 2.0" />
+        <meta property="og:site_name" content="Pedido Feito" />
         <meta property="og:title" content="{{ $seoTitle }}" />
         <meta property="og:description" content="{{ $seoDescription }}" />
         <meta property="og:url" content="{{ $canonicalUrl }}" />
@@ -294,11 +355,13 @@
         <meta name="twitter:image" content="{{ $ogCover }}" />
     @endif
 
-    {{-- Favicons & PWA Manifest --}}
-    <link rel="icon" href="/favicon.ico?v=4" sizes="any" />
-    <link rel="icon" href="/icon.png?v=4" type="image/png" />
-    <link rel="shortcut icon" href="/favicon.ico?v=4" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4" />
+    {{-- Favicons & PWA Manifest (Clean stable URLs, 48px multiples for Google Favicon Crawler) --}}
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon-48x48.png" type="image/png" sizes="48x48" />
+    <link rel="icon" href="/favicon-192x192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="/icon.png" type="image/png" sizes="512x512" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="{{ $manifestHref }}" />
     <meta name="theme-color" content="{{ $themeColor }}" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -344,12 +407,7 @@
     @endif
 
     @if ($isPublicMenu)
-        <script type="application/ld+json">
-        {!! json_encode([
-            '@context' => 'https://schema.org',
-            '@graph' => $graphNodes,
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
-        </script>
+        <script type="application/ld+json">{!! $jsonLdPayload !!}</script>
     @endif
 
     @viteReactRefresh
@@ -361,7 +419,8 @@
     @if ($isPublicMenu)
         <noscript>
             <section aria-label="Informações do Pedido Feito">
-                <h1>Pedido Feito 2.0 — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA</h1>
+                <h1>Pedido Feito — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA</h1>
+                <img src="/images/og-cover.jpg" width="1200" height="630" alt="Pedido Feito — Sistema de Delivery 0% Comissão, Cardápio Digital, PDV, Salão e IA no WhatsApp" />
                 <p>Plataforma completa para restaurantes, pizzarias, hamburguerias e lanchonetes operarem com canal próprio de vendas (0% de comissão), atendimento automatizado no WhatsApp 24h com IA, PDV frente de caixa, mapa visual de salão com QR Code por mesa, App do Garçom, monitor de cozinha KDS, despacho com GPS para motoboys, blindagem financeira de caixa (Box Lock) e calculadora de CMV.</p>
                 <h2>Principais Recursos do Sistema para Restaurantes e Pizzarias</h2>
                 <ul>

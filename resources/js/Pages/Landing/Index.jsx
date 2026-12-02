@@ -79,7 +79,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                 <div className="flex flex-wrap items-center justify-center gap-2">
                     <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F4F5F7] dark:bg-white/5 border border-black/8 dark:border-white/10 text-[11px] font-mono uppercase tracking-wider text-black/70 dark:text-slate-300">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] animate-ping" />
-                        SISTEMA DE DELIVERY, SALÃO &amp; IA SEM COMISSÃO
+                        PEDIDO FEITO • SISTEMA DE DELIVERY, SALÃO &amp; IA SEM COMISSÃO
                     </span>
                     <button
                         type="button"
@@ -98,7 +98,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                         className="space-y-5 max-w-3xl lg:text-left text-center"
                     >
                         <h1 className="text-4xl sm:text-5xl lg:text-[60px] font-bold tracking-[-0.035em] leading-[1.04]">
-                            O sistema de delivery e salão{' '}
+                            Pedido Feito: o delivery e salão{' '}
                             <span className="font-editorial italic text-[#7C3AED] font-medium">
                                 evoluiu.
                             </span>{' '}
@@ -167,7 +167,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                 className="w-44 h-44 sm:w-52 sm:h-52 relative z-10"
                             />
                             <span className="relative z-10 mt-1 px-3 py-0.5 rounded-full bg-[#111018]/90 border border-purple-400/30 text-[10px] font-mono font-bold uppercase tracking-widest text-purple-200 shadow-sm">
-                                PEDIDO-FEITO • 0% TAXA
+                                PEDIDO FEITO • 0% TAXA
                             </span>
                         </div>
                     </div>

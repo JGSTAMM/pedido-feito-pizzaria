@@ -110,6 +110,7 @@ return [
         'gbp_state' => env('GOOGLE_BUSINESS_STATE', 'RS'),
         'gbp_lat' => env('GOOGLE_BUSINESS_LAT', '-29.3389'),
         'gbp_lng' => env('GOOGLE_BUSINESS_LNG', '-49.7267'),
+        'social_same_as' => env('SEO_SOCIAL_SAME_AS'),
     ],
 
 ];

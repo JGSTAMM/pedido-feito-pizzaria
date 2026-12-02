@@ -1,6 +1,6 @@
-# Pedido Feito 2.0 — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA
+# Pedido Feito — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA
 
-> Plataforma SaaS multi-tenant para restaurantes, pizzarias, hamburguerias e delivery com cardápio digital próprio (0% de comissão), atendimento automatizado por IA no WhatsApp 24h, PDV frente de caixa com blindagem (Box Lock), mapa de salão, App do Garçom, KDS na cozinha, despacho GPS para motoboys e calculadora de CMV — desenvolvida por Pixirica Tecnologias.
+> Plataforma Pedido Feito (Pedido Feito 2.0): sistema SaaS multi-tenant para restaurantes, pizzarias, hamburguerias e delivery com cardápio digital próprio (0% de comissão), atendimento automatizado por IA no WhatsApp 24h, PDV frente de caixa com blindagem (Box Lock), mapa de salão, App do Garçom, KDS na cozinha, despacho GPS para motoboys e calculadora de CMV — desenvolvida por Pixirica Tecnologias.
 
 ## Proposta de Valor
 - Canal próprio de vendas com 0% de comissão por pedido, substituindo taxas de 12% a 27% dos marketplaces.

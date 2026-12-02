@@ -75,9 +75,9 @@ class LandingController extends Controller
 
     public const PAGE_SEO = [
         'home' => [
-            'title' => 'Sistema para Delivery, Cardápio Digital e IA | Pedido Feito',
-            'description' => 'Sistema para restaurante, pizzaria e delivery próprio com cardápio digital 0% comissão, PDV, salão, KDS e IA no WhatsApp em Torres-RS. Pixirica Tecnologias.',
-            'keywords' => 'sistema para delivery, sistema para restaurante, sistema para pizzaria, cardápio digital sem comissão, pdv frente de caixa restaurante, atendimento whatsapp ia, kds cozinha, gestão de salão qr mesa, calculadora cmv, torres rs, pixirica tecnologias',
+            'title' => 'Pedido Feito — Sistema de Delivery, Cardápio Digital e IA',
+            'description' => 'Pare de pagar 27% em apps! Pedido Feito: cardápio digital 0% comissão, IA no WhatsApp 24h, PDV, salão e KDS. Teste 15 dias grátis! Pixirica Tecnologias.',
+            'keywords' => 'pedido feito, sistema pedido feito, sistema para delivery, sistema para restaurante, sistema para pizzaria, cardápio digital sem comissão, pdv frente de caixa restaurante, atendimento whatsapp ia, kds cozinha, gestão de salão qr mesa, calculadora cmv, torres rs, pixirica tecnologias',
         ],
         'plans' => [
             'title' => 'Preços e Plano Único Sem Comissão | Pedido Feito 2.0 Brasil',

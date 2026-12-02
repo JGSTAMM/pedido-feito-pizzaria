@@ -19,6 +19,7 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
             'services.seo.google_site_verification' => 'test_gsc_token_123',
             'services.seo.ga4_measurement_id' => 'G-TEST123456',
             'services.seo.gbp_maps_url' => 'https://maps.app.goo.gl/pedidofeito',
+            'services.seo.social_same_as' => 'https://www.instagram.com/pedido_feito',
         ]);
 
         $routes = [
@@ -58,19 +59,47 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
             $this->assertGreaterThanOrEqual(120, $descLen, "Description too short ({$descLen}) on {$route}: {$desc}");
             $this->assertLessThanOrEqual(160, $descLen, "Description too long ({$descLen}) on {$route}: {$desc}");
 
-            // Canonical, hreflang, Geo-SEO, OpenGraph, Search Console, GA4 & Pixirica attribution
+            // Canonical, hreflang, Geo-SEO, OpenGraph, SERP Thumbnail, Favicons, Search Console, GA4 & Pixirica attribution
             $expectedCanonical = 'https://www.pedidofeito.tech'.($route === '/' ? '/' : $route);
             $this->assertStringContainsString("<link rel=\"canonical\" href=\"{$expectedCanonical}\" />", $html);
             $this->assertStringContainsString("<link rel=\"alternate\" hreflang=\"pt-BR\" href=\"{$expectedCanonical}\" />", $html);
             $this->assertStringContainsString('<meta name="geo.region" content="BR-RS" />', $html);
             $this->assertStringContainsString('<meta name="google-site-verification" content="test_gsc_token_123" />', $html);
             $this->assertStringContainsString('https://www.googletagmanager.com/gtag/js?id=G-TEST123456', $html);
+            $this->assertStringContainsString('<meta property="og:site_name" content="Pedido Feito" />', $html);
+            $this->assertStringContainsString('<meta name="thumbnail" content="https://www.pedidofeito.tech/images/og-square.jpg" />', $html);
+            $this->assertStringContainsString('<link rel="image_src" href="https://www.pedidofeito.tech/images/og-cover.jpg" />', $html);
+            $this->assertStringContainsString('<link rel="icon" href="/favicon.ico" sizes="48x48" />', $html);
+            $this->assertStringContainsString('<link rel="icon" href="/favicon-48x48.png" type="image/png" sizes="48x48" />', $html);
+            $this->assertStringContainsString('<link rel="icon" href="/favicon-192x192.png" type="image/png" sizes="192x192" />', $html);
             $this->assertStringContainsString('https://www.pedidofeito.tech/images/og-cover.jpg', $html);
             $this->assertStringContainsString('https://www.pedidofeito.tech/images/og-square.jpg', $html);
             $this->assertStringContainsString('Pixirica Tecnologias', $html);
-            $this->assertStringContainsString('"@type":"LocalBusiness"', $html);
-            $this->assertStringContainsString('"@type":"FAQPage"', $html);
-            $this->assertStringContainsString('https://maps.app.goo.gl/pedidofeito', $html);
+            $this->assertStringNotContainsString('<?php', $html);
+
+            if ($route === '/') {
+                $this->assertStringStartsWith('Pedido Feito', $title);
+                $csp = (string) $response->headers->get('Content-Security-Policy');
+                $this->assertStringContainsString('https://www.googletagmanager.com', $csp);
+            }
+
+            // Strict JSON-LD parsing — guards against Laravel Blade @context directive corruption
+            $this->assertMatchesRegularExpression('/<script type="application\/ld\+json">(.*?)<\/script>/s', $html);
+            preg_match('/<script type="application\/ld\+json">(.*?)<\/script>/s', $html, $jsonLdMatch);
+            $jsonLd = json_decode(trim($jsonLdMatch[1] ?? ''), true);
+            $this->assertIsArray($jsonLd, "Invalid JSON-LD on {$route}");
+            $this->assertSame('https://schema.org', $jsonLd['@context'] ?? null, "Corrupted @context on {$route}");
+            $this->assertIsArray($jsonLd['@graph'] ?? null);
+
+            $graphByType = collect($jsonLd['@graph'])->keyBy('@type');
+            $this->assertSame('Pedido Feito', $graphByType['WebSite']['name'] ?? null);
+            $this->assertSame('https://www.pedidofeito.tech/icon.png', $graphByType['Organization']['logo']['url'] ?? null);
+            $this->assertContains('https://maps.app.goo.gl/pedidofeito', $graphByType['Organization']['sameAs'] ?? []);
+            $this->assertContains('https://www.instagram.com/pedido_feito', $graphByType['Organization']['sameAs'] ?? []);
+            $this->assertSame('https://www.pedidofeito.tech/images/og-cover.jpg', $graphByType['WebPage']['primaryImageOfPage']['url'] ?? null);
+            $this->assertSame('https://www.pedidofeito.tech/images/og-square.jpg', $graphByType['WebPage']['thumbnailUrl'] ?? null);
+            $this->assertArrayHasKey('LocalBusiness', $graphByType);
+            $this->assertArrayHasKey('FAQPage', $graphByType);
         }
     }
 
@@ -133,8 +162,15 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
         $this->assertStringContainsString('Pixirica Tecnologias', file_get_contents(public_path('llms-full.txt')));
 
         $this->assertFileExists(public_path('favicon.ico'));
+        $this->assertFileExists(public_path('favicon-48x48.png'));
+        $this->assertFileExists(public_path('favicon-192x192.png'));
         $this->assertFileExists(public_path('icon.png'));
         $this->assertFileExists(public_path('apple-touch-icon.png'));
+
+        $fav48 = getimagesize(public_path('favicon-48x48.png'));
+        $fav192 = getimagesize(public_path('favicon-192x192.png'));
+        $this->assertSame([48, 48], [$fav48[0], $fav48[1]]);
+        $this->assertSame([192, 192], [$fav192[0], $fav192[1]]);
 
         $ogCover = public_path('images/og-cover.jpg');
         $ogSquare = public_path('images/og-square.jpg');
