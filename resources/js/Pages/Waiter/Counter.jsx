@@ -452,7 +452,7 @@ export default function Counter({
                                         <span className="material-symbols-outlined text-[20px]">add</span>
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-white font-bold text-sm truncate">{item.name}</p>
+                                        <p className="text-white font-bold text-sm leading-snug break-words">{item.name}</p>
                                         <p className="text-text-muted text-xs">{item.category}</p>
                                     </div>
                                     <div className="bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 shrink-0">
@@ -537,7 +537,7 @@ export default function Counter({
                             {cart.map((item) => (
                                 <div key={item.key} className="bg-surface border border-border-subtle rounded-xl p-3 flex items-center justify-between gap-2">
                                     <div className="min-w-0 flex-1">
-                                        <p className="text-sm font-bold text-white truncate">{item.name}</p>
+                                        <p className="text-sm font-bold text-white leading-snug break-words">{item.name}</p>
                                         {item.description && (
                                             <p className="text-xs text-primary/90 leading-snug">{item.description}</p>
                                         )}

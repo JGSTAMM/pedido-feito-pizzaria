@@ -4,6 +4,25 @@ import { norm } from '@/utils/normalize';
 import { extractFlavorIngredients } from '@/utils/pizzaIngredients';
 
 const BORDER_PRICE = 20.00;
+const SWEET_FLAVOR_HINTS = [
+    'doce', 'chocolate', 'nutella', 'morango', 'banana', 'prestigio',
+    'romeu', 'brigadeiro', 'sensacao', 'confete', 'm&m', 'beijinho', 'pacoca', 'banoffee',
+];
+
+function isSweetFlavor(flavor) {
+    const cat = norm(flavor?.flavor_category || '');
+    if (cat === 'doce' || cat === 'sweet') return true;
+    if (cat === 'salgada' || cat === 'tradicional' || cat === 'especial') return false;
+    const name = norm(flavor?.name || '');
+    return SWEET_FLAVOR_HINTS.some((hint) => name.includes(hint));
+}
+
+function getFlavorIngredientsPreview(flavor) {
+    const raw = String(flavor?.ingredients || flavor?.description || '').trim();
+    if (raw) return raw;
+    const extracted = extractFlavorIngredients(flavor);
+    return extracted.length > 0 ? extracted.join(', ') : '';
+}
 
 /**
  * Calculate pizza price mirroring PizzaPriceService exactly.
@@ -42,6 +61,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
     const [selectedFlavors, setSelectedFlavors] = useState([]);
     const [selectedBorder, setSelectedBorder] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
+    const [flavorFilter, setFlavorFilter] = useState('all');
     const [observation, setObservation] = useState('');
     
     // Sub-modals states
@@ -49,6 +69,8 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
     const [editingFlavorIndex, setEditingFlavorIndex] = useState(null);
     const [tempExcluded, setTempExcluded] = useState(new Set());
     const [viewingInfoFlavor, setViewingInfoFlavor] = useState(null);
+    const [inspectedFlavorIds, setInspectedFlavorIds] = useState(() => new Set());
+    const [lastInspectedFlavorId, setLastInspectedFlavorId] = useState(null);
     
     // Track if the smart shortcut flavor has been processed
     const [consumedInitialFlavor, setConsumedInitialFlavor] = useState(false);
@@ -69,11 +91,33 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
         [selectedSize, selectedFlavors, selectedBorder]
     );
 
+    const hasSweetAndSavory = useMemo(() => {
+        let hasSweet = false;
+        let hasSavory = false;
+        for (const f of pizzaFlavors) {
+            if (isSweetFlavor(f)) hasSweet = true;
+            else hasSavory = true;
+            if (hasSweet && hasSavory) return true;
+        }
+        return false;
+    }, [pizzaFlavors]);
+
     const filteredFlavors = useMemo(() => {
-        if (!searchTerm.trim()) return pizzaFlavors;
-        const t = norm(searchTerm);
-        return pizzaFlavors.filter(f => norm(f.name).includes(t));
-    }, [pizzaFlavors, searchTerm]);
+        let list = pizzaFlavors;
+
+        if (flavorFilter === 'doce') {
+            list = list.filter((f) => isSweetFlavor(f));
+        } else if (flavorFilter === 'salgada') {
+            list = list.filter((f) => !isSweetFlavor(f));
+        }
+
+        if (!searchTerm.trim()) return list;
+        const term = norm(searchTerm);
+        return list.filter((f) => {
+            const haystack = `${norm(f.name)} ${norm(f.ingredients)} ${norm(f.description)}`;
+            return haystack.includes(term);
+        });
+    }, [pizzaFlavors, searchTerm, flavorFilter]);
 
     const flavorIngredientsToToggle = useMemo(
         () => extractFlavorIngredients(customizingFlavor),
@@ -87,11 +131,14 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
         setSelectedFlavors([]);
         setSelectedBorder(null);
         setSearchTerm('');
+        setFlavorFilter('all');
         setObservation('');
         setCustomizingFlavor(null);
         setEditingFlavorIndex(null);
         setTempExcluded(new Set());
         setViewingInfoFlavor(null);
+        setInspectedFlavorIds(new Set());
+        setLastInspectedFlavorId(null);
     };
 
     const handleClose = () => {
@@ -99,10 +146,24 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
         onClose();
     };
 
+    const handleInspectFlavor = (flavor) => {
+        setViewingInfoFlavor(flavor);
+        setLastInspectedFlavorId(flavor.id);
+        setInspectedFlavorIds((prev) => {
+            const next = new Set(prev);
+            next.add(flavor.id);
+            return next;
+        });
+    };
+
     const handleSelectSize = (size) => {
         setSelectedSize(size);
         setSelectedFlavors([]);
         setSelectedBorder(null); // Reset border on size change
+        setFlavorFilter('all');
+        setSearchTerm('');
+        setInspectedFlavorIds(new Set());
+        setLastInspectedFlavorId(null);
         setStep(2);
         
         if (initialFlavor && !consumedInitialFlavor) {
@@ -283,17 +344,54 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                     </span>
                                 </div>
                                 {/* Search */}
-                                <div className="relative w-full sm:w-auto flex-1 max-w-[280px]">
+                                <div className="relative w-full sm:w-auto flex-1 sm:max-w-[300px]">
                                     <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-[18px]">search</span>
                                     <input
                                         type="text"
-                                        placeholder="Buscar sabor..."
+                                        placeholder="Buscar sabor ou ingrediente..."
                                         value={searchTerm}
                                         onChange={e => setSearchTerm(e.target.value)}
-                                        className="w-full bg-surface border border-border-subtle rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-text-muted/50 focus:outline-none focus:border-primary/50 transition-all"
+                                        className="w-full bg-surface border border-border-subtle rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-text-muted/50 focus:outline-none focus:border-primary/50 transition-all"
                                     />
+                                    {searchTerm && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSearchTerm('')}
+                                            aria-label="Limpar busca de sabor"
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 size-6 rounded-full flex items-center justify-center text-text-muted hover:text-white hover:bg-white/10 transition-colors"
+                                        >
+                                            <span className="material-symbols-outlined text-[16px]">close</span>
+                                        </button>
+                                    )}
                                 </div>
                             </div>
+
+                            {/* Quick Type Filters (Salgadas / Doces) */}
+                            {hasSweetAndSavory && (
+                                <div className="flex gap-2 mb-4 overflow-x-auto scrollbar-hide pb-0.5">
+                                    {[
+                                        { id: 'all', label: 'Todos' },
+                                        { id: 'salgada', label: 'Salgadas' },
+                                        { id: 'doce', label: 'Doces' },
+                                    ].map((tab) => {
+                                        const active = flavorFilter === tab.id;
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                onClick={() => setFlavorFilter(tab.id)}
+                                                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border cursor-pointer ${
+                                                    active
+                                                        ? 'bg-primary/15 text-primary border-primary/35'
+                                                        : 'bg-surface text-text-muted border-border-subtle hover:bg-surface-hover hover:text-white'
+                                                }`}
+                                            >
+                                                {tab.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
                             {/* Selected Flavors Chips */}
                             {selectedFlavors.length > 0 && (
@@ -323,44 +421,80 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                             )}
 
                             {/* Flavor Grid */}
-                            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                                {filteredFlavors.map(flavor => {
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                                {filteredFlavors.length === 0 ? (
+                                    <div className="col-span-full py-10 text-center bg-surface border border-border-subtle rounded-2xl">
+                                        <span className="material-symbols-outlined text-4xl text-text-muted/50 mb-2">search_off</span>
+                                        <p className="text-sm text-text-muted font-medium">Nenhum sabor encontrado para "{searchTerm}".</p>
+                                    </div>
+                                ) : filteredFlavors.map(flavor => {
                                     const isSelected = selectedFlavors.some(f => f.id === flavor.id);
                                     const isFull = selectedFlavors.length >= maxFlavors && !isSelected;
+                                    const isInspected = inspectedFlavorIds.has(flavor.id);
+                                    const isLastInspected = lastInspectedFlavorId === flavor.id;
+                                    const ingredientsPreview = getFlavorIngredientsPreview(flavor);
 
                                     return (
-                                        <button
+                                        <div
                                             key={flavor.id}
-                                            onClick={() => !isFull && toggleFlavor(flavor)}
-                                            disabled={isFull}
-                                            className={`relative bg-surface border rounded-2xl p-4 text-left transition-all ${isSelected
-                                                ? 'border-primary shadow-[0_0_15px_rgba(139,92,246,0.15)] bg-primary/5'
-                                                : isFull
-                                                    ? 'border-border-subtle opacity-40 cursor-not-allowed'
-                                                    : 'border-border-subtle hover:border-primary/30 hover:bg-surface-hover cursor-pointer'
-                                                }`}
+                                            data-flavor-card={flavor.id}
+                                            className={`relative flex items-start gap-2.5 bg-surface border rounded-2xl p-3.5 sm:p-4 transition-all ${
+                                                isSelected
+                                                    ? 'border-primary shadow-[0_0_15px_rgba(139,92,246,0.15)] bg-primary/5'
+                                                    : isFull
+                                                        ? 'border-border-subtle opacity-40'
+                                                        : isLastInspected
+                                                            ? 'border-primary/60 ring-2 ring-primary/35 hover:bg-surface-hover'
+                                                            : 'border-border-subtle hover:border-primary/30 hover:bg-surface-hover'
+                                            }`}
                                         >
-                                            <div className="absolute top-2 right-2 flex gap-1 z-10">
-                                                <div 
-                                                    onClick={(e) => { e.stopPropagation(); setViewingInfoFlavor(flavor); }} 
-                                                    className="size-7 rounded-full bg-white/5 border border-white/5 text-text-muted hover:text-white hover:bg-white/10 flex items-center justify-center transition-all shadow-sm"
-                                                    title="Ver Ingredientes"
-                                                >
-                                                    <span className="material-symbols-outlined text-[16px]">info</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => !isFull && toggleFlavor(flavor)}
+                                                disabled={isFull}
+                                                className="flex-1 min-w-0 text-left flex flex-col gap-1 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                                <div className="flex items-start gap-2 flex-wrap">
+                                                    <h4 className="text-white font-semibold text-sm sm:text-[15px] leading-snug break-words">
+                                                        {flavor.name}
+                                                    </h4>
+                                                    {isInspected && !isSelected && (
+                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/25 text-[10px] font-bold uppercase tracking-wide shrink-0">
+                                                            Visto
+                                                        </span>
+                                                    )}
                                                 </div>
+                                                {ingredientsPreview && (
+                                                    <p className="text-xs text-text-muted leading-snug line-clamp-2">
+                                                        {ingredientsPreview}
+                                                    </p>
+                                                )}
+                                                <p className="text-emerald-700 dark:text-emerald-400 font-bold text-[13px] mt-0.5 font-mono">
+                                                    {formatBRL(flavor.price)}
+                                                </p>
+                                            </button>
+
+                                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleInspectFlavor(flavor)}
+                                                    aria-label={`Ver ingredientes de ${flavor.name}`}
+                                                    title="Ver Ingredientes"
+                                                    className={`size-8 rounded-full border flex items-center justify-center transition-all shadow-sm cursor-pointer ${
+                                                        isInspected
+                                                            ? 'bg-primary/15 border-primary/40 text-primary'
+                                                            : 'bg-white/5 border-white/10 text-text-muted hover:text-white hover:bg-white/10'
+                                                    }`}
+                                                >
+                                                    <span className="material-symbols-outlined text-[17px]">info</span>
+                                                </button>
                                                 {isSelected && (
                                                     <div className="pf-keep-white size-7 rounded-full bg-primary flex items-center justify-center shadow-[0_0_10px_rgba(139,92,246,0.5)]">
                                                         <span className="material-symbols-outlined text-[16px] text-white">check</span>
                                                     </div>
                                                 )}
                                             </div>
-                                            <div className="flex items-center gap-3">
-                                                <div className="flex-1 min-w-0">
-                                                    <h4 className="text-white font-semibold text-sm truncate pr-14 leading-relaxed mb-0.5">{flavor.name}</h4>
-                                                    <p className="text-emerald-700 dark:text-emerald-400 font-bold text-[13px] mt-1 font-mono">{formatBRL(flavor.price)}</p>
-                                                </div>
-                                            </div>
-                                        </button>
+                                        </div>
                                     );
                                 })}
                             </div>
@@ -452,7 +586,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                                     {selectedBorder?.id === border.id && <div className="w-2.5 h-2.5 rounded-full bg-primary" />}
                                                 </div>
                                                 <div className="flex-1 min-w-0">
-                                                    <p className="text-white font-bold text-sm truncate">{border.name}</p>
+                                                    <p className="text-white font-bold text-sm leading-snug break-words">{border.name}</p>
                                                     <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono font-bold mt-0.5">+ {formatBRL(border.price)}</p>
                                                 </div>
                                             </div>
@@ -578,25 +712,68 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                     </div>
                 )}
 
-                {/* ─── Info Modal (read-only) ─── */}
-                {viewingInfoFlavor && (
-                    <div className="absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setViewingInfoFlavor(null)}>
-                        <div className="bg-surface border border-border-subtle rounded-3xl p-6 w-full max-w-md shadow-2xl animate-scale-in" onClick={e => e.stopPropagation()}>
-                            <div className="flex items-start justify-between mb-4">
-                                <h3 className="text-lg font-bold text-white leading-tight pr-4">{viewingInfoFlavor.name}</h3>
-                                <button onClick={() => setViewingInfoFlavor(null)} className="size-8 rounded-full bg-white/5 text-text-muted hover:text-white hover:bg-white/10 flex items-center justify-center shrink-0 transition-colors">
-                                    <span className="material-symbols-outlined text-[18px]">close</span>
-                                </button>
-                            </div>
-                            <div className="bg-background-dark p-4 rounded-2xl border border-border-subtle">
-                                <p className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Composição</p>
-                                <p className="text-sm text-white/80 leading-relaxed">
-                                    {viewingInfoFlavor.ingredients || 'Nenhum ingrediente base listado.'}
-                                </p>
+                {/* ─── Info Modal (read-only + quick select) ─── */}
+                {viewingInfoFlavor && (() => {
+                    const alreadySelected = selectedFlavors.some(f => f.id === viewingInfoFlavor.id);
+                    const limitReached = selectedFlavors.length >= maxFlavors && !alreadySelected;
+                    const fullIngredients = getFlavorIngredientsPreview(viewingInfoFlavor) || 'Nenhum ingrediente base listado.';
+
+                    return (
+                        <div className="absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setViewingInfoFlavor(null)}>
+                            <div className="bg-surface border border-border-subtle rounded-3xl p-6 w-full max-w-md shadow-2xl animate-scale-in" onClick={e => e.stopPropagation()}>
+                                <div className="flex items-start justify-between mb-4">
+                                    <div className="pr-4">
+                                        <h3 className="text-lg font-bold text-white leading-snug break-words">{viewingInfoFlavor.name}</h3>
+                                        <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 font-mono mt-1">
+                                            {formatBRL(viewingInfoFlavor.price)}
+                                        </p>
+                                    </div>
+                                    <button type="button" aria-label="Fechar detalhes" onClick={() => setViewingInfoFlavor(null)} className="size-8 rounded-full bg-white/5 text-text-muted hover:text-white hover:bg-white/10 flex items-center justify-center shrink-0 transition-colors">
+                                        <span className="material-symbols-outlined text-[18px]">close</span>
+                                    </button>
+                                </div>
+                                <div className="bg-background-dark p-4 rounded-2xl border border-border-subtle">
+                                    <p className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Composição</p>
+                                    <p className="text-sm text-white/80 leading-relaxed break-words">
+                                        {fullIngredients}
+                                    </p>
+                                </div>
+                                <div className="mt-4 flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewingInfoFlavor(null)}
+                                        className="flex-1 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-border-subtle text-white font-bold text-sm transition-colors cursor-pointer"
+                                    >
+                                        Fechar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={limitReached}
+                                        onClick={() => {
+                                            const flavor = viewingInfoFlavor;
+                                            setViewingInfoFlavor(null);
+                                            toggleFlavor(flavor);
+                                        }}
+                                        className={`flex-[2] py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                            alreadySelected
+                                                ? 'bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-600 dark:text-red-400'
+                                                : 'pf-keep-white bg-primary hover:bg-[#0891b2] text-white shadow-[0_0_15px_rgba(139,92,246,0.25)]'
+                                        }`}
+                                    >
+                                        <span className="material-symbols-outlined text-[18px]">
+                                            {alreadySelected ? 'remove_circle_outline' : 'add_circle_outline'}
+                                        </span>
+                                        {alreadySelected
+                                            ? 'Remover sabor'
+                                            : limitReached
+                                                ? 'Limite atingido'
+                                                : 'Selecionar este sabor'}
+                                    </button>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                )}
+                    );
+                })()}
             </div>
         </div>
     );

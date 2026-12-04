@@ -914,7 +914,7 @@ export default function TableOrderDrawer({
                                             <span className="material-symbols-outlined text-[20px]">add</span>
                                         </div>
                                         <div className="flex-1 min-w-0">
-                                            <p className="text-base text-white font-semibold truncate mb-0.5">{item.name}</p>
+                                            <p className="text-base text-white font-semibold leading-snug break-words mb-0.5">{item.name}</p>
                                             <p className="text-xs text-text-muted">{item.category}</p>
                                         </div>
                                         <div className="bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20 group-hover:bg-emerald-500/20 transition-colors">
