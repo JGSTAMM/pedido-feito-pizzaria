@@ -5,6 +5,7 @@ import MobileLayout from '@/Layouts/MobileLayout';
 import PinDeleteConfirmModal from '@/Components/PinDeleteConfirmModal';
 import ReceiveOrderPaymentModal from '@/Components/ReceiveOrderPaymentModal';
 import ThemeToggle from '@/Components/ThemeToggle';
+import { useOrderChannel } from '@/hooks/useOrderChannel';
 
 const statusConfig = {
     pending: { label: 'Pendente', color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-500/10 border-amber-500/25 dark:border-amber-400/20', icon: 'schedule' },
@@ -15,6 +16,7 @@ const statusConfig = {
 
 export default function Orders({ orders = [], userName = 'Garçom' }) {
     const { flash } = usePage().props;
+    useOrderChannel({ only: ['orders'] });
     const [orderToDelete, setOrderToDelete] = useState(null);
     const [orderToPay, setOrderToPay] = useState(null);
     const [printingOrderId, setPrintingOrderId] = useState(null);
@@ -38,7 +40,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
     };
 
     return (
-        <MobileLayout activeTab="/waiter/orders">
+        <MobileLayout activeTab="/waiter/orders" refreshOnly={['orders']}>
             {/* Header */}
             <div className="sticky top-0 z-20 bg-background-dark/90 backdrop-blur-xl border-b border-border-subtle px-5 py-4">
                 <div className="flex items-center justify-between gap-3">

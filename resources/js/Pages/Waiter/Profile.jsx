@@ -34,7 +34,7 @@ export default function Profile({ user = {} }) {
     };
 
     return (
-        <MobileLayout activeTab="/waiter/profile">
+        <MobileLayout activeTab="/waiter/profile" refreshOnly={['user']}>
             {/* Header */}
             <div className="sticky top-0 z-20 bg-background-dark/90 backdrop-blur-xl border-b border-border-subtle px-5 py-4">
                 <div className="flex items-center justify-between gap-3">

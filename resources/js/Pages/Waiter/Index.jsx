@@ -3,6 +3,7 @@ import MobileLayout from '@/Layouts/MobileLayout';
 import TableOrderDrawer from '@/Pages/Floor/TableOrderDrawer';
 import MascotAnimator from '@/Components/Brand/MascotAnimator';
 import ThemeToggle from '@/Components/ThemeToggle';
+import { useOrderChannel } from '@/hooks/useOrderChannel';
 
 export default function Index({
     tables = [],
@@ -18,6 +19,8 @@ export default function Index({
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
     const lastScrollUpdate = useRef(0);
+
+    useOrderChannel({ only: ['tables', 'stats'] });
 
     // Throttled scroll listener with robust hysteresis
     const handleScroll = useCallback((e) => {
@@ -70,13 +73,14 @@ export default function Index({
 
     return (
     <>
-        <MobileLayout activeTab="/waiter" onScroll={handleScroll}>
+        <MobileLayout activeTab="/waiter" onScroll={handleScroll} refreshOnly={['tables', 'stats']}>
             {/* ─── Header ─── */}
             <div className={`sticky top-0 z-20 bg-background-dark/95 backdrop-blur-xl border-b border-border-subtle transition-shadow duration-500 ease-in-out pt-4 pb-4 ${isScrolled ? 'shadow-2xl' : ''}`}>
                 <div className="px-5">
                     {/* Greeting Section - Stable transitions */}
                     <div 
-                        className={`overflow-hidden transition-[max-height,opacity,margin,transform] duration-500 ease-in-out ${isScrolled ? 'max-h-0 opacity-0 mb-0 -translate-y-2' : 'max-h-40 opacity-100 mb-4 translate-y-0'}`}
+                        data-testid="waiter-greeting-wrapper"
+                        className={`transition-[max-height,opacity,margin,transform] duration-500 ease-in-out ${isScrolled ? 'overflow-hidden max-h-0 opacity-0 mb-0 -translate-y-2' : 'overflow-visible max-h-44 opacity-100 mb-4 translate-y-0'}`}
                     >
                         <div className="flex items-center justify-between pb-1">
                             <div>
@@ -87,9 +91,9 @@ export default function Index({
                                     {userName.split(' ')[0]} <span className="text-primary">👋</span>
                                 </h1>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2.5 pr-2 pt-1.5">
                                 <ThemeToggle compact className="size-10 rounded-xl" />
-                                <div className="size-14 flex items-center justify-center overflow-visible">
+                                <div className="size-14 flex items-center justify-center overflow-visible shrink-0">
                                     <MascotAnimator variant="garcom" className="w-13 h-13" />
                                 </div>
                             </div>

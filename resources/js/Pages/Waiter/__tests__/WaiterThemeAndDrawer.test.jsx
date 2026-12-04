@@ -6,6 +6,10 @@ import WaiterOrders from '../Orders';
 import WaiterProfile from '../Profile';
 
 let currentMockUrl = '/waiter';
+const { routerReloadMock, orderChannelMock } = vi.hoisted(() => ({
+    routerReloadMock: vi.fn((opts) => opts?.onFinish?.()),
+    orderChannelMock: vi.fn(),
+}));
 
 vi.mock('@inertiajs/react', () => ({
     Link: ({ href, children, ...props }) => (
@@ -13,7 +17,7 @@ vi.mock('@inertiajs/react', () => ({
             {children}
         </a>
     ),
-    router: { post: vi.fn(), reload: vi.fn(), visit: vi.fn() },
+    router: { post: vi.fn(), reload: routerReloadMock, visit: vi.fn() },
     usePage: () => ({
         url: currentMockUrl,
         props: {
@@ -63,6 +67,10 @@ vi.mock('@/Components/ReceiptPrint', () => ({
     default: () => null,
 }));
 
+vi.mock('@/hooks/useOrderChannel', () => ({
+    useOrderChannel: (opts) => orderChannelMock(opts),
+}));
+
 function setupMatchMedia(prefersDark = false) {
     const listeners = new Set();
     window.matchMedia = vi.fn().mockImplementation((query) => ({
@@ -81,6 +89,8 @@ describe('Waiter Theme Switching & Light-Mode Drawer Shell', () => {
         document.documentElement.removeAttribute('data-theme');
         document.head.innerHTML = '<meta name="color-scheme" content="light dark" /><meta name="theme-color" content="#8B5CF6" />';
         currentMockUrl = '/waiter';
+        routerReloadMock.mockClear();
+        orderChannelMock.mockClear();
         setupMatchMedia(false);
     });
 
@@ -191,5 +201,57 @@ describe('Waiter Theme Switching & Light-Mode Drawer Shell', () => {
 
         const checkoutHeading = screen.getByText('Finalizar Venda Balcão');
         expect(checkoutHeading.closest('.pf-app-shell')).not.toBeNull();
+    });
+
+    it('keeps mascot greeting wrapper overflow-visible at top and triggers pull-to-refresh and auto-sync on tables', () => {
+        render(
+            <WaiterIndex
+                tables={[{ id: 1, name: 'Mesa 01', seats: 4, status: 'free' }]}
+                stats={{ total: 1, free: 1, occupied: 0 }}
+            />
+        );
+
+        expect(orderChannelMock).toHaveBeenCalledWith(expect.objectContaining({ only: ['tables', 'stats'] }));
+
+        const greetingWrapper = screen.getByTestId('waiter-greeting-wrapper');
+        expect(greetingWrapper.className).toContain('overflow-visible');
+        expect(greetingWrapper.className).not.toContain('overflow-hidden');
+
+        const pullContainer = screen.getByTestId('waiter-pull-container');
+        Object.defineProperty(pullContainer, 'scrollTop', { value: 0, configurable: true });
+
+        fireEvent.touchStart(pullContainer, { touches: [{ clientY: 100 }] });
+        fireEvent.touchMove(pullContainer, { touches: [{ clientY: 160 }] });
+        expect(screen.getByText('Puxe para atualizar')).toBeInTheDocument();
+
+        fireEvent.touchMove(pullContainer, { touches: [{ clientY: 260 }] });
+        expect(screen.getByText('Solte para atualizar')).toBeInTheDocument();
+
+        fireEvent.touchEnd(pullContainer);
+        expect(routerReloadMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                only: ['tables', 'stats'],
+                preserveState: true,
+                preserveScroll: true,
+            })
+        );
+    });
+
+    it('subscribes Waiter Orders to live channel and reloads on app visibility resume', () => {
+        currentMockUrl = '/waiter/orders';
+        render(<WaiterOrders orders={[]} />);
+
+        expect(orderChannelMock).toHaveBeenCalledWith(expect.objectContaining({ only: ['orders'] }));
+
+        Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+        fireEvent(document, new Event('visibilitychange'));
+
+        expect(routerReloadMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                only: ['orders'],
+                preserveState: true,
+                preserveScroll: true,
+            })
+        );
     });
 });

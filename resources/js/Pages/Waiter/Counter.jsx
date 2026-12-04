@@ -311,7 +311,7 @@ export default function Counter({
 
     return (
         <>
-            <MobileLayout activeTab="/waiter/counter">
+            <MobileLayout activeTab="/waiter/counter" refreshOnly={['cashRegisterOpen', 'products', 'pizzaFlavors', 'pizzaSizes', 'categories', 'borderOptions']}>
                 {/* Sticky Header */}
                 <div className="sticky top-0 z-20 bg-background-dark/95 backdrop-blur-xl border-b border-border-subtle px-5 py-4 space-y-3">
                     <div className="flex items-center justify-between">
