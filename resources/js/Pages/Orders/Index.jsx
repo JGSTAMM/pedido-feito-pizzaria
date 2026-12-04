@@ -960,7 +960,13 @@ export default function Index({
                     <div className="flex-1 overflow-x-auto overflow-y-hidden p-4">
                         <div className={`grid ${viewMode === 'kds' ? 'grid-cols-3 min-w-[820px]' : 'grid-cols-5 min-w-[1040px]'} gap-3 h-full`}>
                             {activeColumns.map((col) => {
-                                const colOrders = filteredOrders.filter((o) => col.statuses.includes(o.status));
+                                const stageOrders = filteredOrders.filter((o) => col.statuses.includes(o.status));
+                                const colOrders = col.key === 'finished'
+                                    ? stageOrders.filter((o) => o.is_current_shift !== false)
+                                    : stageOrders;
+                                const archivedFinishedCount = col.key === 'finished'
+                                    ? stageOrders.length - colOrders.length
+                                    : 0;
                                 const colSum = colOrders.reduce((acc, o) => acc + Number(o.total_amount || 0), 0);
 
                                 return (
@@ -979,8 +985,17 @@ export default function Index({
 
                                         <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
                                             {colOrders.length === 0 ? (
-                                                <div className="p-4 rounded-xl border border-dashed border-border-subtle text-center text-[11px] text-text-muted">
-                                                    Sem pedidos nesta etapa
+                                                <div className="p-4 rounded-xl border border-dashed border-border-subtle text-center text-[11px] text-text-muted space-y-2">
+                                                    <p>Sem pedidos nesta etapa</p>
+                                                    {archivedFinishedCount > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setViewMode('list')}
+                                                            className="text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                                                        >
+                                                            Ver {archivedFinishedCount} de turnos anteriores na Lista
+                                                        </button>
+                                                    )}
                                                 </div>
                                             ) : (
                                                 colOrders.map((order) => {
@@ -1003,7 +1018,14 @@ export default function Index({
                                                                             <span className="text-[10px] text-amber-500" title="Contém observações">⚠</span>
                                                                         )}
                                                                     </div>
-                                                                    <LiveElapsedBadge createdAtIso={order.created_at_iso} fallbackText={order.created_at_relative || order.created_at} />
+                                                                    {col.key === 'finished' ? (
+                                                                        <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                                                            <span className="material-symbols-outlined text-[12px]">check_circle</span>
+                                                                            {order.paid_at ? `Finalizado ${order.paid_at}` : order.created_at}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <LiveElapsedBadge createdAtIso={order.created_at_iso} fallbackText={order.created_at_relative || order.created_at} />
+                                                                    )}
                                                                 </div>
                                                                 <div className="flex items-center gap-1">
                                                                     <button
@@ -1081,6 +1103,15 @@ export default function Index({
                                                         </div>
                                                     );
                                                 })
+                                            )}
+                                            {colOrders.length > 0 && archivedFinishedCount > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setViewMode('list')}
+                                                    className="w-full py-2 px-3 rounded-xl border border-dashed border-border-subtle text-center text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:bg-surface-hover cursor-pointer"
+                                                >
+                                                    +{archivedFinishedCount} pedido(s) de turnos anteriores na Lista
+                                                </button>
                                             )}
                                         </div>
                                     </div>

@@ -8,6 +8,7 @@ use App\Application\Orders\OrderActionException;
 use App\Application\Printing\OrderItemClassifier;
 use App\Application\Printing\PrintQueueService;
 use App\Events\OrderStatusUpdated;
+use App\Models\CashRegister;
 use App\Models\Courier;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -41,10 +42,50 @@ class OrderController extends Controller
             $requestedMode = 'kanban';
         }
 
+        $openRegister = CashRegister::where('status', 'open')
+            ->latest('opened_at')
+            ->first();
+
+        $closedTodayRegisters = CashRegister::where('status', 'closed')
+            ->whereNotNull('closed_at')
+            ->whereDate('closed_at', today())
+            ->latest('closed_at')
+            ->get(['id', 'closed_at']);
+
+        $closedTodayRegisterIds = $closedTodayRegisters->pluck('id')->all();
+        $shiftStart = $openRegister?->opened_at?->copy()
+            ?? ($closedTodayRegisters->first()?->closed_at?->copy() ?? today()->startOfDay());
+
+        $terminalStatuses = [
+            Order::STATUS_DELIVERED,
+            Order::STATUS_COMPLETED,
+            Order::STATUS_PAID,
+            Order::STATUS_CANCELLED,
+            Order::STATUS_REJECTED,
+        ];
+
+        $terminalPrioritySql = "CASE WHEN status IN ('delivered', 'completed', 'paid', 'cancelled', 'rejected') THEN 1 ELSE 0 END ASC";
+
         $orders = Order::with(['items.product', 'items.pizzaSize', 'items.flavors', 'payments', 'table', 'user', 'neighborhood', 'courier'])
+            ->orderByRaw($terminalPrioritySql)
             ->orderByDesc('updated_at')
             ->paginate(60)
-            ->through(function (Order $order) {
+            ->through(function (Order $order) use ($openRegister, $closedTodayRegisterIds, $shiftStart, $terminalStatuses) {
+                $isTerminal = in_array($order->status, $terminalStatuses, true);
+                $finishedAt = $order->updated_at ?? $order->paid_at ?? $order->created_at;
+
+                if (! $isTerminal) {
+                    $isCurrentShift = true;
+                } elseif ($openRegister) {
+                    $isCurrentShift = $order->cash_register_id === $openRegister->id
+                        || ($order->cash_register_id === null && $finishedAt !== null && $finishedAt->greaterThanOrEqualTo($shiftStart));
+                } elseif ($order->cash_register_id !== null) {
+                    $isCurrentShift = ! in_array($order->cash_register_id, $closedTodayRegisterIds, true)
+                        && $finishedAt !== null
+                        && $finishedAt->greaterThanOrEqualTo($shiftStart);
+                } else {
+                    $isCurrentShift = $finishedAt !== null && $finishedAt->greaterThanOrEqualTo($shiftStart);
+                }
                 $grossTotal = (float) $order->total_amount;
                 $deliveryFee = (float) ($order->delivery_fee ?? 0);
                 $serviceFee = round(($order->service_fee_amount ?? 0) / 100, 2);
@@ -164,6 +205,7 @@ class OrderController extends Controller
                     'accepted_at' => $order->accepted_at?->format('H:i'),
                     'dispatched_at' => $order->dispatched_at?->format('H:i'),
                     'paid_at' => $order->paid_at?->format('H:i'),
+                    'is_current_shift' => $isCurrentShift,
                     'items' => $items,
                 ];
             });

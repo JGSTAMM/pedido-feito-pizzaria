@@ -202,4 +202,63 @@ describe('Core Operational Screens Smoke Suite (Dashboard, Orders, KDS, CashRegi
         expect(screen.getAllByText(/Mesa 01/i).length).toBeGreaterThan(0);
         expect(screen.getAllByText(/Mesa 02/i).length).toBeGreaterThan(0);
     });
+
+    it('hides prior-shift finished orders from Kanban Finalizados while keeping them accessible in List view', () => {
+        render(
+            <OrdersIndex
+                orders={{
+                    data: [
+                        {
+                            id: 'ord-old',
+                            short_code: 'OLD6D',
+                            customer_name: 'Cliente Antigo',
+                            customer_phone: '51999990000',
+                            type: 'salon',
+                            table_name: '1',
+                            status: 'completed',
+                            is_paid: true,
+                            is_current_shift: false,
+                            total_amount: 95.0,
+                            paid_at: '23:06',
+                            created_at: '29/11/2026 01:05',
+                            created_at_iso: '2026-11-29T01:05:30Z',
+                            items: [{ id: 1, name: 'Pizza Grande', quantity: 1, price: 95.0 }],
+                        },
+                        {
+                            id: 'ord-cur',
+                            short_code: 'CUR1T',
+                            customer_name: 'Cliente Turno Hoje',
+                            customer_phone: '51999991111',
+                            type: 'pickup',
+                            status: 'delivered',
+                            is_paid: true,
+                            is_current_shift: true,
+                            total_amount: 55.0,
+                            paid_at: '19:30',
+                            created_at: '04/12/2026 19:10',
+                            created_at_iso: '2026-12-04T22:10:00Z',
+                            items: [{ id: 2, name: 'Pizza Calabresa', quantity: 1, price: 55.0 }],
+                        },
+                    ],
+                    links: [],
+                    total: 2,
+                }}
+                stats={{ pending_count: 0, preparing_count: 0, ready_count: 0 }}
+                couriers={[]}
+            />
+        );
+
+        // Current shift finished order is shown with static completion time (no live ticking timer)
+        expect(screen.getByText(/Cliente Turno Hoje/i)).toBeInTheDocument();
+        expect(screen.getByText(/Finalizado 19:30/i)).toBeInTheDocument();
+
+        // Prior shift finished order is hidden from Kanban board
+        expect(screen.queryByText(/Cliente Antigo/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/#OLD6D/i)).not.toBeInTheDocument();
+
+        // Switching to Lista via the archived notice displays historical orders
+        fireEvent.click(screen.getByRole('button', { name: /\+1 pedido\(s\) de turnos anteriores na Lista/i }));
+        expect(screen.getByText(/Cliente Antigo/i)).toBeInTheDocument();
+        expect(screen.getByText(/#OLD6D/i)).toBeInTheDocument();
+    });
 });
