@@ -94,7 +94,7 @@ describe('PizzaBuilderModal — Full Flavor Names & Info Tracking', () => {
         expect(screen.getByText('Chocolate Preto com Confetes Coloridos')).toBeInTheDocument();
     });
 
-    it('marks inspected flavors as Visto when closing (i) modal and lets waiter select directly from (i)', () => {
+    it('highlights inspected flavor card and (i) button without Visto badge and lets waiter select directly from (i)', () => {
         render(
             <PizzaBuilderModal
                 isOpen={true}
@@ -117,8 +117,10 @@ describe('PizzaBuilderModal — Full Flavor Names & Info Tracking', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
 
         const firstCard = screen.getByText('Chocolate Preto com Confetes Coloridos').closest('[data-flavor-card="fl-choc-confete"]');
-        expect(firstCard?.textContent).toContain('Visto');
+        expect(firstCard?.textContent).not.toContain('Visto');
         expect(firstCard?.className).toContain('ring-2');
+        expect(firstCard?.className).toContain('bg-primary/10');
+        expect(screen.getByRole('button', { name: 'Ver ingredientes de Chocolate Preto com Confetes Coloridos' }).className).toContain('text-primary');
 
         // Open (i) on second flavor and select directly from inside the info modal
         fireEvent.click(screen.getByRole('button', { name: 'Ver ingredientes de Chocolate Branco com Morangos Frescos' }));

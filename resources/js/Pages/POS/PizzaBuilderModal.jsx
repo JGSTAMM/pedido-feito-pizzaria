@@ -444,8 +444,10 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                                     : isFull
                                                         ? 'border-border-subtle opacity-40'
                                                         : isLastInspected
-                                                            ? 'border-primary/60 ring-2 ring-primary/35 hover:bg-surface-hover'
-                                                            : 'border-border-subtle hover:border-primary/30 hover:bg-surface-hover'
+                                                            ? 'border-primary/70 bg-primary/10 ring-2 ring-primary/40 shadow-[0_0_15px_rgba(139,92,246,0.12)] hover:bg-primary/15'
+                                                            : isInspected
+                                                                ? 'border-primary/40 bg-primary/[0.05] hover:bg-surface-hover'
+                                                                : 'border-border-subtle hover:border-primary/30 hover:bg-surface-hover'
                                             }`}
                                         >
                                             <button
@@ -454,16 +456,9 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                                 disabled={isFull}
                                                 className="flex-1 min-w-0 text-left flex flex-col gap-1 disabled:cursor-not-allowed cursor-pointer"
                                             >
-                                                <div className="flex items-start gap-2 flex-wrap">
-                                                    <h4 className="text-white font-semibold text-sm sm:text-[15px] leading-snug break-words">
-                                                        {flavor.name}
-                                                    </h4>
-                                                    {isInspected && !isSelected && (
-                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/25 text-[10px] font-bold uppercase tracking-wide shrink-0">
-                                                            Visto
-                                                        </span>
-                                                    )}
-                                                </div>
+                                                <h4 className="text-white font-semibold text-sm sm:text-[15px] leading-snug break-words">
+                                                    {flavor.name}
+                                                </h4>
                                                 {ingredientsPreview && (
                                                     <p className="text-xs text-text-muted leading-snug line-clamp-2">
                                                         {ingredientsPreview}
