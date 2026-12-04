@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import WaiterIndex from '../Index';
 import WaiterCounter from '../Counter';
 import WaiterOrders from '../Orders';
@@ -203,7 +203,12 @@ describe('Waiter Theme Switching & Light-Mode Drawer Shell', () => {
         expect(checkoutHeading.closest('.pf-app-shell')).not.toBeNull();
     });
 
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
     it('keeps mascot greeting wrapper overflow-visible at top and triggers pull-to-refresh and auto-sync on tables', () => {
+        vi.useFakeTimers();
         render(
             <WaiterIndex
                 tables={[{ id: 1, name: 'Mesa 01', seats: 4, status: 'free' }]}
@@ -228,6 +233,7 @@ describe('Waiter Theme Switching & Light-Mode Drawer Shell', () => {
         expect(screen.getByText('Solte para atualizar')).toBeInTheDocument();
 
         fireEvent.touchEnd(pullContainer);
+        expect(screen.getByText('Atualizando...')).toBeInTheDocument();
         expect(routerReloadMock).toHaveBeenCalledWith(
             expect.objectContaining({
                 only: ['tables', 'stats'],
@@ -235,6 +241,16 @@ describe('Waiter Theme Switching & Light-Mode Drawer Shell', () => {
                 preserveScroll: true,
             })
         );
+
+        act(() => {
+            vi.advanceTimersByTime(660);
+        });
+        expect(screen.getByText('Atualizado!')).toBeInTheDocument();
+
+        act(() => {
+            vi.advanceTimersByTime(620);
+        });
+        expect(screen.getByTestId('pull-refresh-indicator').style.height).toBe('0px');
     });
 
     it('subscribes Waiter Orders to live channel and reloads on app visibility resume', () => {

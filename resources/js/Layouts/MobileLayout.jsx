@@ -3,9 +3,11 @@ import { Link, router, usePage } from '@inertiajs/react';
 import useI18n from '@/hooks/useI18n';
 import useTheme from '@/hooks/useTheme';
 
-const PULL_THRESHOLD = 60;
+const PULL_THRESHOLD = 56;
 const MAX_PULL_DISTANCE = 84;
 const AUTO_REFRESH_COOLDOWN_MS = 3000;
+const MIN_REFRESH_DISPLAY_MS = 650;
+const REFRESH_DONE_DISPLAY_MS = 600;
 
 const navTabs = [
     { href: '/waiter', icon: 'table_restaurant', labelKey: 'nav.tables' },
@@ -25,9 +27,11 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
     const isRefreshingRef = useRef(false);
     const lastAutoRefreshRef = useRef(0);
     const safetyTimerRef = useRef(null);
+    const minHoldTimerRef = useRef(null);
+    const doneTimerRef = useRef(null);
 
     const [pullDistance, setPullDistance] = useState(0);
-    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [refreshStatus, setRefreshStatus] = useState('idle');
 
     useEffect(() => {
         const manifestLink = document.querySelector('link[rel="manifest"]');
@@ -36,11 +40,22 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
         }
     }, []);
 
-    useEffect(() => () => {
+    const clearRefreshTimers = useCallback(() => {
         if (safetyTimerRef.current) {
             clearTimeout(safetyTimerRef.current);
+            safetyTimerRef.current = null;
+        }
+        if (minHoldTimerRef.current) {
+            clearTimeout(minHoldTimerRef.current);
+            minHoldTimerRef.current = null;
+        }
+        if (doneTimerRef.current) {
+            clearTimeout(doneTimerRef.current);
+            doneTimerRef.current = null;
         }
     }, []);
+
+    useEffect(() => clearRefreshTimers, [clearRefreshTimers]);
 
     const triggerRefresh = useCallback((isAuto = false) => {
         if (isRefreshingRef.current) return;
@@ -51,36 +66,59 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
         }
         lastAutoRefreshRef.current = now;
 
-        const finishRefresh = () => {
-            if (safetyTimerRef.current) {
-                clearTimeout(safetyTimerRef.current);
-                safetyTimerRef.current = null;
+        if (isAuto) {
+            const reloadOptions = {
+                preserveState: true,
+                preserveScroll: true,
+            };
+            if (Array.isArray(refreshOnly) && refreshOnly.length > 0) {
+                reloadOptions.only = refreshOnly;
             }
+            router.reload(reloadOptions);
+            return;
+        }
+
+        clearRefreshTimers();
+        const startedAt = Date.now();
+        let finalized = false;
+
+        const collapsePullBar = () => {
+            clearRefreshTimers();
             isRefreshingRef.current = false;
-            setIsRefreshing(false);
+            setRefreshStatus('idle');
             pullDistanceRef.current = 0;
             setPullDistance(0);
         };
 
-        if (!isAuto) {
-            isRefreshingRef.current = true;
-            setIsRefreshing(true);
-            pullDistanceRef.current = 52;
-            setPullDistance(52);
-            safetyTimerRef.current = setTimeout(finishRefresh, 6000);
-        }
+        const showDoneThenCollapse = () => {
+            if (finalized) return;
+            finalized = true;
+            const elapsed = Date.now() - startedAt;
+            const waitMinHold = Math.max(0, MIN_REFRESH_DISPLAY_MS - elapsed);
+
+            minHoldTimerRef.current = setTimeout(() => {
+                setRefreshStatus('done');
+                doneTimerRef.current = setTimeout(collapsePullBar, REFRESH_DONE_DISPLAY_MS);
+            }, waitMinHold);
+        };
+
+        isRefreshingRef.current = true;
+        setRefreshStatus('refreshing');
+        pullDistanceRef.current = 56;
+        setPullDistance(56);
+        safetyTimerRef.current = setTimeout(collapsePullBar, 6000);
 
         const reloadOptions = {
             preserveState: true,
             preserveScroll: true,
-            onFinish: finishRefresh,
+            onFinish: showDoneThenCollapse,
         };
         if (Array.isArray(refreshOnly) && refreshOnly.length > 0) {
             reloadOptions.only = refreshOnly;
         }
 
         router.reload(reloadOptions);
-    }, [Array.isArray(refreshOnly) ? refreshOnly.join(',') : '']); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [clearRefreshTimers, Array.isArray(refreshOnly) ? refreshOnly.join(',') : '']); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         const handleVisibility = () => {
@@ -151,7 +189,8 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
     };
 
     const readyToRefresh = pullDistance >= PULL_THRESHOLD;
-    const showPullBar = isRefreshing || pullDistance > 0;
+    const isBusyOrDone = refreshStatus !== 'idle';
+    const showPullBar = isBusyOrDone || pullDistance > 0;
 
     return (
         <div className="pf-app-shell bg-background-dark text-white h-[100dvh] flex flex-col overflow-hidden selection:bg-primary selection:text-white">
@@ -170,26 +209,31 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
                     aria-live="polite"
                     data-testid="pull-refresh-indicator"
                     style={{ height: showPullBar ? `${pullDistance}px` : '0px' }}
-                    className={`flex items-center justify-center gap-2 overflow-hidden transition-[height,opacity] duration-150 text-xs font-bold text-primary ${
+                    className={`flex items-center justify-center overflow-hidden transition-[height,opacity] duration-200 ${
                         showPullBar ? 'opacity-100' : 'opacity-0'
                     }`}
                 >
-                    {isRefreshing ? (
-                        <>
-                            <span className="size-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+                    {refreshStatus === 'done' ? (
+                        <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold">
+                            <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                            <span>Atualizado!</span>
+                        </div>
+                    ) : refreshStatus === 'refreshing' ? (
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/15 border border-primary/25 text-primary text-xs font-bold">
+                            <span className="size-3.5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
                             <span>Atualizando...</span>
-                        </>
+                        </div>
                     ) : (
-                        <>
+                        <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface border border-border-subtle text-primary text-xs font-bold shadow-xs">
                             <span
-                                className={`material-symbols-outlined text-[18px] transition-transform duration-150 ${
+                                className={`material-symbols-outlined text-[16px] transition-transform duration-150 ${
                                     readyToRefresh ? 'rotate-180' : ''
                                 }`}
                             >
                                 arrow_downward
                             </span>
                             <span>{readyToRefresh ? 'Solte para atualizar' : 'Puxe para atualizar'}</span>
-                        </>
+                        </div>
                     )}
                 </div>
                 {children}
