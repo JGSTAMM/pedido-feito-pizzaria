@@ -808,8 +808,15 @@ export default function Index({
                                         {trialLeads.map((lead) => (
                                             <tr key={lead.id} className="hover:bg-surface-hover">
                                                 <td className="px-5 py-3.5">
-                                                    <p className="text-xs font-bold text-white">{lead.restaurant_name}</p>
-                                                    <p className="text-[11px] text-text-muted">{lead.name}</p>
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <p className="text-xs font-bold text-white">{lead.restaurant_name}</p>
+                                                        {lead.source && (
+                                                            <span className="px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 text-[9px] font-bold uppercase">
+                                                                {lead.source}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="text-[11px] text-text-muted">{lead.name}{lead.city ? ` · ${lead.city}` : ''}</p>
                                                 </td>
                                                 <td className="px-5 py-3.5 text-xs text-text-muted">
                                                     <p className="text-white">{lead.email || '—'}</p>

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
-import { getAdminContext, ARTIFACT_DIR } from './helpers/auth.js';
+import { getRestaurantAdminContext as getAdminContext, ARTIFACT_DIR } from './helpers/auth.js';
 
 test.describe('Jornada E2E 05 — Submenus da Sidebar (Marketing, Settings, Atendimento) & Zero Erros no Console', () => {
     test('renderiza todas as sub-abas sem tela branca e sem erros de WebSocket no DevTools Console', async ({ browser }) => {

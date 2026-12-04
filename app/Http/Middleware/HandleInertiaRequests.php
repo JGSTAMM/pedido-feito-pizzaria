@@ -6,9 +6,11 @@ use App\Models\Order;
 use App\Models\SaasTenant;
 use App\Models\StoreSetting;
 use App\Models\TrialLead;
+use App\Services\SaasHqWorkspaceService;
 use App\Services\StoreAvailabilityService;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -77,13 +79,38 @@ class HandleInertiaRequests extends Middleware
 
         $tenantCtx = app(TenantContext::class);
         $activeTenant = $tenantCtx->tenant();
+        $isSuperAdmin = $user && (bool) ($user->is_super_admin ?? false);
+        $isImpersonating = $isSuperAdmin && $request->hasSession() && $request->session()->has('impersonated_tenant_id') && $activeTenant;
         $impersonatingTenant = null;
-        if ($user && (bool) ($user->is_super_admin ?? false) && $request->hasSession() && $request->session()->has('impersonated_tenant_id') && $activeTenant) {
+        if ($isImpersonating) {
             $impersonatingTenant = [
                 'id' => $activeTenant->id,
                 'name' => $activeTenant->restaurant_name,
                 'slug' => $activeTenant->slug,
             ];
+        }
+
+        $isSaasHqMode = $isSuperAdmin
+            && ! $isImpersonating
+            && ($activeTenant === null || app(SaasHqWorkspaceService::class)->isHqTenant($activeTenant));
+
+        $demoTenants = [];
+        if ($isSuperAdmin && Schema::hasTable('saas_tenants')) {
+            $demoTenants = SaasTenant::clientTenants()
+                ->whereIn('subscription_status', ['active', 'trial', 'past_due'])
+                ->orderByRaw("CASE WHEN slug = 'sresralucchese' THEN 0 ELSE 1 END")
+                ->orderBy('restaurant_name')
+                ->limit(12)
+                ->get(['id', 'restaurant_name', 'slug', 'city', 'state', 'subscription_status'])
+                ->map(fn (SaasTenant $t) => [
+                    'id' => $t->id,
+                    'name' => $t->restaurant_name,
+                    'slug' => $t->slug,
+                    'city' => collect([$t->city, $t->state])->filter()->implode(' - '),
+                    'status' => $t->subscription_status,
+                ])
+                ->values()
+                ->all();
         }
 
         return [
@@ -94,7 +121,7 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user->name,
                     'email' => $user->email,
                     'role' => $user->role,
-                    'is_super_admin' => (bool) ($user->is_super_admin ?? false),
+                    'is_super_admin' => $isSuperAdmin,
                     'saas_tenant_id' => $user->saas_tenant_id ?: $activeTenant?->id,
                 ] : null,
             ],
@@ -102,7 +129,10 @@ class HandleInertiaRequests extends Middleware
                 'id' => $activeTenant->id,
                 'slug' => $activeTenant->slug,
                 'name' => $activeTenant->restaurant_name,
+                'is_internal_hq' => (bool) ($activeTenant->is_internal_hq ?? false),
             ] : null,
+            'isSaasHqMode' => $isSaasHqMode,
+            'demoTenants' => $demoTenants,
             'impersonatingTenant' => $impersonatingTenant,
             'subscriptionAlert' => $subscriptionAlert,
             'appName' => $storeSetting?->store_name ?? config('app.name', 'Pedido Feito'),

@@ -16,8 +16,12 @@ use App\Models\Order;
 use App\Models\PizzaFlavor;
 use App\Models\Printer;
 use App\Models\Product;
+use App\Models\SaasInvoice;
+use App\Models\SaasTenant;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
+use App\Support\TenantContext;
 
 class AutonomousAgentsService
 {
@@ -31,6 +35,10 @@ class AutonomousAgentsService
     public function getSyncedAgents(): array
     {
         $settings = StoreSetting::current();
+
+        if (app(TenantContext::class)->isHq()) {
+            return $this->getSyncedHqAgents($settings);
+        }
 
         $todayRevenue = ((float) Order::whereNotNull('paid_at')->whereDate('paid_at', today())->sum('total_amount')) / 100;
         $activeOrdersCount = Order::whereIn('status', ['pending', 'accepted', 'preparing', 'ready'])->count();
@@ -213,6 +221,10 @@ class AutonomousAgentsService
         $this->getSyncedAgents();
         $settings = StoreSetting::current();
         $config = AiAgentConfig::where('agent_id', $agentId)->first();
+
+        if (app(TenantContext::class)->isHq()) {
+            return $this->executeHqAgent($agentId, $triggerType, $settings, $config);
+        }
 
         switch ($agentId) {
             case 'bia':
@@ -584,6 +596,414 @@ class AutonomousAgentsService
                 'clicks_count' => 0,
             ]));
             $created[] = $post;
+        }
+
+        return $created;
+    }
+
+    /**
+     * Syncs all 11 AI Agents with live SaaS commercial metrics when operating in Pedido Feito HQ mode.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function getSyncedHqAgents(StoreSetting $settings): array
+    {
+        $clients = SaasTenant::clientTenants()->get();
+        $mrr = round((float) $clients->where('subscription_status', 'active')->sum('monthly_fee'), 2);
+        $activeCount = $clients->where('subscription_status', 'active')->count();
+        $trialCount = $clients->where('subscription_status', 'trial')->count();
+        $openLeadsCount = TrialLead::whereNull('converted_tenant_id')->count();
+        $placesLeadsCount = TrialLead::where('source', 'google_places')->count();
+        $socialPostsCount = SocialPost::count();
+        $adCampaignsCount = AdCampaign::count();
+        $dailyTrialsGoal = (int) ($settings->daily_orders_goal ?? 5);
+        $dailyMrrGoal = (float) ($settings->daily_revenue_goal ?? 1500);
+
+        $blueprints = [
+            [
+                'id' => 'bia',
+                'name' => $settings->whatsapp_ai_agent_name ?: 'Maya',
+                'avatar_url' => '/images/agents/maya.png',
+                'role' => 'Closer Comercial B2B (WhatsApp, IG, FB & TikTok)',
+                'category' => 'Vendas SaaS',
+                'color' => 'purple',
+                'status' => ($settings->whatsapp_ai_enabled ?? true) ? 'Ativo 24/7' : 'Pausado',
+                'insight' => 'Qualifica donos de restaurantes 24h no WhatsApp, Instagram Direct e Facebook, explica 0% comissão e converte em Trials de 15 dias.',
+                'action_label' => 'Alternar Atendimento B2B 24h',
+            ],
+            [
+                'id' => 'fred',
+                'name' => 'Bia',
+                'avatar_url' => '/images/agents/bia.png',
+                'role' => 'Diretora de Growth & Metas SaaS',
+                'category' => 'Growth',
+                'color' => 'violet',
+                'status' => "MRR: R$ ".number_format($mrr, 0, ',', '.')." • {$activeCount} ativos",
+                'insight' => "Base SaaS atual: {$activeCount} cliente(s) pago(s), {$trialCount} em trial e meta de {$dailyTrialsGoal} novos leads/dia (R$ ".number_format($dailyMrrGoal, 0, ',', '.').').',
+                'action_label' => 'Recalcular Metas de MRR & Trials',
+            ],
+            [
+                'id' => 'gabriel',
+                'name' => 'Enzo',
+                'avatar_url' => '/images/agents/enzo.png',
+                'role' => 'Estrategista de Oferta & Scripts B2B',
+                'category' => 'Comercial',
+                'color' => 'amber',
+                'status' => 'Plano Único R$ 120–300',
+                'insight' => 'Mantém scripts de abordagem comercial (iFood 27% vs. Plano Único 0% comissão) e ofertas de 15 dias grátis prontos para o time.',
+                'action_label' => 'Atualizar Campanha de Abordagem',
+            ],
+            [
+                'id' => 'hugo',
+                'name' => 'Otávio',
+                'avatar_url' => '/images/agents/otavio.png',
+                'role' => 'Onboarding & Ativação de Trials',
+                'category' => 'Onboarding',
+                'color' => 'emerald',
+                'status' => "{$trialCount} trial(s) em andamento",
+                'insight' => 'Monitora contas em período de teste grátis de 15 dias e identifica restaurantes prontos para ativação do plano pago.',
+                'action_label' => 'Auditar Trials Próximos do Fim',
+            ],
+            [
+                'id' => 'marta',
+                'name' => 'Lorena',
+                'avatar_url' => '/images/agents/lorena.png',
+                'role' => 'Prospecção & Cadência WhatsApp B2B',
+                'category' => 'Prospecção',
+                'color' => 'pink',
+                'status' => "{$openLeadsCount} lead(s) abertos",
+                'insight' => "Dispara follow-up comercial para leads capturados na Landing, Google Places ({$placesLeadsCount}) e redes sociais.",
+                'action_label' => 'Disparar Cadência em TrialLeads',
+            ],
+            [
+                'id' => 'finn',
+                'name' => 'Davi',
+                'avatar_url' => '/images/agents/davi.png',
+                'role' => 'Auditor Financeiro SaaS (MRR & Faturas)',
+                'category' => 'Financeiro SaaS',
+                'color' => 'blue',
+                'status' => 'MRR R$ '.number_format($mrr, 0, ',', '.'),
+                'insight' => 'Concilia faturas mensais pagas, pendentes e vencidas do SaaS sem misturar com movimentações de lojas clientes.',
+                'action_label' => 'Auditar MRR & Faturas do SaaS',
+            ],
+            [
+                'id' => 'rosi',
+                'name' => 'Clara',
+                'avatar_url' => '/images/agents/clara.png',
+                'role' => 'Sucesso do Cliente & Retenção',
+                'category' => 'Retenção',
+                'color' => 'orange',
+                'status' => "{$activeCount} lojas saudáveis",
+                'insight' => 'Acompanha clientes em período de carência, inadimplentes e oportunidades de indicação.',
+                'action_label' => 'Auditar Saúde da Carteira',
+            ],
+            [
+                'id' => 'anderson',
+                'name' => 'Theo',
+                'avatar_url' => '/images/agents/theo.png',
+                'role' => 'Gestor de Tráfego Pago SaaS (Meta Ads)',
+                'category' => 'Aquisição',
+                'color' => 'indigo',
+                'status' => "{$adCampaignsCount} campanha(s) HQ",
+                'insight' => 'Sobe e monitora campanhas Meta Ads apontando para pedidofeito.tech/planos para atrair donos de pizzarias e restaurantes.',
+                'action_label' => 'Sincronizar Campanha SaaS Ads',
+            ],
+            [
+                'id' => 'kleber',
+                'name' => 'Lucas',
+                'avatar_url' => '/images/agents/lucas.png',
+                'role' => 'Social Media SaaS (IG, FB, TikTok & Google)',
+                'category' => 'Conteúdo',
+                'color' => 'cyan',
+                'status' => "{$socialPostsCount} post(s) SaaS",
+                'insight' => 'Cria roteiros de Reels, TikTok, Facebook e Google Meu Negócio divulgando o Pedido Feito 2.0 com artes visuais automáticas.',
+                'action_label' => 'Gerar Pack de Posts do SaaS',
+            ],
+            [
+                'id' => 'melissa',
+                'name' => 'Rafael',
+                'avatar_url' => '/images/agents/rafael.png',
+                'role' => 'Inteligência Competitiva & Migração iFood',
+                'category' => 'Posicionamento',
+                'color' => 'rose',
+                'status' => 'Pitch 27% → 0%',
+                'insight' => 'Calcula argumentos e simuladores de economia real para donos de restaurantes saírem dos marketplaces.',
+                'action_label' => 'Gerar Relatório de Argumentação B2B',
+            ],
+            [
+                'id' => 'wilson',
+                'name' => 'Samuel',
+                'avatar_url' => '/images/agents/samuel.png',
+                'role' => 'Diagnóstico de Integrações HQ',
+                'category' => 'Infra HQ',
+                'color' => 'teal',
+                'status' => 'Checkup HQ',
+                'insight' => 'Valida credenciais exclusivas do Pedido Feito HQ: Coexy WhatsApp, Meta Ads, IG/FB, TikTok, Google Places e IA.',
+                'action_label' => 'Diagnosticar Integrações HQ',
+            ],
+        ];
+
+        $result = [];
+        foreach ($blueprints as $bp) {
+            $config = AiAgentConfig::firstOrCreate(
+                ['agent_id' => $bp['id']],
+                [
+                    'name' => $bp['name'],
+                    'role' => $bp['role'],
+                    'category' => $bp['category'],
+                    'is_autonomous' => true,
+                    'status_label' => $bp['status'],
+                ]
+            );
+
+            $result[] = array_merge($bp, [
+                'is_autonomous' => (bool) $config->is_autonomous,
+                'runs_count' => (int) $config->runs_count,
+                'last_result_summary' => $config->last_result_summary,
+                'last_run_at' => $config->last_run_at?->diffForHumans(),
+            ]);
+        }
+
+        return $result;
+    }
+
+    private function executeHqAgent(string $agentId, string $triggerType, StoreSetting $settings, ?AiAgentConfig $config): AiAgentRun
+    {
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $plansUrl = "{$baseUrl}/planos";
+
+        switch ($agentId) {
+            case 'bia':
+                $newStatus = $triggerType === 'autonomous' ? true : ! ($settings->whatsapp_ai_enabled ?? true);
+                $settings->update(['whatsapp_ai_enabled' => $newStatus]);
+                $word = $newStatus ? 'ATIVADA (Modo B2B 24h)' : 'PAUSADA';
+                $summary = "Maya Comercial HQ {$word}. Qualificação automática de restaurantes no WhatsApp, Instagram Direct, Facebook e TikTok apontando para {$plansUrl}.";
+                $payload = ['mode' => 'saas_hq', 'whatsapp_ai_enabled' => $newStatus];
+                $title = 'Sincronização Atendimento Comercial B2B';
+                break;
+
+            case 'fred':
+                $activeMrr = (float) SaasTenant::clientTenants()->where('subscription_status', 'active')->sum('monthly_fee');
+                $openLeads = TrialLead::whereNull('converted_tenant_id')->count();
+                $newLeadsGoal = max(5, (int) ceil($openLeads * 0.25) + 5);
+                $newMrrTarget = max(1500.0, round($activeMrr + ($newLeadsGoal * 120), 2));
+                $settings->update([
+                    'daily_orders_goal' => $newLeadsGoal,
+                    'daily_revenue_goal' => $newMrrTarget,
+                ]);
+                $summary = "Bia recalculou as metas de crescimento do Pedido Feito HQ: {$newLeadsGoal} novos leads/dia e meta de MRR em R$ ".number_format($newMrrTarget, 2, ',', '.').' (MRR atual: R$ '.number_format($activeMrr, 2, ',', '.').').';
+                $payload = ['mode' => 'saas_hq', 'daily_leads_goal' => $newLeadsGoal, 'mrr_target' => $newMrrTarget, 'active_mrr' => $activeMrr];
+                $title = 'Recálculo de Metas SaaS & MRR';
+                break;
+
+            case 'gabriel':
+                $campaign = MarketingCampaign::updateOrCreate(
+                    ['title' => 'Abordagem B2B Enzo — Economia 27% Marketplace'],
+                    [
+                        'type' => 'smart_dispatch',
+                        'audience_filter' => 'all',
+                        'channel' => 'whatsapp',
+                        'message_template' => "Olá {nome}! Vi o restaurante {restaurante} e queria te mostrar como cortar até 27% de taxas com o *Pedido Feito 2.0* (Cardápio 0%, PDV, KDS e 11 IAs). Teste 15 dias grátis aqui: {$plansUrl}",
+                        'discount_label' => '15 Dias Grátis',
+                        'status' => 'active',
+                        'schedule_type' => 'immediate',
+                    ]
+                );
+                $summary = "Enzo atualizou o script comercial B2B '{$campaign->title}' focado em 0% comissão e teste grátis de 15 dias em {$plansUrl}.";
+                $payload = ['mode' => 'saas_hq', 'campaign_id' => $campaign->id];
+                $title = 'Atualização de Oferta & Script B2B';
+                break;
+
+            case 'hugo':
+                $trials = SaasTenant::clientTenants()->where('subscription_status', 'trial')->get();
+                $expiringSoon = $trials->filter(fn (SaasTenant $t) => $t->trial_ends_at && $t->trial_ends_at->lte(now()->addDays(4)))->count();
+                $summary = "Otávio auditou {$trials->count()} conta(s) em Trial 15 dias, identificando {$expiringSoon} loja(s) nos últimos 4 dias de teste para contato de conversão.";
+                $payload = ['mode' => 'saas_hq', 'trials_count' => $trials->count(), 'expiring_soon' => $expiringSoon];
+                $title = 'Auditoria de Trials 15 Dias';
+                break;
+
+            case 'marta':
+                $campaign = MarketingCampaign::firstOrCreate(
+                    ['title' => 'Cadência Lorena HQ — Prospecção & TrialLeads'],
+                    [
+                        'type' => 'smart_dispatch',
+                        'audience_filter' => 'all',
+                        'channel' => 'whatsapp',
+                        'message_template' => "Olá {nome}! Tudo bem com o restaurante {restaurante}? Preparamos seu acesso de *15 dias grátis* no Pedido Feito 2.0 sem comissão: {$plansUrl}",
+                        'discount_label' => '15 Dias Grátis',
+                        'status' => 'active',
+                        'schedule_type' => 'trigger',
+                    ]
+                );
+                $dispatchResult = $this->dispatchService->dispatchCampaign($campaign);
+                $sentCount = $dispatchResult['sent_count'];
+                $summary = "Lorena executou cadência comercial do HQ sobre a base de TrialLeads e registrou {$sentCount} envio(s) no WhatsApp.";
+                $payload = ['mode' => 'saas_hq', 'campaign_id' => $campaign->id, 'sent_count' => $sentCount];
+                $title = 'Cadência WhatsApp B2B em TrialLeads';
+                break;
+
+            case 'finn':
+                $activeMrr = round((float) SaasTenant::clientTenants()->where('subscription_status', 'active')->sum('monthly_fee'), 2);
+                $paidMonth = round((float) SaasInvoice::where('status', 'paid')->where('paid_at', '>=', now()->startOfMonth())->sum('amount'), 2);
+                $overdueInvoices = SaasInvoice::where('status', 'overdue')->count();
+                $summary = 'Davi concluiu auditoria financeira do SaaS: MRR ativo R$ '.number_format($activeMrr, 2, ',', '.').' | Recebido no mês: R$ '.number_format($paidMonth, 2, ',', '.')." | Faturas vencidas: {$overdueInvoices}.";
+                $payload = ['mode' => 'saas_hq', 'mrr' => $activeMrr, 'month_received' => $paidMonth, 'overdue_invoices' => $overdueInvoices];
+                $title = 'Auditoria Financeira SaaS & MRR';
+                break;
+
+            case 'rosi':
+                $clients = SaasTenant::clientTenants()->get();
+                $overdue = $clients->filter(fn (SaasTenant $t) => $t->isOverdue() || $t->isBlockedByBilling())->count();
+                $active = $clients->where('subscription_status', 'active')->count();
+                $summary = "Clara revisou a saúde da carteira: {$active} cliente(s) ativo(s) em dia e {$overdue} cliente(s) em carência/pendência precisando de suporte.";
+                $payload = ['mode' => 'saas_hq', 'active_clients' => $active, 'at_risk_clients' => $overdue];
+                $title = 'Auditoria de Retenção & Carteira SaaS';
+                break;
+
+            case 'anderson':
+                $newBudget = max(30.00, round((float) ($settings->meta_ads_daily_budget ?? 50.00), 2));
+                $adCampaign = AdCampaign::firstOrCreate(
+                    ['utm_campaign' => 'pf_hq_trial_15d'],
+                    [
+                        'name' => 'Meta Ads SaaS — Donos de Pizzaria & Delivery (15 Dias Grátis)',
+                        'platform' => 'meta_ads',
+                        'utm_source' => 'meta_ads',
+                        'utm_medium' => 'cpc',
+                        'daily_budget' => $newBudget,
+                        'weekly_management_fee' => 0.00,
+                        'status' => 'active',
+                        'target_audience' => 'Donos de Restaurantes, Pizzarias e Deliveries (Brasil)',
+                    ]
+                );
+                $adCampaign->update(['daily_budget' => $newBudget, 'status' => 'active']);
+                $adCampaign = app(MetaAdsService::class)->publishOrSyncCampaign($adCampaign, $settings);
+                $summary = "Theo sincronizou a campanha SaaS '{$adCampaign->name}' (R$ ".number_format($newBudget, 2, ',', '.')."/dia) apontando para {$plansUrl}?utm_campaign={$adCampaign->utm_campaign}.";
+                $payload = ['mode' => 'saas_hq', 'ad_campaign_id' => $adCampaign->id, 'meta_campaign_id' => $adCampaign->meta_campaign_id];
+                $title = 'Sincronização Meta Ads SaaS HQ';
+                break;
+
+            case 'kleber':
+                $posts = $this->generateSaasSocialMediaPack($settings);
+                $bannerService = app(BannerGeneratorService::class);
+                foreach ($posts as $createdPost) {
+                    if (empty($createdPost->image_url)) {
+                        $bannerService->generateForSocialPost($createdPost);
+                    }
+                }
+                $summary = 'Lucas gerou e agendou '.count($posts).' postagens oficiais do Pedido Feito 2.0 (Instagram, Facebook, TikTok e Google Meu Negócio) com artes visuais e link /planos!';
+                $payload = ['mode' => 'saas_hq', 'created_posts_count' => count($posts), 'posts' => $posts];
+                $title = 'Pack de Conteúdo SaaS Multi-Rede';
+                break;
+
+            case 'melissa':
+                $leadsCount = TrialLead::count();
+                $placesCount = TrialLead::where('source', 'google_places')->count();
+                $summary = "Rafael compilou argumento comercial B2B: restaurante com faturamento de R$ 20.000/mês no marketplace perde R$ 5.400/mês em taxas (27%) vs. teto máximo de R$ 300/mês no Pedido Feito ({$leadsCount} leads no CRM, {$placesCount} via Google Places).";
+                $payload = ['mode' => 'saas_hq', 'leads_count' => $leadsCount, 'google_places_leads' => $placesCount];
+                $title = 'Pitch Comparativo iFood vs. Pedido Feito';
+                break;
+
+            case 'wilson':
+            default:
+                $coexy = $this->dispatchService->resolveCoexyCredentials($settings) !== null;
+                $meta = app(MetaAdsService::class)->isConfigured($settings);
+                $tiktok = ! empty($settings->tiktok_access_token);
+                $gmaps = app(GoogleMapsService::class)->isConfigured($settings);
+                $aiReady = ! empty($settings->ai_api_key) && in_array($settings->ai_provider, ['gemini', 'openai'], true);
+                $summary = 'Samuel concluiu diagnóstico do Pedido Feito HQ: WhatsApp Coexy: '.($coexy ? 'Conectado' : 'Pendente')
+                    .' | Meta Ads & IG/FB: '.($meta ? 'Conectado' : 'Pendente')
+                    .' | TikTok: '.($tiktok ? 'Conectado' : 'Pendente')
+                    .' | Google Places: '.($gmaps ? 'Conectado' : 'Pendente')
+                    .' | IA LLM: '.($aiReady ? strtoupper((string) $settings->ai_provider) : 'Motor Nativo B2B').'.';
+                $payload = [
+                    'mode' => 'saas_hq',
+                    'coexy_configured' => $coexy,
+                    'meta_ads_configured' => $meta,
+                    'tiktok_configured' => $tiktok,
+                    'google_places_configured' => $gmaps,
+                    'ai_llm_configured' => $aiReady,
+                ];
+                $title = 'Diagnóstico de Integrações Pedido Feito HQ';
+                break;
+        }
+
+        $run = AiAgentRun::create([
+            'agent_id' => $agentId,
+            'agent_name' => $config?->name ?? ucfirst($agentId),
+            'trigger_type' => $triggerType,
+            'action_title' => $title,
+            'result_summary' => $summary,
+            'payload' => $payload,
+            'status' => 'completed',
+        ]);
+
+        if ($config) {
+            $config->update([
+                'runs_count' => ((int) $config->runs_count) + 1,
+                'last_result_summary' => $summary,
+                'last_run_at' => now(),
+            ]);
+        }
+
+        return $run;
+    }
+
+    /**
+     * Generates SaaS promotional SocialPost records for Instagram, Facebook, TikTok, and Google Business.
+     *
+     * @return array<int, SocialPost>
+     */
+    public function generateSaasSocialMediaPack(StoreSetting $settings): array
+    {
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $plansUrl = "{$baseUrl}/planos";
+
+        $templates = [
+            [
+                'platform' => 'instagram',
+                'post_type' => 'reels',
+                'title' => 'Pare de deixar 27% do seu lucro nos aplicativos',
+                'caption' => "Dono de pizzaria ou restaurante: cada R$ 10 mil no iFood custa até R$ 2.700 de taxa.\n\nCom o Pedido Feito 2.0 você tem Cardápio Digital 0% comissão, PDV, Salão, KDS e 11 IAs no WhatsApp.\n\nTeste 15 dias grátis agora no link da bio! 🚀",
+                'hashtags' => '#pedidofeito #pizzaria #hamburgueria #deliveryproprio #semcomissao #sistemapararestaurante',
+                'cta_url' => "{$plansUrl}?utm_source=instagram&utm_campaign=hq_reels",
+                'scheduled_for' => now()->addHours(2),
+            ],
+            [
+                'platform' => 'tiktok',
+                'post_type' => 'reels',
+                'title' => 'IA atendendo pedido no WhatsApp em 10 segundos',
+                'caption' => "Enquanto você assa a pizza, a Maya IA atende seu cliente no WhatsApp, calcula a entrega pelo Google Maps, manda o PIX e joga direto na tela da cozinha (KDS)! 🔥\n\nPlano Único a partir de R$ 120/mês · 15 dias grátis: pedidofeito.tech/planos",
+                'hashtags' => '#tiktokempreendedor #restaurante #delivery #automacaowhatsapp #pedidofeito',
+                'cta_url' => "{$plansUrl}?utm_source=tiktok&utm_campaign=hq_tiktok",
+                'scheduled_for' => now()->addHours(4),
+            ],
+            [
+                'platform' => 'facebook',
+                'post_type' => 'feed',
+                'title' => 'Sistema completo para Restaurantes — 15 dias grátis',
+                'caption' => "Chega de pagar mensalidade cara + comissão por pedido.\n\nNo Pedido Feito 2.0 você paga apenas R$ 120 a R$ 300/mês (Plano Único por faturamento) com 0% de comissão e tudo incluso: Cardápio Digital, PDV, Salão, App Garçom, KDS e 11 IAs.\n\nComece hoje por 15 dias grátis: {$plansUrl}",
+                'hashtags' => '#gestaorestaurante #deliveryproprio #pdvrestaurante #pedidofeito',
+                'cta_url' => "{$plansUrl}?utm_source=facebook&utm_campaign=hq_facebook",
+                'scheduled_for' => now()->addHours(6),
+            ],
+            [
+                'platform' => 'google_business',
+                'post_type' => 'google_update',
+                'title' => 'Pedido Feito 2.0 — 15 dias grátis para Restaurantes e Pizzarias',
+                'caption' => "Automatize seu delivery próprio com 0% de comissão, recebimento direto na sua conta Mercado Pago, KDS e 11 Agentes de IA. Atendimento comercial em Torres-RS e todo o Brasil.",
+                'hashtags' => '#pedidofeito #pixiricatecnologias #deliveryproprio',
+                'cta_url' => "{$plansUrl}?utm_source=google_business&utm_campaign=hq_gmb",
+                'scheduled_for' => now()->addHours(1),
+            ],
+        ];
+
+        $created = [];
+        foreach ($templates as $tpl) {
+            $created[] = SocialPost::create(array_merge($tpl, [
+                'status' => 'scheduled',
+                'likes_count' => 0,
+                'clicks_count' => 0,
+            ]));
         }
 
         return $created;

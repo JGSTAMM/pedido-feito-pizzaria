@@ -11,6 +11,9 @@ use App\Models\MarketingCampaign;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
+use App\Services\BannerGeneratorService;
+use App\Services\LeadProspectorService;
 use App\Services\LoyaltyService;
 use App\Services\MetaAdsService;
 use App\Services\WhatsAppDispatchService;
@@ -117,12 +120,45 @@ class MarketingController extends Controller
 
         $paidOrdersCount = Order::whereNotNull('paid_at')->count();
         $topProducts = Product::where('is_active_delivery', true)->limit(4)->get(['id', 'name', 'price', 'promotional_price', 'category', 'image']);
+        $isHq = app(TenantContext::class)->isHq();
+
+        $prospectorLeads = $isHq
+            ? TrialLead::orderByDesc('created_at')->limit(120)->get()->map(fn (TrialLead $l) => [
+                'id' => $l->id,
+                'name' => $l->name,
+                'restaurant_name' => $l->restaurant_name,
+                'segment' => $l->segment,
+                'city' => $l->city,
+                'state' => $l->state,
+                'address' => $l->address,
+                'website' => $l->website,
+                'google_maps_url' => $l->google_maps_url,
+                'google_rating' => $l->google_rating,
+                'google_reviews_count' => $l->google_reviews_count,
+                'phone' => $l->phone,
+                'email' => $l->email,
+                'source' => $l->source ?: 'landing',
+                'status' => $l->status,
+                'notes' => $l->notes,
+                'converted_tenant_id' => $l->converted_tenant_id,
+                'last_contacted_human' => $l->last_contacted_at?->diffForHumans(),
+                'created_human' => $l->created_at?->format('d/m H:i'),
+            ])->values()
+            : [];
 
         return Inertia::render('Marketing/Index', [
             'coupons' => $coupons,
             'campaigns' => $campaigns,
             'adCampaigns' => $adCampaigns,
             'campaignDispatches' => $campaignDispatches,
+            'prospectorLeads' => $prospectorLeads,
+            'googlePlacesConfigured' => ! empty($settings->google_maps_api_key) || ! empty(config('services.google_maps.api_key')),
+            'saasLeadStats' => $isHq ? [
+                'total_leads' => TrialLead::count(),
+                'prospected_count' => TrialLead::where('status', 'prospected')->count(),
+                'contacted_count' => TrialLead::where('status', 'contacted')->count(),
+                'converted_count' => TrialLead::whereNotNull('converted_tenant_id')->count(),
+            ] : null,
             'loyalty' => [
                 'cashback_enabled' => (bool) ($settings->cashback_enabled ?? true),
                 'cashback_percentage' => (float) ($settings->cashback_percentage ?? 5.0),
@@ -168,7 +204,7 @@ class MarketingController extends Controller
             'id' => ['nullable', 'uuid'],
             'title' => ['required', 'string', 'max:255'],
             'type' => ['required', 'string', 'in:smart_dispatch,winback,scheduled,seasonal'],
-            'audience_filter' => ['required', 'string', 'in:all,inactive_30d,inactive_15d,high_value,first_order'],
+            'audience_filter' => ['required', 'string', 'in:all,inactive_30d,inactive_15d,high_value,first_order,prospected,new_leads,contacted,active_trials'],
             'channel' => ['required', 'string', 'in:whatsapp,sms,push'],
             'message_template' => ['required', 'string', 'max:1000'],
             'coupon_id' => ['nullable', 'uuid', 'exists:coupons,id'],
@@ -254,24 +290,36 @@ class MarketingController extends Controller
         }
 
         $cleanPhone = $this->dispatchService->normalizePhone($validated['phone']);
-        $customerName = $validated['customer_name'] ?: 'Cliente WhatsApp';
+        $customerName = $validated['customer_name'] ?: (app(TenantContext::class)->isHq() ? 'Gestor Restaurante' : 'Cliente WhatsApp');
+        $isHq = app(TenantContext::class)->isHq();
 
-        $customer = Customer::firstOrCreate(
-            ['phone' => $cleanPhone],
-            ['name' => $customerName]
-        );
+        $customerId = null;
+        if (! $isHq) {
+            $customer = Customer::firstOrCreate(
+                ['phone' => $cleanPhone],
+                ['name' => $customerName]
+            );
+            $customerId = $customer->id;
+            $customerName = $customer->name;
+        } else {
+            TrialLead::where('phone', $cleanPhone)->update([
+                'last_contacted_at' => now(),
+                'status' => 'contacted',
+            ]);
+        }
 
         $renderedMsg = $this->dispatchService->renderTemplate($validated['message'], [
-            'name' => $customer->name,
-            'coupon' => Coupon::where('is_active', true)->value('code') ?? 'VOLTA10',
+            'name' => $customerName,
+            'restaurant_name' => $customerName,
+            'coupon' => $isHq ? 'TRIAL15' : (Coupon::where('is_active', true)->value('code') ?? 'VOLTA10'),
         ]);
 
         $delivery = $this->dispatchService->sendMessage($cleanPhone, $renderedMsg);
 
         $dispatch = CampaignDispatch::create([
             'marketing_campaign_id' => $campaign->id,
-            'customer_id' => $customer->id,
-            'customer_name' => $customer->name,
+            'customer_id' => $customerId,
+            'customer_name' => $customerName,
             'customer_phone' => $cleanPhone,
             'status' => $delivery['status'],
             'message' => $renderedMsg,
@@ -290,7 +338,7 @@ class MarketingController extends Controller
             ]);
         }
 
-        return redirect()->back()->with('success', "Mensagem disparada para {$customer->name} ({$cleanPhone})!");
+        return redirect()->back()->with('success', "Mensagem disparada para {$customerName} ({$cleanPhone})!");
     }
 
     // ==================== ABANDONED CARTS ====================
@@ -604,5 +652,115 @@ class MarketingController extends Controller
             'found' => true,
             'loyalty' => $data,
         ], $data));
+    }
+
+    // ==================== B2B SAAS HQ PROSPECTOR (GOOGLE PLACES) & CREATIVES ====================
+
+    public function searchProspects(Request $request, LeadProspectorService $prospector): JsonResponse
+    {
+        $validated = $request->validate([
+            'segment' => ['required', 'string', 'max:120'],
+            'city' => ['required', 'string', 'max:120'],
+            'page_token' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $result = $prospector->searchRestaurants(
+            $validated['segment'],
+            $validated['city'],
+            $validated['page_token'] ?? null
+        );
+
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    public function importProspects(Request $request, LeadProspectorService $prospector): JsonResponse
+    {
+        $validated = $request->validate([
+            'prospects' => ['required', 'array', 'min:1', 'max:30'],
+            'prospects.*.restaurant_name' => ['required', 'string', 'max:160'],
+            'prospects.*.google_place_id' => ['nullable', 'string', 'max:120'],
+            'prospects.*.segment' => ['nullable', 'string', 'max:120'],
+            'prospects.*.city' => ['nullable', 'string', 'max:120'],
+            'prospects.*.address' => ['nullable', 'string', 'max:255'],
+            'prospects.*.phone' => ['nullable', 'string', 'max:30'],
+            'prospects.*.website' => ['nullable', 'string', 'max:255'],
+            'prospects.*.google_maps_url' => ['nullable', 'string', 'max:500'],
+            'prospects.*.google_rating' => ['nullable', 'numeric'],
+            'prospects.*.google_reviews_count' => ['nullable', 'integer'],
+        ]);
+
+        $result = $prospector->importProspects($validated['prospects']);
+
+        return response()->json([
+            'success' => true,
+            'imported' => $result['imported'],
+            'skipped' => $result['skipped'],
+            'message' => "{$result['imported']} restaurante(s) salvos no funil B2B do HQ ({$result['skipped']} já existentes ignorados).",
+        ]);
+    }
+
+    public function storeManualLead(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:120'],
+            'restaurant_name' => ['required', 'string', 'max:160'],
+            'segment' => ['nullable', 'string', 'max:120'],
+            'city' => ['nullable', 'string', 'max:120'],
+            'phone' => ['required', 'string', 'max:30'],
+            'email' => ['nullable', 'email', 'max:160'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $phoneDigits = $this->dispatchService->normalizePhone($validated['phone']);
+
+        TrialLead::create([
+            'name' => $validated['name'] ?: ('Gestor '.$validated['restaurant_name']),
+            'restaurant_name' => $validated['restaurant_name'],
+            'segment' => $validated['segment'] ?? null,
+            'city' => $validated['city'] ?? null,
+            'phone' => $phoneDigits,
+            'email' => strtolower(trim((string) ($validated['email'] ?? ''))),
+            'source' => 'manual',
+            'status' => 'prospected',
+            'notes' => $validated['notes'] ?? 'Adicionado manualmente no funil B2B do HQ.',
+        ]);
+
+        return redirect()->back()->with('success', "Lead '{$validated['restaurant_name']}' adicionado ao funil comercial do HQ!");
+    }
+
+    public function updateLeadStatus(Request $request, TrialLead $lead)
+    {
+        $validated = $request->validate([
+            'status' => ['required', 'string', 'in:new,prospected,qualified,contacted,converted,archived'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $lead->update([
+            'status' => $validated['status'],
+            'notes' => $validated['notes'] ?? $lead->notes,
+        ]);
+
+        return redirect()->back()->with('success', 'Status do lead atualizado!');
+    }
+
+    public function generateSaasCreative(Request $request, BannerGeneratorService $bannerService): JsonResponse
+    {
+        $validated = $request->validate([
+            'headline' => ['required', 'string', 'max:120'],
+            'subheadline' => ['nullable', 'string', 'max:160'],
+            'cta_text' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        $imageUrl = $bannerService->generateSaasBanner(
+            $validated['headline'],
+            $validated['subheadline'] ?: 'Cardapio Digital 0% Taxa · PDV · Salao · KDS · 11 IAs',
+            $validated['cta_text'] ?: 'TESTE 15 DIAS GRATIS >',
+            'ad_creative'
+        );
+
+        return response()->json([
+            'success' => true,
+            'image_url' => $imageUrl,
+        ]);
     }
 }

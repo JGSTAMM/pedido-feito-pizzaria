@@ -8,6 +8,7 @@ const CHANNEL_META = {
     whatsapp: { label: 'WhatsApp', badge: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30', headerBg: 'bg-[#075E54]', icon: 'chat' },
     instagram: { label: 'Instagram Direct', badge: 'bg-pink-500/15 text-pink-500 border-pink-500/30', headerBg: 'bg-gradient-to-r from-purple-700 via-pink-600 to-amber-500', icon: 'photo_camera' },
     facebook: { label: 'Facebook Messenger', badge: 'bg-blue-500/15 text-blue-500 border-blue-500/30', headerBg: 'bg-blue-700', icon: 'forum' },
+    tiktok: { label: 'TikTok', badge: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30', headerBg: 'bg-slate-900', icon: 'music_note' },
     google_business: { label: 'Google Meu Negócio', badge: 'bg-amber-500/15 text-amber-500 border-amber-500/30', headerBg: 'bg-slate-800', icon: 'storefront' },
 };
 
@@ -18,12 +19,14 @@ export default function Index({
     socialPosts = [],
     whatsappConfig = {},
 }) {
-    const { flash } = usePage().props;
+    const { flash, isSaasHqMode = false } = usePage().props;
     const urlTab = typeof window !== 'undefined'
         ? (new URLSearchParams(window.location.search).get('tab') || 'all')
         : 'all';
 
-    const [activeSection, setActiveSection] = useState(urlTab === 'whatsapp' ? 'omnichannel' : 'all');
+    const [activeSection, setActiveSection] = useState(
+        urlTab === 'whatsapp' ? 'omnichannel' : urlTab === 'social' ? 'social' : 'all'
+    );
     const [conversations, setConversations] = useState(initialConversations);
     const [selectedConvId, setSelectedConvId] = useState(initialConversations[0]?.id || null);
     const [channelFilter, setChannelFilter] = useState('all');
@@ -32,6 +35,16 @@ export default function Index({
     const [sending, setSending] = useState(false);
     const [creatingOrder, setCreatingOrder] = useState(false);
     const [lastCreatedOrder, setLastCreatedOrder] = useState(null);
+    const [savingLead, setSavingLead] = useState(false);
+    const [convertingTrial, setConvertingTrial] = useState(false);
+    const [lastCreatedTrial, setLastCreatedTrial] = useState(null);
+    const [leadDraft, setLeadDraft] = useState({
+        restaurant_name: '',
+        segment: '',
+        city: '',
+        email: '',
+        monthly_revenue: '',
+    });
     const [runningAgentId, setRunningAgentId] = useState(null);
     const [runningCycle, setRunningCycle] = useState(false);
 
@@ -53,6 +66,18 @@ export default function Index({
     }, [initialConversations]);
 
     const activeConversation = conversations.find((c) => c.id === selectedConvId) || conversations[0] || null;
+
+    useEffect(() => {
+        if (!isSaasHqMode || !activeConversation) return;
+        const prof = activeConversation.draft_cart?.lead_profile || {};
+        setLeadDraft({
+            restaurant_name: prof.restaurant_name || '',
+            segment: prof.segment || '',
+            city: prof.city || '',
+            email: prof.email || '',
+            monthly_revenue: prof.monthly_revenue || '',
+        });
+    }, [isSaasHqMode, activeConversation?.id, activeConversation?.draft_cart]);
     const filteredConversations = channelFilter === 'all'
         ? conversations
         : conversations.filter((c) => c.channel === channelFilter);
@@ -70,7 +95,9 @@ export default function Index({
         post_type: 'reels',
         title: '',
         caption: '',
-        hashtags: '#delivery #cardapiodigital #pedidofeito',
+        hashtags: isSaasHqMode
+            ? '#pedidofeito #deliveryproprio #sistemapararestaurante #semcomissao'
+            : '#delivery #cardapiodigital #pedidofeito',
         cta_url: '',
     });
 
@@ -145,6 +172,54 @@ export default function Index({
             }
         } catch (err) {
             alert('Erro ao iniciar conversa: ' + (err.response?.data?.message || err.message));
+        }
+    };
+
+    const handleSaveSaasLead = async () => {
+        if (!activeConversation || savingLead) return;
+        setSavingLead(true);
+        try {
+            const res = await axios.post(`/ai-agents/conversations/${activeConversation.id}/save-lead`, leadDraft);
+            if (res.data.conversation) {
+                updateConversationInList(res.data.conversation);
+            }
+            alert(res.data.message || 'Lead salvo no funil SaaS!');
+        } catch (err) {
+            alert('Erro ao salvar lead: ' + (err.response?.data?.message || err.message));
+        } finally {
+            setSavingLead(false);
+        }
+    };
+
+    const handleConvertConversationToTrial = async () => {
+        if (!activeConversation || convertingTrial) return;
+        const restaurantName = (leadDraft.restaurant_name || activeConversation.customer_name || '').trim();
+        const email = (leadDraft.email || '').trim();
+        if (!restaurantName || !email) {
+            alert('Preencha o Nome do Restaurante e o E-mail do gestor para gerar a conta Trial 15 dias.');
+            return;
+        }
+        setConvertingTrial(true);
+        try {
+            const res = await axios.post(`/ai-agents/conversations/${activeConversation.id}/convert-trial`, {
+                name: activeConversation.customer_name,
+                restaurant_name: restaurantName,
+                email,
+                whatsapp: activeConversation.customer_phone,
+                revenue_tier: leadDraft.monthly_revenue || 'Até R$ 3.000/mês',
+            });
+            if (res.data.success) {
+                setLastCreatedTrial(res.data);
+                if (res.data.conversation) {
+                    updateConversationInList(res.data.conversation);
+                }
+            }
+        } catch (err) {
+            const errs = err.response?.data?.errors;
+            const firstErr = errs ? Object.values(errs).flat()[0] : null;
+            alert('Erro ao gerar conta Trial: ' + (firstErr || err.response?.data?.message || err.message));
+        } finally {
+            setConvertingTrial(false);
         }
     };
 
@@ -258,6 +333,25 @@ export default function Index({
                         </div>
                     )}
 
+                    {lastCreatedTrial && (
+                        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5">
+                                <span className="material-symbols-outlined text-emerald-500 text-xl">rocket_launch</span>
+                                <span className="text-xs font-semibold text-text-main">
+                                    Conta Trial 15 dias criada para <strong>{lastCreatedTrial.tenant?.restaurant_name}</strong> (/{lastCreatedTrial.tenant?.slug})
+                                    {lastCreatedTrial.temporary_password ? ` • Senha inicial: ${lastCreatedTrial.temporary_password}` : ''}
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => router.visit('/saas-admin')}
+                                className="h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-[11px] font-semibold cursor-pointer shadow-xs"
+                            >
+                                Ver no SaaS Admin →
+                            </button>
+                        </div>
+                    )}
+
                     {lastCreatedOrder && (
                         <div className="p-4 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-between gap-3">
                             <div className="flex items-center gap-2.5">
@@ -286,6 +380,7 @@ export default function Index({
                                         { key: 'whatsapp', label: 'WhatsApp' },
                                         { key: 'instagram', label: 'Instagram DM' },
                                         { key: 'facebook', label: 'Facebook' },
+                                        { key: 'tiktok', label: 'TikTok' },
                                         { key: 'google_business', label: 'Google Meu Negócio' },
                                     ].map((ch) => (
                                         <button
@@ -389,12 +484,16 @@ export default function Index({
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={handleCreateRealOrder}
-                                                disabled={creatingOrder}
+                                                onClick={isSaasHqMode ? handleConvertConversationToTrial : handleCreateRealOrder}
+                                                disabled={isSaasHqMode ? convertingTrial : creatingOrder}
                                                 className="h-7 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 shadow-xs"
                                             >
-                                                <span className="material-symbols-outlined text-[14px]">receipt_long</span>
-                                                {creatingOrder ? 'Criando...' : 'Gerar Pedido Real'}
+                                                <span className="material-symbols-outlined text-[14px]">
+                                                    {isSaasHqMode ? 'rocket_launch' : 'receipt_long'}
+                                                </span>
+                                                {isSaasHqMode
+                                                    ? (convertingTrial ? 'Criando...' : 'Gerar Trial 15d')
+                                                    : (creatingOrder ? 'Criando...' : 'Gerar Pedido Real')}
                                             </button>
                                         </div>
                                     </div>
@@ -442,7 +541,11 @@ export default function Index({
                                             </div>
                                             <button
                                                 type="button"
-                                                onClick={() => setChatInput('Quero 1 Pizza Calabresa na Rua Sete de Setembro, 500 no PIX')}
+                                                onClick={() => setChatInput(
+                                                    isSaasHqMode
+                                                        ? 'Tenho uma pizzaria em Torres com 40 pedidos/dia e pago muito iFood. Quanto custa?'
+                                                        : 'Quero 1 Pizza Calabresa na Rua Sete de Setembro, 500 no PIX'
+                                                )}
                                                 className="text-purple-500 hover:underline cursor-pointer"
                                             >
                                                 + Preencher exemplo
@@ -455,8 +558,10 @@ export default function Index({
                                                 onChange={(e) => setChatInput(e.target.value)}
                                                 placeholder={
                                                     sendMode === 'client_sim'
-                                                        ? 'Digite um pedido real (ex: Quero 2 pizzas, bairro Centro, cupom VOLTA10)...'
-                                                        : 'Digite uma mensagem da loja para o cliente...'
+                                                        ? (isSaasHqMode
+                                                            ? 'Simule um dono de restaurante (ex: Tenho uma pizzaria e quero testar 15 dias)...'
+                                                            : 'Digite um pedido real (ex: Quero 2 pizzas, bairro Centro, cupom VOLTA10)...')
+                                                        : 'Digite uma mensagem para o contato...'
                                                 }
                                                 className="flex-1 h-8 px-3 rounded-full border border-border-subtle bg-background-dark text-xs text-text-main"
                                             />
@@ -471,62 +576,127 @@ export default function Index({
                                     </form>
                                 </div>
 
-                                {/* Col 3: Live Parsed Cart & Omnichannel Config */}
+                                {/* Col 3: Live Parsed Cart (Restaurant) OR B2B Lead Qualification (SaaS HQ) */}
                                 <div className="lg:col-span-4 space-y-4">
-                                    {/* Real-Time Extracted Cart */}
-                                    <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <h3 className="text-xs font-bold text-text-main uppercase tracking-wider flex items-center gap-1.5">
-                                                <span className="material-symbols-outlined text-[16px] text-purple-500">shopping_bag</span>
-                                                Carrinho Extraído pela IA
-                                            </h3>
-                                            <span className="px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-500 text-[10px] font-bold">
-                                                NLP Catálogo Real
-                                            </span>
-                                        </div>
-
-                                        {(draftCart.items || []).length === 0 ? (
-                                            <p className="text-xs text-text-muted py-3 text-center border border-dashed border-border-subtle rounded-xl">
-                                                Cite qualquer produto do cardápio no chat para a IA montar o pedido automaticamente.
-                                            </p>
-                                        ) : (
-                                            <div className="space-y-1.5 text-xs">
-                                                {draftCart.items.map((it, idx) => (
-                                                    <div key={idx} className="flex items-center justify-between py-1 border-b border-border-subtle">
-                                                        <span className="font-semibold text-text-main">{it.quantity}x {it.name}</span>
-                                                        <span className="font-mono text-text-main">{formatBRL(it.subtotal)}</span>
-                                                    </div>
-                                                ))}
-                                                <div className="flex justify-between text-[11px] text-text-muted pt-1">
-                                                    <span>Entrega ({activeConversation?.neighborhood_name || 'Padrão'}):</span>
-                                                    <span className="font-mono">{formatBRL(draftCart.delivery_fee)}</span>
-                                                </div>
-                                                {draftCart.discount > 0 && (
-                                                    <div className="flex justify-between text-[11px] text-emerald-500">
-                                                        <span>Cupom ({draftCart.coupon_code}):</span>
-                                                        <span className="font-mono">-{formatBRL(draftCart.discount)}</span>
-                                                    </div>
-                                                )}
-                                                <div className="flex justify-between text-xs font-bold text-text-main pt-1 border-t border-border-subtle">
-                                                    <span>Total Extraído:</span>
-                                                    <span className="font-mono text-purple-500">{formatBRL(draftCart.total)}</span>
-                                                </div>
-                                                <p className="text-[10px] text-text-muted truncate">
-                                                    📍 {activeConversation?.delivery_address || 'Endereço aguardando confirmação'} • 💳 {String(activeConversation?.payment_method || 'pix').toUpperCase()}
-                                                </p>
+                                    {isSaasHqMode ? (
+                                        <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <h3 className="text-xs font-bold text-text-main uppercase tracking-wider flex items-center gap-1.5">
+                                                    <span className="material-symbols-outlined text-[16px] text-purple-500">person_search</span>
+                                                    Qualificação Lead B2B
+                                                </h3>
+                                                <span className="px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-500 text-[10px] font-bold">
+                                                    Funil SaaS HQ
+                                                </span>
                                             </div>
-                                        )}
 
-                                        <button
-                                            type="button"
-                                            onClick={handleCreateRealOrder}
-                                            disabled={creatingOrder}
-                                            className="w-full h-8 rounded-xl bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-xs"
-                                        >
-                                            <span className="material-symbols-outlined text-[15px]">send_to_mobile</span>
-                                            Converter Conversa em Pedido no Kanban
-                                        </button>
-                                    </div>
+                                            <div className="space-y-2 text-xs">
+                                                <input
+                                                    type="text"
+                                                    value={leadDraft.restaurant_name}
+                                                    onChange={(e) => setLeadDraft({ ...leadDraft, restaurant_name: e.target.value })}
+                                                    placeholder="Nome do restaurante (ex: Pizzaria Forno Sul)"
+                                                    className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-background-dark text-text-main"
+                                                />
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <input
+                                                        type="text"
+                                                        value={leadDraft.segment}
+                                                        onChange={(e) => setLeadDraft({ ...leadDraft, segment: e.target.value })}
+                                                        placeholder="Segmento (Pizzaria...)"
+                                                        className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-background-dark text-text-main"
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        value={leadDraft.city}
+                                                        onChange={(e) => setLeadDraft({ ...leadDraft, city: e.target.value })}
+                                                        placeholder="Cidade - UF"
+                                                        className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-background-dark text-text-main"
+                                                    />
+                                                </div>
+                                                <input
+                                                    type="email"
+                                                    value={leadDraft.email}
+                                                    onChange={(e) => setLeadDraft({ ...leadDraft, email: e.target.value })}
+                                                    placeholder="E-mail do gestor (p/ ativar Trial 15d)"
+                                                    className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-background-dark text-text-main"
+                                                />
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleSaveSaasLead}
+                                                    disabled={savingLead || !activeConversation}
+                                                    className="h-8 rounded-xl border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 text-[11px] font-bold cursor-pointer"
+                                                >
+                                                    {savingLead ? 'Salvando...' : 'Salvar no Funil'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleConvertConversationToTrial}
+                                                    disabled={convertingTrial || !activeConversation}
+                                                    className="h-8 rounded-xl bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-[11px] font-bold cursor-pointer"
+                                                >
+                                                    {convertingTrial ? 'Criando...' : 'Criar Trial 15d'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <h3 className="text-xs font-bold text-text-main uppercase tracking-wider flex items-center gap-1.5">
+                                                    <span className="material-symbols-outlined text-[16px] text-purple-500">shopping_bag</span>
+                                                    Carrinho Extraído pela IA
+                                                </h3>
+                                                <span className="px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-500 text-[10px] font-bold">
+                                                    NLP Catálogo Real
+                                                </span>
+                                            </div>
+
+                                            {(draftCart.items || []).length === 0 ? (
+                                                <p className="text-xs text-text-muted py-3 text-center border border-dashed border-border-subtle rounded-xl">
+                                                    Cite qualquer produto do cardápio no chat para a IA montar o pedido automaticamente.
+                                                </p>
+                                            ) : (
+                                                <div className="space-y-1.5 text-xs">
+                                                    {draftCart.items.map((it, idx) => (
+                                                        <div key={idx} className="flex items-center justify-between py-1 border-b border-border-subtle">
+                                                            <span className="font-semibold text-text-main">{it.quantity}x {it.name}</span>
+                                                            <span className="font-mono text-text-main">{formatBRL(it.subtotal)}</span>
+                                                        </div>
+                                                    ))}
+                                                    <div className="flex justify-between text-[11px] text-text-muted pt-1">
+                                                        <span>Entrega ({activeConversation?.neighborhood_name || 'Padrão'}):</span>
+                                                        <span className="font-mono">{formatBRL(draftCart.delivery_fee)}</span>
+                                                    </div>
+                                                    {draftCart.discount > 0 && (
+                                                        <div className="flex justify-between text-[11px] text-emerald-500">
+                                                            <span>Cupom ({draftCart.coupon_code}):</span>
+                                                            <span className="font-mono">-{formatBRL(draftCart.discount)}</span>
+                                                        </div>
+                                                    )}
+                                                    <div className="flex justify-between text-xs font-bold text-text-main pt-1 border-t border-border-subtle">
+                                                        <span>Total Extraído:</span>
+                                                        <span className="font-mono text-purple-500">{formatBRL(draftCart.total)}</span>
+                                                    </div>
+                                                    <p className="text-[10px] text-text-muted truncate">
+                                                        📍 {activeConversation?.delivery_address || 'Endereço aguardando confirmação'} • 💳 {String(activeConversation?.payment_method || 'pix').toUpperCase()}
+                                                    </p>
+                                                </div>
+                                            )}
+
+                                            <button
+                                                type="button"
+                                                onClick={handleCreateRealOrder}
+                                                disabled={creatingOrder}
+                                                className="w-full h-8 rounded-xl bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-xs"
+                                            >
+                                                <span className="material-symbols-outlined text-[15px]">send_to_mobile</span>
+                                                Converter Conversa em Pedido no Kanban
+                                            </button>
+                                        </div>
+                                    )}
 
                                     {/* Quick Bot Settings */}
                                     <form onSubmit={handleSaveConfig} className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-2.5">
@@ -824,6 +994,7 @@ export default function Index({
                                     <option value="whatsapp">WhatsApp</option>
                                     <option value="instagram">Instagram Direct</option>
                                     <option value="facebook">Facebook Messenger</option>
+                                    <option value="tiktok">TikTok</option>
                                     <option value="google_business">Google Meu Negócio</option>
                                 </select>
                             </div>

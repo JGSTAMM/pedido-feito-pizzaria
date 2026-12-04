@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getAdminContext } from './helpers/auth.js';
+import { getRestaurantAdminContext as getAdminContext } from './helpers/auth.js';
 
 test.describe('Jornada E2E 06 — Motoboys, Impressão ESC/POS, Public Key Multi-Tenant, Despesas & BI', () => {
     test('valida cadastro/visualização de motoboys, campo Public Key MP em Configurações, Print Agent poll, Despesas e Relatórios', async ({ browser }) => {

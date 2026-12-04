@@ -133,6 +133,11 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/marketing/coupons/{coupon}/toggle', [MarketingController::class, 'toggleCoupon'])->name('marketing.coupons.toggle');
         Route::delete('/marketing/coupons/{coupon}', [MarketingController::class, 'destroyCoupon'])->name('marketing.coupons.destroy');
         Route::post('/marketing/loyalty', [MarketingController::class, 'updateLoyalty'])->name('marketing.loyalty.update');
+        Route::post('/marketing/prospector/search', [MarketingController::class, 'searchProspects'])->name('marketing.prospector.search');
+        Route::post('/marketing/prospector/import', [MarketingController::class, 'importProspects'])->name('marketing.prospector.import');
+        Route::post('/marketing/prospector/manual-lead', [MarketingController::class, 'storeManualLead'])->name('marketing.prospector.manual');
+        Route::patch('/marketing/leads/{lead}/status', [MarketingController::class, 'updateLeadStatus'])->name('marketing.leads.status');
+        Route::post('/marketing/saas-creative', [MarketingController::class, 'generateSaasCreative'])->name('marketing.saas-creative');
 
         Route::get('/ai-agents', [AiAgentsController::class, 'index'])->name('ai-agents.index');
         Route::get('/ai-agents/team', [AiAgentsController::class, 'team'])->name('ai-agents.team');
@@ -142,6 +147,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/ai-agents/conversations', [AiAgentsController::class, 'createConversation'])->name('ai-agents.conversations.store');
         Route::post('/ai-agents/conversations/{conversation}/operator-message', [AiAgentsController::class, 'sendOperatorMessage'])->name('ai-agents.conversations.operator-message');
         Route::post('/ai-agents/conversations/{conversation}/toggle-ai', [AiAgentsController::class, 'toggleConversationAi'])->name('ai-agents.conversations.toggle-ai');
+        Route::post('/ai-agents/conversations/{conversation}/save-lead', [AiAgentsController::class, 'saveLeadFromChat'])->name('ai-agents.conversations.save-lead');
+        Route::post('/ai-agents/conversations/{conversation}/convert-trial', [AiAgentsController::class, 'convertConversationToTrial'])->name('ai-agents.conversations.convert-trial');
         Route::post('/ai-agents/create-order', [AiAgentsController::class, 'createOrderFromChat'])->name('ai-agents.create-order');
         Route::post('/ai-agents/run-all-autonomous', [AiAgentsController::class, 'runAllAutonomous'])->name('ai-agents.run-all');
         Route::post('/ai-agents/social-posts', [AiAgentsController::class, 'storeSocialPost'])->name('ai-agents.social-posts.store');

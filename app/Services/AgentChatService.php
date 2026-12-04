@@ -15,8 +15,12 @@ use App\Models\Order;
 use App\Models\PizzaFlavor;
 use App\Models\Printer;
 use App\Models\Product;
+use App\Models\SaasInvoice;
+use App\Models\SaasTenant;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -29,6 +33,8 @@ class AgentChatService
 
     public function getAgentsRoster(): array
     {
+        $isHq = app(TenantContext::class)->isHq();
+
         $roster = [
             [
                 'id' => 'bia',
@@ -197,8 +203,114 @@ class AgentChatService
             ],
         ];
 
-        // Enrich with last message preview and unread status
-        return array_map(function ($agent) {
+        // Enrich with last message preview and unread status (plus B2B SaaS hints when in HQ mode)
+        $hqOverrides = $isHq ? [
+            'bia' => [
+                'role' => 'Diretora de Growth SaaS',
+                'subtitle' => 'Metas de MRR, novos trials de 15 dias e funil B2B.',
+                'suggestion_chips' => [
+                    'Qual o nosso MRR e quantos trials temos ativos?',
+                    'Recalcular metas de crescimento do Pedido Feito HQ',
+                    'Quantos leads chegaram por Google Places e WhatsApp?',
+                ],
+            ],
+            'theo' => [
+                'role' => 'Tráfego Pago SaaS (Meta Ads)',
+                'subtitle' => 'Anúncios para atrair donos de restaurantes e pizzarias.',
+                'suggestion_chips' => [
+                    'Como estão os anúncios do Pedido Feito HQ?',
+                    'Subir campanha Meta Ads R$ 50 para Trial 15 dias',
+                    'Sincronizar métricas das campanhas SaaS',
+                ],
+            ],
+            'lucas' => [
+                'role' => 'Social Media SaaS',
+                'subtitle' => 'Posts e roteiros para Instagram, Facebook, TikTok e Google.',
+                'suggestion_chips' => [
+                    'Gere um roteiro de Reels/TikTok contra taxas de 27%',
+                    'Quantos posts do SaaS temos agendados?',
+                    'Crie uma legenda para anunciar o Plano Único R$ 120-300',
+                ],
+            ],
+            'enzo' => [
+                'role' => 'Estrategista de Oferta B2B',
+                'subtitle' => 'Scripts de venda, quebra de objeções e Plano Único.',
+                'suggestion_chips' => [
+                    'Me dê um script para abordar pizzarias no WhatsApp',
+                    'Como responder quando o dono diz que já usa iFood?',
+                    'Qual a nossa oferta de 15 dias grátis?',
+                ],
+            ],
+            'clara' => [
+                'role' => 'Sucesso do Cliente & Retenção',
+                'subtitle' => 'Saúde dos restaurantes ativos e alertas de risco.',
+                'suggestion_chips' => [
+                    'Temos clientes inadimplentes ou em carência?',
+                    'Quantos restaurantes estão ativos no sistema?',
+                    'Quem precisa de contato de suporte hoje?',
+                ],
+            ],
+            'maya' => [
+                'role' => 'Closer Omnichannel 24h',
+                'subtitle' => 'Qualificação B2B no WhatsApp, Instagram Direct e Messenger.',
+                'suggestion_chips' => [
+                    'Quantas conversas comerciais temos no inbox?',
+                    'Qual script a Maya usa para qualificar leads SaaS?',
+                    'Como converter uma conversa em Trial de 15 dias?',
+                ],
+            ],
+            'otavio' => [
+                'role' => 'Onboarding & Ativação de Trials',
+                'subtitle' => 'Acompanhamento dos 15 dias grátis até virar pagante.',
+                'suggestion_chips' => [
+                    'Quais contas Trial vencem nos próximos dias?',
+                    'Como ajudar um restaurante novo no onboarding?',
+                    'Taxa de conversão de leads para trial',
+                ],
+            ],
+            'lorena' => [
+                'role' => 'Prospecção & Cadência WhatsApp',
+                'subtitle' => 'Abordagem de leads do Google Places e reativação de TrialLeads.',
+                'suggestion_chips' => [
+                    'Quantos leads de restaurantes temos para abordar?',
+                    'Executar disparo de follow-up para TrialLeads',
+                    'Quantos leads vieram do Google Places?',
+                ],
+            ],
+            'rafael' => [
+                'role' => 'Inteligência vs. Marketplaces',
+                'subtitle' => 'Argumentos financeiros comparando 27% vs. Pedido Feito.',
+                'suggestion_chips' => [
+                    'Monte um comparativo de economia para faturamento de R$ 20 mil',
+                    'Por que o Plano Único R$ 120-300 vence o iFood?',
+                    'Resumo do funil comercial atual',
+                ],
+            ],
+            'davi' => [
+                'role' => 'Financeiro SaaS (MRR & PIX)',
+                'subtitle' => 'MRR recorrente, recebimentos e faturas em aberto.',
+                'suggestion_chips' => [
+                    'Qual o MRR ativo e quanto recebemos neste mês?',
+                    'Quantas faturas SaaS estão pendentes ou vencidas?',
+                    'Resumo financeiro do Pedido Feito HQ',
+                ],
+            ],
+            'samuel' => [
+                'role' => 'Diagnóstico Técnico HQ',
+                'subtitle' => 'Status de WhatsApp Coexy, Meta Ads, TikTok e Google Places.',
+                'suggestion_chips' => [
+                    'Quais integrações do HQ já estão conectadas?',
+                    'Como configurar o Google Places para buscar leads?',
+                    'Qual o link do webhook Coexy exclusivo do HQ?',
+                ],
+            ],
+        ] : [];
+
+        return array_map(function ($agent) use ($hqOverrides) {
+            if (isset($hqOverrides[$agent['id']])) {
+                $agent = array_merge($agent, $hqOverrides[$agent['id']]);
+            }
+
             $lastMsg = AgentChatMessage::where('agent_id', $agent['id'])
                 ->orWhere('agent_id', $agent['alias'])
                 ->orderByDesc('created_at')
@@ -277,6 +389,10 @@ class AgentChatService
 
     private function generateAgentResponse(string $agentId, string $input): array
     {
+        if (app(TenantContext::class)->isHq()) {
+            return $this->generateHqAgentResponse($agentId, $input);
+        }
+
         $inputLower = mb_strtolower($input);
         $settings = StoreSetting::current();
         $storeName = $settings->store_name ?: 'Pedido Feito';
@@ -633,6 +749,194 @@ class AgentChatService
                 }
             }
         } catch (\Throwable $e) {
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Generates B2B SaaS Growth answers backed by live client/lead/ads/posts metrics when inside Pedido Feito HQ.
+     *
+     * @return array{content: string, action_taken: ?string}
+     */
+    private function generateHqAgentResponse(string $agentId, string $input): array
+    {
+        $inputLower = mb_strtolower($input);
+        $settings = StoreSetting::current();
+        $clients = SaasTenant::clientTenants()->get();
+        $mrr = round((float) $clients->where('subscription_status', 'active')->sum('monthly_fee'), 2);
+        $activeClients = $clients->where('subscription_status', 'active')->count();
+        $trialClients = $clients->where('subscription_status', 'trial')->count();
+        $overdueClients = $clients->filter(fn (SaasTenant $t) => $t->isOverdue() || $t->isBlockedByBilling())->count();
+        $totalLeads = TrialLead::count();
+        $openLeads = TrialLead::whereNull('converted_tenant_id')->count();
+        $placesLeads = TrialLead::where('source', 'google_places')->count();
+        $monthReceived = round((float) SaasInvoice::where('status', 'paid')->where('paid_at', '>=', now()->startOfMonth())->sum('amount'), 2);
+        $overdueInvoices = SaasInvoice::where('status', 'overdue')->count();
+        $postsCount = SocialPost::count();
+        $adsCount = AdCampaign::count();
+        $convsCount = AiConversation::count();
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+
+        // Use external LLM in B2B HQ mode if configured for HQ
+        $hqContext = [
+            'workspace' => 'Pedido Feito HQ (Operação Comercial SaaS)',
+            'mrr_brl' => $mrr,
+            'active_clients' => $activeClients,
+            'trial_clients' => $trialClients,
+            'overdue_clients' => $overdueClients,
+            'month_received_brl' => $monthReceived,
+            'total_leads' => $totalLeads,
+            'open_leads' => $openLeads,
+            'google_places_leads' => $placesLeads,
+            'social_posts' => $postsCount,
+            'ad_campaigns' => $adsCount,
+            'omnichannel_conversations' => $convsCount,
+        ];
+        $llmReply = $this->trySpecialistHqLlmReply($agentId, $input, $settings, $hqContext);
+        if ($llmReply !== null) {
+            return $llmReply;
+        }
+
+        switch ($agentId) {
+            case 'bia':
+                if (str_contains($inputLower, 'recalcular') || str_contains($inputLower, 'meta')) {
+                    $run = $this->autonomousService->executeAgent('fred', 'chat');
+
+                    return ['content' => $run->result_summary, 'action_taken' => 'Recalculou metas reais de MRR e leads do SaaS HQ.'];
+                }
+
+                return [
+                    'content' => 'Painel executivo do Pedido Feito HQ: MRR ativo de R$ '.number_format($mrr, 2, ',', '.')." em {$activeClients} cliente(s) pago(s), {$trialClients} loja(s) em Trial 15 dias e {$openLeads} lead(s) B2B no funil ({$placesLeads} via Google Places).",
+                    'action_taken' => 'Consultou MRR, trials e funil comercial B2B reais.',
+                ];
+
+            case 'theo':
+                if (str_contains($inputLower, 'subir') || str_contains($inputLower, 'criar') || str_contains($inputLower, 'sincronizar')) {
+                    $run = $this->autonomousService->executeAgent('anderson', 'chat');
+
+                    return ['content' => $run->result_summary, 'action_taken' => 'Sincronizou campanha Meta Ads SaaS HQ.'];
+                }
+
+                return [
+                    'content' => "Tráfego Pago do Pedido Feito HQ: {$adsCount} campanha(s) apontando para {$baseUrl}/planos. Use a aba Marketing → Tráfego Pago ou peça para eu subir/sincronizar uma campanha Meta Ads para donos de restaurantes.",
+                    'action_taken' => 'Consultou campanhas Meta Ads do workspace HQ.',
+                ];
+
+            case 'lucas':
+                if (str_contains($inputLower, 'gerar') || str_contains($inputLower, 'gere') || str_contains($inputLower, 'pack') || str_contains($inputLower, 'criar')) {
+                    $run = $this->autonomousService->executeAgent('kleber', 'chat');
+
+                    return ['content' => $run->result_summary, 'action_taken' => 'Gerou e agendou pack de posts SaaS (IG, FB, TikTok e Google).'];
+                }
+
+                return [
+                    'content' => "Calendário Social do Pedido Feito HQ possui {$postsCount} post(s) para Instagram, Facebook, TikTok e Google Meu Negócio. Sugestão de gancho: 'Como sair dos 27% de taxa dos apps com Plano Único R$ 120–300 e 15 dias grátis em pedidofeito.tech/planos'.",
+                    'action_taken' => 'Consultou calendário social do HQ.',
+                ];
+
+            case 'enzo':
+                return [
+                    'content' => "Script rápido de abordagem B2B (WhatsApp/Instagram): 'Olá! Vi o trabalho do seu restaurante e queria te mostrar como ter Cardápio Próprio 0% comissão + PDV + KDS + 11 IAs pagando de R$ 120 a R$ 300/mês (teto fixo). Quer testar 15 dias grátis agora em {$baseUrl}/planos?'",
+                    'action_taken' => 'Gerou script comercial B2B do Pedido Feito 2.0.',
+                ];
+
+            case 'clara':
+                return [
+                    'content' => "Saúde da carteira SaaS: {$activeClients} cliente(s) ativo(s), {$trialClients} em Trial 15 dias e {$overdueClients} conta(s) em atraso/bloqueio. Veja detalhes e liberações em Clientes & Faturas (/saas-admin).",
+                    'action_taken' => 'Auditou status de assinaturas dos clientes SaaS.',
+                ];
+
+            case 'maya':
+                return [
+                    'content' => "Central Comercial HQ (WhatsApp, Instagram, Facebook & TikTok): {$convsCount} conversa(s) abertas no inbox e {$totalLeads} TrialLead(s) registrados. Cada lead qualificado pode ser convertido em Trial 15 dias em 1 clique.",
+                    'action_taken' => 'Consultou conversas omnichannel B2B e leads do HQ.',
+                ];
+
+            case 'otavio':
+                $expiring = $clients->where('subscription_status', 'trial')
+                    ->filter(fn (SaasTenant $t) => $t->trial_ends_at && $t->trial_ends_at->lte(now()->addDays(5)))
+                    ->count();
+
+                return [
+                    'content' => "Onboarding & Conversão de Trials: {$trialClients} loja(s) em teste de 15 dias atualmente, com {$expiring} vencendo nos próximos 5 dias.",
+                    'action_taken' => 'Verificou vencimentos de contas Trial 15 dias.',
+                ];
+
+            case 'lorena':
+                if (str_contains($inputLower, 'disparar') || str_contains($inputLower, 'executar')) {
+                    $run = $this->autonomousService->executeAgent('marta', 'chat');
+
+                    return ['content' => $run->result_summary, 'action_taken' => 'Executou cadência WhatsApp sobre TrialLeads do HQ.'];
+                }
+
+                return [
+                    'content' => "Funil de Prospecção HQ: {$totalLeads} lead(s) totais ({$openLeads} aguardando conversão e {$placesLeads} capturados no Google Places). Use Marketing → Busca Google Places para captar novas pizzarias/hamburguerias e disparar no WhatsApp.",
+                    'action_taken' => 'Consultou base real de TrialLeads e origem Google Places.',
+                ];
+
+            case 'rafael':
+                return [
+                    'content' => "Comparativo comercial Pedido Feito vs. Marketplaces: em R$ 20.000/mês de vendas, apps com 27% levam R$ 5.400/mês. No Plano Único do Pedido Feito 2.0 (teto de R$ 300/mês), a economia bruta chega a R$ 5.100/mês desde o 1º mês ({$baseUrl}/calcule-seu-cmv).",
+                    'action_taken' => 'Calculou pitch de economia B2B.',
+                ];
+
+            case 'davi':
+                return [
+                    'content' => 'Financeiro SaaS HQ: MRR ativo de R$ '.number_format($mrr, 2, ',', '.').' | Recebido no mês: R$ '.number_format($monthReceived, 2, ',', '.')." | Faturas vencidas em aberto: {$overdueInvoices}.",
+                    'action_taken' => 'Consultou MRR e faturas reais do SaaS.',
+                ];
+
+            case 'samuel':
+            default:
+                $run = $this->autonomousService->executeAgent('wilson', 'chat');
+
+                return [
+                    'content' => $run->result_summary." | Webhook Coexy exclusivo do HQ: {$baseUrl}/api/webhooks/coexy/pedido-feito-hq",
+                    'action_taken' => 'Executou diagnóstico completo das credenciais do Pedido Feito HQ.',
+                ];
+        }
+    }
+
+    private function trySpecialistHqLlmReply(string $agentId, string $input, StoreSetting $settings, array $hqContext): ?array
+    {
+        $provider = $settings->ai_provider ?: config('services.ai.provider', 'native_nlp');
+        $apiKey = trim((string) ($settings->ai_api_key ?? ''));
+        if ($apiKey === '' || ! in_array($provider, ['openai', 'gemini'], true)) {
+            return null;
+        }
+
+        $rosterItem = collect($this->getAgentsRoster())->firstWhere('id', $agentId);
+        $agentName = $rosterItem['name'] ?? ucfirst($agentId);
+        $agentRole = $rosterItem['role'] ?? 'Especialista Growth SaaS';
+        $contextJson = json_encode($hqContext, JSON_UNESCAPED_UNICODE);
+
+        $systemPrompt = "Você é {$agentName} ({$agentRole}) operando no workspace interno Pedido Feito HQ (Pixirica Tecnologias), focado 100% em marketing, prospecção B2B de restaurantes/pizzarias, social media, tráfego pago e vendas do SaaS Pedido Feito 2.0. "
+            ."Métricas reais do SaaS agora: {$contextJson}. Responda em português de forma prática, acionável e fiel aos números fornecidos.";
+
+        try {
+            if ($provider === 'openai') {
+                $res = Http::timeout(8)->withToken($apiKey)->post('https://api.openai.com/v1/chat/completions', [
+                    'model' => 'gpt-4o-mini',
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemPrompt],
+                        ['role' => 'user', 'content' => $input],
+                    ],
+                    'max_tokens' => 280,
+                ]);
+                if ($res->successful() && ($text = trim((string) $res->json('choices.0.message.content'))) !== '') {
+                    return ['content' => $text, 'action_taken' => "Análise Growth SaaS via OpenAI ({$agentName})."];
+                }
+            } elseif ($provider === 'gemini') {
+                $res = Http::timeout(8)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
+                    'contents' => [['parts' => [['text' => $systemPrompt."\n\nSolicitação do fundador: ".$input]]]],
+                ]);
+                if ($res->successful() && ($text = trim((string) $res->json('candidates.0.content.parts.0.text'))) !== '') {
+                    return ['content' => $text, 'action_taken' => "Análise Growth SaaS via Gemini ({$agentName})."];
+                }
+            }
+        } catch (\Throwable) {
             return null;
         }
 

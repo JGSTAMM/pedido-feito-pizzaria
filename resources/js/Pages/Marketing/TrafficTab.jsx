@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { router, Link } from '@inertiajs/react';
+import { router, Link, usePage } from '@inertiajs/react';
+import axios from 'axios';
 
 export default function TrafficTab({ adCampaigns = [], storeSetting = {}, paidTraffic = {}, subParam = '' }) {
+    const { isSaasHqMode = false } = usePage().props;
     const [trafficSubTab, setTrafficSubTab] = useState(subParam === 'resultados' ? 'resultados' : 'anuncios');
     const [autoPilot, setAutoPilot] = useState(Boolean(paidTraffic?.meta_ads_auto_pilot ?? false));
     const [filterMode, setFilterMode] = useState('all'); // 'all' or 'top'
@@ -27,9 +29,34 @@ export default function TrafficTab({ adCampaigns = [], storeSetting = {}, paidTr
     const [selectedProductId, setSelectedProductId] = useState(realProducts[0]?.id || '');
     const [customTitle, setCustomTitle] = useState('');
     const [dailyBudget, setDailyBudget] = useState(String(paidTraffic?.meta_ads_daily_budget || '15.00'));
-    const [adCopy, setAdCopy] = useState('');
+    const [adCopy, setAdCopy] = useState(
+        isSaasHqMode
+            ? 'Automatize seu restaurante com Cardápio Digital 0% comissão, PDV, Salão, KDS e 11 IAs no WhatsApp. Teste 15 dias grátis!'
+            : ''
+    );
+    const [creativeUrl, setCreativeUrl] = useState('');
+    const [generatingCreative, setGeneratingCreative] = useState(false);
     const [isPublishing, setIsPublishing] = useState(false);
     const [publishedSuccess, setPublishedSuccess] = useState(false);
+
+    const handleGenerateSaasCreative = async () => {
+        if (generatingCreative) return;
+        setGeneratingCreative(true);
+        try {
+            const res = await axios.post('/marketing/saas-creative', {
+                headline: customTitle.trim() || 'Sistema Completo 0% Comissao',
+                subheadline: 'Cardapio Digital + PDV + KDS + 11 IAs no WhatsApp',
+                cta_text: 'TESTE 15 DIAS GRATIS >',
+            });
+            if (res.data?.image_url) {
+                setCreativeUrl(res.data.image_url);
+            }
+        } catch (err) {
+            alert('Erro ao gerar criativo SaaS: ' + (err.response?.data?.message || err.message));
+        } finally {
+            setGeneratingCreative(false);
+        }
+    };
 
     const currentProduct = realProducts.find((p) => p.id === selectedProductId) || realProducts[0] || null;
 
@@ -72,7 +99,11 @@ export default function TrafficTab({ adCampaigns = [], storeSetting = {}, paidTr
                 platform: 'meta_ads',
                 utm_campaign: `meta_${slugBase}_${Date.now().toString().slice(-4)}`,
                 daily_budget: dailyBudget || '15.00',
-                target_audience: 'Raio de 5km - Público 18 a 50 anos',
+                target_audience: isSaasHqMode
+                    ? 'Donos de Restaurantes, Pizzarias e Deliveries (Brasil)'
+                    : 'Raio de 5km - Público 18 a 50 anos',
+                ad_body: adCopy || undefined,
+                creative_image_url: creativeUrl || undefined,
             },
             {
                 preserveScroll: true,
@@ -494,32 +525,56 @@ export default function TrafficTab({ adCampaigns = [], storeSetting = {}, paidTr
                             </div>
 
                             <div className="space-y-2">
-                                <label className="font-semibold text-text-muted block">Produto destaque do cardápio (opcional)</label>
-                                {realProducts.length === 0 ? (
-                                    <div className="p-3 rounded-xl bg-surface-card border border-border-subtle flex items-center justify-between">
-                                        <span className="text-text-muted">Nenhum produto cadastrado no cardápio ainda.</span>
-                                        <Link href="/products" className="text-purple-400 font-bold hover:underline">
-                                            Cadastrar produtos →
-                                        </Link>
-                                    </div>
-                                ) : (
-                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                        {realProducts.map((prod) => (
+                                {isSaasHqMode ? (
+                                    <div className="p-3 rounded-xl bg-surface-card border border-border-subtle space-y-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div>
+                                                <p className="font-bold text-white">Criativo Oficial Pedido Feito 2.0</p>
+                                                <p className="text-[11px] text-text-muted">Destino automático: pedidofeito.tech/planos (UTM rastreada)</p>
+                                            </div>
                                             <button
                                                 type="button"
-                                                key={prod.id}
-                                                onClick={() => setSelectedProductId(prod.id)}
-                                                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                                                    selectedProductId === prod.id
-                                                        ? 'border-purple-500 bg-purple-500/10'
-                                                        : 'border-border-subtle bg-surface-card hover:bg-surface-hover'
-                                                }`}
+                                                onClick={handleGenerateSaasCreative}
+                                                disabled={generatingCreative}
+                                                className="h-8 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-bold cursor-pointer"
                                             >
-                                                <p className="font-bold text-white truncate">{prod.name}</p>
-                                                <p className="text-[10px] text-emerald-400 font-mono">{formatBRL(prod.promotional_price || prod.price)}</p>
+                                                {generatingCreative ? 'Gerando...' : 'Gerar Banner SaaS 1080x1080'}
                                             </button>
-                                        ))}
+                                        </div>
+                                        {creativeUrl && (
+                                            <img src={creativeUrl} alt="Criativo SaaS Pedido Feito" className="w-36 h-36 rounded-lg object-cover border border-border-subtle" />
+                                        )}
                                     </div>
+                                ) : (
+                                    <>
+                                        <label className="font-semibold text-text-muted block">Produto destaque do cardápio (opcional)</label>
+                                        {realProducts.length === 0 ? (
+                                            <div className="p-3 rounded-xl bg-surface-card border border-border-subtle flex items-center justify-between">
+                                                <span className="text-text-muted">Nenhum produto cadastrado no cardápio ainda.</span>
+                                                <Link href="/products" className="text-purple-400 font-bold hover:underline">
+                                                    Cadastrar produtos →
+                                                </Link>
+                                            </div>
+                                        ) : (
+                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                {realProducts.map((prod) => (
+                                                    <button
+                                                        type="button"
+                                                        key={prod.id}
+                                                        onClick={() => setSelectedProductId(prod.id)}
+                                                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                                            selectedProductId === prod.id
+                                                                ? 'border-purple-500 bg-purple-500/10'
+                                                                : 'border-border-subtle bg-surface-card hover:bg-surface-hover'
+                                                        }`}
+                                                    >
+                                                        <p className="font-bold text-white truncate">{prod.name}</p>
+                                                        <p className="text-[10px] text-emerald-400 font-mono">{formatBRL(prod.promotional_price || prod.price)}</p>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </div>
 

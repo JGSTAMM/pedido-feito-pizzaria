@@ -27,7 +27,8 @@ class SaasAdminController extends Controller
         $today = now();
         $monthStart = $today->copy()->startOfMonth();
 
-        $tenants = SaasTenant::with(['plan', 'owner', 'partnerRestaurant'])
+        $tenants = SaasTenant::clientTenants()
+            ->with(['plan', 'owner', 'partnerRestaurant'])
             ->withCount('users')
             ->orderByDesc('created_at')
             ->get()
@@ -84,7 +85,7 @@ class SaasAdminController extends Controller
             })
             ->values();
 
-        $plans = SaasPlan::withCount('tenants')
+        $plans = SaasPlan::withCount(['tenants' => fn ($q) => $q->where('is_internal_hq', false)])
             ->orderBy('sort_order')
             ->orderBy('monthly_price')
             ->get()
@@ -120,6 +121,9 @@ class SaasAdminController extends Controller
                 'id' => $lead->id,
                 'name' => $lead->name,
                 'restaurant_name' => $lead->restaurant_name,
+                'segment' => $lead->segment,
+                'city' => collect([$lead->city, $lead->state])->filter()->implode(' - '),
+                'source' => $lead->source ?: 'landing',
                 'phone' => $lead->phone,
                 'phone_formatted' => User::formatPhone($lead->phone),
                 'email' => $lead->email,
@@ -399,6 +403,10 @@ class SaasAdminController extends Controller
 
     public function toggleSuspension(SaasTenant $tenant)
     {
+        if ((bool) $tenant->is_internal_hq) {
+            return redirect()->back()->withErrors(['error' => 'O workspace interno Pedido Feito HQ não pode ser suspenso.']);
+        }
+
         $isCurrentlyBlocked = in_array($tenant->subscription_status, ['suspended', 'cancelled'], true);
 
         if ($isCurrentlyBlocked) {
@@ -432,12 +440,19 @@ class SaasAdminController extends Controller
     public function stopImpersonation(Request $request)
     {
         $request->session()->forget('impersonated_tenant_id');
+        $redirectTo = in_array($request->input('redirect_to'), ['/dashboard', '/saas-admin'], true)
+            ? (string) $request->input('redirect_to')
+            : '/saas-admin';
 
-        return redirect('/saas-admin')->with('success', 'Modo suporte encerrado.');
+        return redirect($redirectTo)->with('success', 'Modo suporte encerrado.');
     }
 
     public function destroyTenant(SaasTenant $tenant)
     {
+        if ((bool) $tenant->is_internal_hq) {
+            return redirect()->back()->withErrors(['error' => 'O workspace interno Pedido Feito HQ não pode ser excluído.']);
+        }
+
         User::where('saas_tenant_id', $tenant->id)
             ->where('is_super_admin', false)
             ->update(['saas_tenant_id' => null]);
@@ -498,7 +513,9 @@ class SaasAdminController extends Controller
         $monthStart = Carbon::createFromDate($year, $month, 1);
         $measurementMonth = $monthStart->copy()->subMonthNoOverflow()->format('Y-m');
 
-        $tenants = SaasTenant::whereIn('subscription_status', ['active', 'past_due'])->get();
+        $tenants = SaasTenant::clientTenants()
+            ->whereIn('subscription_status', ['active', 'past_due'])
+            ->get();
         $created = 0;
 
         foreach ($tenants as $tenant) {

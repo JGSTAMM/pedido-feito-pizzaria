@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\SaasInvoice;
 use App\Models\SaasTenant;
+use App\Models\Scopes\TenantScope;
 use Carbon\Carbon;
 
 class SaasBillingService
@@ -82,7 +83,7 @@ class SaasBillingService
         $start = Carbon::createFromDate($year, $month, 1)->startOfMonth();
         $end = $start->copy()->endOfMonth();
 
-        $totalCents = Order::withoutGlobalScope('tenant')
+        $totalCents = Order::withoutGlobalScope(TenantScope::class)
             ->where('saas_tenant_id', $tenant->id)
             ->whereNotIn('status', [Order::STATUS_CANCELLED, Order::STATUS_REJECTED])
             ->whereBetween('created_at', [$start, $end])
@@ -144,7 +145,8 @@ class SaasBillingService
             ->update(['status' => 'overdue']);
 
         $pastDueTenants = 0;
-        $activeTenants = SaasTenant::where('subscription_status', 'active')
+        $activeTenants = SaasTenant::clientTenants()
+            ->where('subscription_status', 'active')
             ->whereNotNull('next_due_date')
             ->whereDate('next_due_date', '<', $today->toDateString())
             ->get();

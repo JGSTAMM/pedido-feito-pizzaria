@@ -25,11 +25,16 @@ class AuthController extends Controller
     public function showLoginForm(Request $request)
     {
         if (Auth::check()) {
-            $role = strtolower(trim((string) Auth::user()->role));
+            $user = Auth::user();
+            $role = strtolower(trim((string) $user->role));
             if (in_array($role, ['waiter', 'garcom'], true)) {
                 session()->forget('url.intended');
 
                 return redirect('/waiter');
+            }
+
+            if ((bool) ($user->is_super_admin ?? false)) {
+                return redirect()->intended('/dashboard');
             }
 
             return redirect()->intended('/pos');
@@ -297,6 +302,10 @@ class AuthController extends Controller
             session()->forget('url.intended');
 
             return redirect('/waiter');
+        }
+
+        if ((bool) ($user->is_super_admin ?? false)) {
+            return redirect()->intended('/dashboard');
         }
 
         if (in_array($role, ['admin', 'supervisor', 'cashier', 'caixa'], true)) {

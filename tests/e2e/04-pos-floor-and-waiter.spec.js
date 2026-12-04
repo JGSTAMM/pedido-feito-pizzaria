@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
-import { getAdminContext, getWaiterContext, ARTIFACT_DIR } from './helpers/auth.js';
+import { getRestaurantAdminContext as getAdminContext, getWaiterContext, ARTIFACT_DIR } from './helpers/auth.js';
 
 test.describe('Jornada E2E 04 — Caixa, PDV Balcão, Mapa de Salão & App Mobile do Garçom', () => {
     test('opera Caixa, realiza venda no PDV, inspeciona Mapa de Salão e valida App Mobile do Garçom', async ({ browser }) => {
@@ -27,8 +27,8 @@ test.describe('Jornada E2E 04 — Caixa, PDV Balcão, Mapa de Salão & App Mobil
         if (await allCatBtn.isVisible().catch(() => false)) {
             await allCatBtn.click();
         }
-        await expect(page.getByText(/coca cola 2l/i).first()).toBeVisible({ timeout: 10_000 });
-        await page.getByText(/coca cola 2l/i).first().click();
+        await expect(page.getByText(/coca cola 2l|refrigerante 2l/i).first()).toBeVisible({ timeout: 10_000 });
+        await page.getByText(/coca cola 2l|refrigerante 2l/i).first().click();
 
         await page.screenshot({
             path: path.join(ARTIFACT_DIR, 'e2e_04_pos_terminal.png'),

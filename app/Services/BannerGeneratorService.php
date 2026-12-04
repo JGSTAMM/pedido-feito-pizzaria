@@ -6,6 +6,7 @@ use App\Models\MenuBanner;
 use App\Models\Product;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -255,6 +256,18 @@ class BannerGeneratorService
      */
     public function generateForSocialPost(SocialPost $post, ?Product $product = null): string
     {
+        if (app(TenantContext::class)->isHq()) {
+            $publicUrl = $this->generateSaasBanner(
+                $post->title ?: 'Sistema Completo para Restaurantes',
+                '0% Comissao por Pedido · PDV · KDS · 11 IAs · 15 Dias Gratis',
+                'TESTAR 15 DIAS GRATIS >',
+                $post->platform ?: 'social',
+            );
+            $post->update(['image_url' => $publicUrl]);
+
+            return $publicUrl;
+        }
+
         $product ??= ($post->product_id ? Product::find($post->product_id) : Product::where('is_active_delivery', true)->first());
         $dir = public_path('images/banners');
         if (! file_exists($dir)) {
@@ -327,6 +340,75 @@ class BannerGeneratorService
         $post->update(['image_url' => $publicUrl]);
 
         return $publicUrl;
+    }
+
+    /**
+     * Generates a 1080x1080 SaaS promotional banner for Pedido Feito 2.0 HQ (Meta Ads, Instagram, Facebook, TikTok).
+     */
+    public function generateSaasBanner(
+        string $headline,
+        string $subheadline = 'Cardapio Digital 0% Taxa · PDV · Salao · KDS · 11 IAs',
+        string $ctaText = 'TESTE 15 DIAS GRATIS >',
+        string $prefix = 'saas_hq',
+    ): string {
+        $dir = public_path('images/banners');
+        if (! file_exists($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $filename = 'saas_'.Str::slug($prefix.'_'.Str::limit($headline, 36)).'_'.Str::lower(Str::random(6)).'.jpg';
+        $fullPath = $dir.DIRECTORY_SEPARATOR.$filename;
+
+        $size = 1080;
+        $image = imagecreatetruecolor($size, $size);
+
+        $bgDark = imagecolorallocate($image, 12, 10, 22);
+        $cardBg = imagecolorallocate($image, 26, 22, 45);
+        $purplePrimary = imagecolorallocate($image, 124, 58, 237);
+        $emeraldAccent = imagecolorallocate($image, 16, 185, 129);
+        $amberBadge = imagecolorallocate($image, 245, 158, 11);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        $muted = imagecolorallocate($image, 203, 213, 225);
+
+        imagefilledrectangle($image, 0, 0, $size, $size, $bgDark);
+
+        for ($r = 460; $r > 0; $r -= 28) {
+            $glow = imagecolorallocatealpha($image, 124, 58, 237, (int) (127 - ($r / 460) * 48));
+            imagefilledellipse($image, 540, 360, $r * 2, $r * 2, $glow);
+        }
+
+        // Brand badge
+        imagefilledrectangle($image, 80, 90, 440, 145, $purplePrimary);
+        imagestring($image, 5, 110, 108, 'PEDIDO FEITO 2.0 • SAAS HQ', $white);
+
+        // Central metric highlight box
+        imagefilledrectangle($image, 80, 200, 1000, 620, $cardBg);
+        imagefilledrectangle($image, 120, 245, 500, 295, $emeraldAccent);
+        imagestring($image, 5, 145, 260, '0% DE COMISSAO POR PEDIDO', $bgDark);
+
+        $headLine1 = strtoupper(Str::ascii(Str::limit($headline, 38)));
+        imagestring($image, 5, 120, 345, $headLine1, $white);
+
+        $subAscii = Str::ascii(Str::limit($subheadline, 58));
+        imagestring($image, 4, 120, 415, $subAscii, $amberBadge);
+
+        imagestring($image, 4, 120, 485, 'Plano Unico: R$ 120 a R$ 300/mes (teto fixo)', $muted);
+        imagestring($image, 4, 120, 525, 'Cardapio Digital + PDV + KDS + 11 Agentes de IA', $muted);
+
+        // CTA pill & footer
+        imagefilledrectangle($image, 80, 690, 1000, 990, $cardBg);
+        imagefilledrectangle($image, 120, 745, 560, 825, $emeraldAccent);
+        imagestring($image, 5, 155, 775, strtoupper(Str::ascii(Str::limit($ctaText, 28))), $bgDark);
+
+        imagestring($image, 5, 120, 875, 'WWW.PEDIDOFEITO.TECH/PLANOS', $white);
+        imagestring($image, 3, 120, 935, 'Desenvolvido por Pixirica Tecnologias • Torres - RS', $muted);
+
+        imagejpeg($image, $fullPath, 90);
+        imagedestroy($image);
+
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+
+        return $baseUrl.'/images/banners/'.$filename;
     }
 
     private function resolveExistingProductImagePath(Product $product): ?string

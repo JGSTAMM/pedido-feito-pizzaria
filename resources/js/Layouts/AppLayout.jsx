@@ -38,6 +38,22 @@ export default function AppLayout({ children, topBar = null }) {
     const isHighDemand = Boolean(storeSetting.high_demand_active);
     const isAdmin = (props.auth?.user?.role || '').toLowerCase() === 'admin';
     const isSuperAdmin = Boolean(props.auth?.user?.is_super_admin);
+    const isSaasHqMode = Boolean(props.isSaasHqMode);
+    const demoTenants = props.demoTenants || [];
+    const [copiedPlanLink, setCopiedPlanLink] = useState(false);
+
+    const handleImpersonateTenant = (tenantId) => {
+        setShowStoreSwitcher(false);
+        router.post(`/saas-admin/tenants/${tenantId}/impersonate`);
+    };
+
+    const handleCopyPlanLink = () => {
+        if (typeof window !== 'undefined' && navigator.clipboard) {
+            navigator.clipboard.writeText(`${window.location.origin}/planos`);
+            setCopiedPlanLink(true);
+            setTimeout(() => setCopiedPlanLink(false), 2000);
+        }
+    };
 
     // Single-accordion toggle: opening one group closes any other open group
     const toggleGroup = (key) => {
@@ -174,7 +190,7 @@ export default function AppLayout({ children, topBar = null }) {
                     {/* Row 1: Brand Wordmark + Compact Theme & Collapse Controls */}
                     <div className="flex items-center justify-between gap-1">
                         <Link
-                            href="/orders"
+                            href={isSaasHqMode ? '/dashboard' : '/orders'}
                             className="flex items-center gap-1.5 min-w-0 hover:opacity-90 transition-opacity"
                         >
                             <PedidoFeitoMark size="xs" showWordmark={!collapsed} />
@@ -198,7 +214,7 @@ export default function AppLayout({ children, topBar = null }) {
 
                     {!collapsed && (
                         <>
-                            {/* Row 2: Store Selector Pill + (+) Quick POS Button */}
+                            {/* Row 2: Workspace / Store Selector Pill + Quick CTA */}
                             <div className="flex items-center gap-1.5 relative">
                                 <button
                                     type="button"
@@ -206,7 +222,7 @@ export default function AppLayout({ children, topBar = null }) {
                                     className="flex-1 h-7 px-2.5 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover flex items-center justify-between gap-1 min-w-0 cursor-pointer transition-colors"
                                 >
                                     <span className="text-[11px] font-bold text-white truncate">
-                                        {storeSetting.store_name || 'Pedido Feito'}
+                                        {isSaasHqMode ? 'Pedido Feito HQ' : (storeSetting.store_name || 'Pedido Feito')}
                                     </span>
                                     <span className="material-symbols-outlined text-[14px] text-text-muted shrink-0">
                                         {showStoreSwitcher ? 'expand_less' : 'expand_more'}
@@ -214,11 +230,13 @@ export default function AppLayout({ children, topBar = null }) {
                                 </button>
 
                                 <Link
-                                    href="/pos"
-                                    title="Novo pedido no PDV"
+                                    href={isSaasHqMode ? '/marketing?tab=prospector' : '/pos'}
+                                    title={isSaasHqMode ? 'Buscar Leads de Restaurantes' : 'Novo pedido no PDV'}
                                     className="w-7 h-7 rounded-lg bg-purple-600 hover:bg-purple-700 pf-keep-white text-white flex items-center justify-center shrink-0 transition-colors shadow-xs"
                                 >
-                                    <span className="material-symbols-outlined text-[16px]">add</span>
+                                    <span className="material-symbols-outlined text-[16px]">
+                                        {isSaasHqMode ? 'person_add' : 'add'}
+                                    </span>
                                 </Link>
 
                                 {showStoreSwitcher && (
@@ -227,72 +245,231 @@ export default function AppLayout({ children, topBar = null }) {
                                             className="fixed inset-0 z-40"
                                             onClick={() => setShowStoreSwitcher(false)}
                                         />
-                                        <div className="absolute top-8 left-0 right-0 bg-surface-card border border-border-subtle rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1">
+                                        <div className="absolute top-8 left-0 right-0 bg-surface-card border border-border-subtle rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-1 max-h-72 overflow-y-auto">
                                             <div className="px-2.5 py-1.5 rounded-lg bg-purple-500/15 text-purple-400 font-bold flex items-center justify-between">
-                                                <span className="truncate">{storeSetting.store_name || 'Pedido Feito'}</span>
+                                                <span className="truncate">
+                                                    {isSaasHqMode ? 'Pedido Feito HQ (SaaS)' : (storeSetting.store_name || 'Pedido Feito')}
+                                                </span>
                                                 <span className="material-symbols-outlined text-[14px]">check</span>
                                             </div>
+                                            {isSuperAdmin && demoTenants.length > 0 && (
+                                                <>
+                                                    <p className="px-2 pt-1 text-[9.5px] font-bold uppercase tracking-wider text-text-muted">
+                                                        Modo Demo / Suporte Cliente
+                                                    </p>
+                                                    {demoTenants.map((tenant) => (
+                                                        <button
+                                                            key={tenant.id}
+                                                            type="button"
+                                                            onClick={() => handleImpersonateTenant(tenant.id)}
+                                                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-hover text-text-muted hover:text-white flex items-center justify-between gap-2 font-medium transition-colors cursor-pointer"
+                                                        >
+                                                            <span className="truncate">{tenant.name}</span>
+                                                            <span className="text-[9px] font-mono text-amber-400 shrink-0">DEMO</span>
+                                                        </button>
+                                                    ))}
+                                                </>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => {
                                                     setShowStoreSwitcher(false);
                                                     router.visit('/settings');
                                                 }}
-                                                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-hover text-text-muted hover:text-white flex items-center gap-2 font-medium transition-colors cursor-pointer"
+                                                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-hover text-text-muted hover:text-white flex items-center gap-2 font-medium transition-colors cursor-pointer border-t border-border-subtle mt-1 pt-1.5"
                                             >
-                                                <span className="material-symbols-outlined text-[15px] text-purple-400">storefront</span>
-                                                <span>Configurar filial...</span>
+                                                <span className="material-symbols-outlined text-[15px] text-purple-400">settings</span>
+                                                <span>{isSaasHqMode ? 'Integrações do HQ...' : 'Configurar filial...'}</span>
                                             </button>
                                         </div>
                                     </>
                                 )}
                             </div>
 
-                            {/* Row 3: Store Open / Paused Pill */}
-                            <button
-                                type="button"
-                                onClick={handleToggleStore}
-                                disabled={togglingStore}
-                                className={`w-full h-6.5 px-2.5 rounded-lg text-[10.5px] font-semibold border flex items-center justify-between transition-colors cursor-pointer ${
-                                    isStoreOpen
-                                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
-                                        : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20 hover:bg-red-500/20'
-                                }`}
-                                title="Clique para abrir ou pausar o recebimento de pedidos"
-                            >
-                                <span className="flex items-center gap-1.5">
-                                    <span className={`w-1.5 h-1.5 rounded-full ${isStoreOpen ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
-                                    {isStoreOpen ? 'Loja aberta' : 'Loja pausada'}
-                                </span>
-                                <span className="material-symbols-outlined text-[13px]">sync</span>
-                            </button>
+                            {isSaasHqMode ? (
+                                <>
+                                    {/* Row 3: HQ Operational Pill */}
+                                    <div className="w-full h-6.5 px-2.5 rounded-lg text-[10.5px] font-semibold border bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/25 flex items-center justify-between">
+                                        <span className="flex items-center gap-1.5">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                            Operação SaaS Ativa
+                                        </span>
+                                        <span className="text-[9px] font-mono text-purple-600 dark:text-purple-400">HQ</span>
+                                    </div>
 
-                            {/* Row 4: Two Compact Action Tiles */}
-                            <div className="grid grid-cols-2 gap-1.5">
-                                <a
-                                    href={storeMenuPath}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center"
-                                >
-                                    <span className="material-symbols-outlined text-[14px] text-purple-400">menu_book</span>
-                                    <span className="leading-tight">Acessar cardápio</span>
-                                </a>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowQrModal(true)}
-                                    className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center cursor-pointer"
-                                >
-                                    <span className="material-symbols-outlined text-[14px] text-purple-400">qr_code_2</span>
-                                    <span className="leading-tight">QR Code & Links</span>
-                                </button>
-                            </div>
+                                    {/* Row 4: Quick SaaS Links */}
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <a
+                                            href="/"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center"
+                                        >
+                                            <span className="material-symbols-outlined text-[14px] text-purple-400">language</span>
+                                            <span className="leading-tight">Site Público</span>
+                                        </a>
+                                        <button
+                                            type="button"
+                                            onClick={handleCopyPlanLink}
+                                            className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center cursor-pointer"
+                                        >
+                                            <span className="material-symbols-outlined text-[14px] text-emerald-400">content_copy</span>
+                                            <span className="leading-tight">{copiedPlanLink ? 'Copiado!' : 'Link Trial 15d'}</span>
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    {/* Row 3: Store Open / Paused Pill */}
+                                    <button
+                                        type="button"
+                                        onClick={handleToggleStore}
+                                        disabled={togglingStore}
+                                        className={`w-full h-6.5 px-2.5 rounded-lg text-[10.5px] font-semibold border flex items-center justify-between transition-colors cursor-pointer ${
+                                            isStoreOpen
+                                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
+                                                : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20 hover:bg-red-500/20'
+                                        }`}
+                                        title="Clique para abrir ou pausar o recebimento de pedidos"
+                                    >
+                                        <span className="flex items-center gap-1.5">
+                                            <span className={`w-1.5 h-1.5 rounded-full ${isStoreOpen ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
+                                            {isStoreOpen ? 'Loja aberta' : 'Loja pausada'}
+                                        </span>
+                                        <span className="material-symbols-outlined text-[13px]">sync</span>
+                                    </button>
+
+                                    {/* Row 4: Two Compact Action Tiles */}
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <a
+                                            href={storeMenuPath}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center"
+                                        >
+                                            <span className="material-symbols-outlined text-[14px] text-purple-400">menu_book</span>
+                                            <span className="leading-tight">Acessar cardápio</span>
+                                        </a>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowQrModal(true)}
+                                            className="flex flex-col items-center justify-center py-1 px-1 rounded-lg border border-border-subtle bg-surface-card hover:bg-surface-hover text-[9.5px] font-semibold text-text-muted hover:text-white transition-colors text-center cursor-pointer"
+                                        >
+                                            <span className="material-symbols-outlined text-[14px] text-purple-400">qr_code_2</span>
+                                            <span className="leading-tight">QR Code & Links</span>
+                                        </button>
+                                    </div>
+                                </>
+                            )}
                         </>
                     )}
                 </div>
 
                 {/* Day-to-Day Navigation List (Fits 100% without scrolling) */}
                 <div className="flex-1 overflow-y-auto py-1.5 px-2 space-y-0.5 no-scrollbar">
+                    {isSaasHqMode ? (
+                        <>
+                            <Link
+                                href="/dashboard"
+                                title={collapsed ? 'Dashboard Comercial HQ' : undefined}
+                                className={navItemClass(url === '/dashboard')}
+                            >
+                                <span className="material-symbols-outlined text-[16px] text-purple-400 shrink-0">rocket_launch</span>
+                                {!collapsed && <span className="truncate">Dashboard HQ</span>}
+                            </Link>
+
+                            <Link
+                                href="/ai-agents/team"
+                                title={collapsed ? 'Bia & 11 IAs SaaS' : undefined}
+                                className={`flex items-center gap-2 px-2 h-7 rounded-lg text-[11.5px] font-semibold transition-all ${
+                                    url.startsWith('/ai-agents/team')
+                                        ? 'bg-purple-600 pf-keep-white text-white shadow-xs'
+                                        : 'text-text-muted hover:bg-surface-hover hover:text-white'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[16px] text-purple-400 shrink-0">auto_awesome</span>
+                                {!collapsed && (
+                                    <div className="flex items-center justify-between flex-1 min-w-0">
+                                        <span className="truncate">Bia & 11 IAs SaaS</span>
+                                        <span className="px-1.5 py-0.2 text-[8.5px] font-bold rounded bg-purple-500/20 text-purple-700 dark:text-purple-300">
+                                            B2B
+                                        </span>
+                                    </div>
+                                )}
+                            </Link>
+
+                            {renderGroupSection(
+                                'attendance',
+                                'forum',
+                                'Central de Leads',
+                                url.startsWith('/attendance') || url === '/ai-agents' || url.includes('tab=whatsapp') || url.includes('tab=social'),
+                                [
+                                    { href: '/ai-agents?tab=whatsapp', label: 'Inbox WhatsApp / IG / FB / TikTok', active: url.includes('tab=whatsapp') },
+                                    { href: '/ai-agents?tab=social', label: 'Posts & Redes Sociais', active: url.includes('tab=social') },
+                                    { href: '/attendance?tab=configuracoes', label: 'Configurações Maya B2B', active: url.startsWith('/attendance') && !url.includes('tab=conexoes') },
+                                    { href: '/attendance?tab=conexoes', label: 'Conexões & Webhooks', active: url.includes('tab=conexoes') },
+                                ]
+                            )}
+
+                            {renderGroupSection(
+                                'marketing',
+                                'campaign',
+                                'Aquisição & Marketing',
+                                url.startsWith('/marketing'),
+                                [
+                                    { href: '/marketing?tab=prospector', label: 'Busca Google Places', active: url.includes('tab=prospector') },
+                                    { href: '/marketing?tab=broadcasts', label: 'Disparos WhatsApp Leads', active: url.includes('tab=broadcasts') || (url === '/marketing' && !url.includes('tab=')) },
+                                    { href: '/marketing?tab=traffic&sub=resultados', label: 'Tráfego Pago (Meta Ads)', active: url.includes('tab=traffic') && !url.includes('sub=criar') },
+                                    { href: '/marketing?tab=traffic&sub=criar', label: 'Criar Anúncio SaaS', active: url.includes('sub=criar') },
+                                ]
+                            )}
+
+                            {renderGroupSection(
+                                'admin',
+                                'settings',
+                                'Configurações HQ',
+                                url.startsWith('/settings') || url.startsWith('/users'),
+                                [
+                                    { href: '/settings?tab=integracoes', label: 'Integrações Oficiais', active: url.includes('tab=integracoes') },
+                                    { href: '/settings', label: 'Identidade do HQ', active: url === '/settings' || url.includes('tab=perfil') },
+                                    { href: '/users', label: 'Acessos da Equipe HQ', active: url.startsWith('/users') },
+                                ]
+                            )}
+
+                            <Link
+                                href="/saas-admin"
+                                title={collapsed ? 'Clientes & Planos SaaS' : undefined}
+                                className={`flex items-center gap-2 px-2 h-7 rounded-lg text-[11.5px] font-bold transition-all border ${
+                                    url.startsWith('/saas-admin')
+                                        ? 'bg-purple-600 pf-keep-white text-white border-purple-500 shadow-xs'
+                                        : 'bg-purple-500/10 text-purple-400 border-purple-500/25 hover:bg-purple-500/20'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[16px] shrink-0">domain</span>
+                                {!collapsed && (
+                                    <div className="flex items-center justify-between flex-1 min-w-0">
+                                        <span className="truncate">Clientes & Faturas</span>
+                                        <span className="px-1 py-0.2 text-[8.5px] font-mono rounded bg-purple-500/25 text-purple-200">
+                                            MRR
+                                        </span>
+                                    </div>
+                                )}
+                            </Link>
+
+                            {demoTenants.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleImpersonateTenant(demoTenants[0].id)}
+                                    title={collapsed ? `Demo: ${demoTenants[0].name}` : undefined}
+                                    className="w-full flex items-center gap-2 px-2 h-7 rounded-lg text-[11.5px] font-bold border border-amber-500/30 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 transition-all cursor-pointer mt-1"
+                                >
+                                    <span className="material-symbols-outlined text-[16px] shrink-0">storefront</span>
+                                    {!collapsed && <span className="truncate">Ver Demo Restaurante</span>}
+                                </button>
+                            )}
+                        </>
+                    ) : (
+                        <>
                     {/* 1. Bia Gestora (#1 at the top) */}
                     <Link
                         href="/ai-agents/team"
@@ -473,6 +650,8 @@ export default function AppLayout({ children, topBar = null }) {
                             )}
                         </Link>
                     )}
+                        </>
+                    )}
                 </div>
 
                 {/* Compact Footer (~96px — Mirrors Brendi Reference + Profile/Logout + Pixirica) */}
@@ -559,16 +738,86 @@ export default function AppLayout({ children, topBar = null }) {
                         </div>
                         <button
                             type="button"
-                            onClick={() => router.post('/saas-admin/stop-impersonation')}
+                            onClick={() => router.post('/saas-admin/stop-impersonation', { redirect_to: '/dashboard' })}
                             className="px-2.5 py-1 rounded-md bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-[11px] font-bold shrink-0 cursor-pointer"
                         >
-                            Voltar ao SaaS Admin
+                            Voltar ao Pedido Feito HQ
                         </button>
                     </div>
                 )}
 
                 {topBar ? (
                     topBar
+                ) : isSaasHqMode ? (
+                    <div className="h-12 px-5 border-b border-border-subtle bg-surface flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+                        <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden no-scrollbar shrink min-w-0 py-1">
+                            <Link
+                                href="/dashboard"
+                                className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                                    url === '/dashboard' ? 'bg-purple-500/15 text-purple-400 font-semibold' : 'text-text-muted hover:bg-surface-hover hover:text-white'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[15px]">rocket_launch</span>
+                                Dashboard HQ
+                            </Link>
+                            <Link
+                                href="/marketing?tab=prospector"
+                                className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                                    url.includes('tab=prospector') ? 'bg-purple-500/15 text-purple-400 font-semibold' : 'text-text-muted hover:bg-surface-hover hover:text-white'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[15px]">travel_explore</span>
+                                Buscar Restaurantes
+                            </Link>
+                            <Link
+                                href="/ai-agents?tab=whatsapp"
+                                className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                                    url.startsWith('/ai-agents') && !url.startsWith('/ai-agents/team') ? 'bg-purple-500/15 text-purple-400 font-semibold' : 'text-text-muted hover:bg-surface-hover hover:text-white'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[15px]">forum</span>
+                                Leads & Posts
+                            </Link>
+                            <Link
+                                href="/ai-agents/team"
+                                className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                                    url.startsWith('/ai-agents/team') ? 'bg-purple-500/15 text-purple-400 font-semibold' : 'text-text-muted hover:bg-surface-hover hover:text-white'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[15px]">auto_awesome</span>
+                                11 IAs SaaS
+                            </Link>
+                            <Link
+                                href="/saas-admin"
+                                className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                                    url.startsWith('/saas-admin') ? 'bg-purple-500/15 text-purple-400 font-semibold' : 'text-text-muted hover:bg-surface-hover hover:text-white'
+                                }`}
+                            >
+                                <span className="material-symbols-outlined text-[15px]">domain</span>
+                                Clientes & MRR
+                            </Link>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                            {demoTenants.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleImpersonateTenant(demoTenants[0].id)}
+                                    className="h-7 px-2.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                >
+                                    <span className="material-symbols-outlined text-[14px]">storefront</span>
+                                    Demo Restaurante
+                                </button>
+                            )}
+                            <Link
+                                href="/settings?tab=integracoes"
+                                className="h-7 px-3 rounded-md bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-colors"
+                            >
+                                <span className="material-symbols-outlined text-[14px]">settings</span>
+                                Integrações HQ
+                            </Link>
+                        </div>
+                    </div>
                 ) : (
                     <div className="h-12 px-5 border-b border-border-subtle bg-surface flex items-center justify-between gap-3 shrink-0 overflow-hidden">
                         <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden no-scrollbar shrink min-w-0 py-1">

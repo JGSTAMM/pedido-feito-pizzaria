@@ -1109,6 +1109,18 @@
         }
     },
     "cashRegister": {
+        "currencyPrefix": "R$",
+        "zeroPlaceholder": "0,00",
+        "messages": {
+            "openSuccess": "Caixa aberto com sucesso!",
+            "closeSuccess": "Caixa fechado com sucesso!"
+        },
+        "openCard": {
+            "title": "Caixa Fechado",
+            "subtitle": "Informe o fundo de troco inicial para abrir o caixa do dia e liberar vendas e delivery.",
+            "opening": "Abrindo caixa...",
+            "confirm": "Abrir Caixa"
+        },
         "header": {
             "title": "Caixa",
             "subtitle": "Gerenciamento e histórico do caixa",

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AdCampaign;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -194,13 +195,16 @@ class MetaAdsService
             if (empty($adCampaign->meta_creative_id)) {
                 $destUrl = $this->buildDestinationUrl($adCampaign);
                 $storeName = $settings->store_name ?: 'Pedido Feito';
+                $isHq = app(TenantContext::class)->isHq();
 
                 $linkData = [
                     'link' => $destUrl,
-                    'message' => $adCampaign->ad_body ?: "Peça agora no cardápio digital oficial da {$storeName} com entrega rápida e 0% de taxa!",
+                    'message' => $adCampaign->ad_body ?: ($isHq
+                        ? 'Automatize seu restaurante e delivery com 0% de comissão, PDV, Salão, KDS e 11 IAs no WhatsApp. Teste 15 dias grátis!'
+                        : "Peça agora no cardápio digital oficial da {$storeName} com entrega rápida e 0% de taxa!"),
                     'name' => $adCampaign->ad_headline ?: $adCampaign->name,
                     'call_to_action' => [
-                        'type' => 'ORDER_NOW',
+                        'type' => $isHq ? 'SIGN_UP' : 'ORDER_NOW',
                         'value' => ['link' => $destUrl],
                     ],
                 ];
@@ -417,9 +421,16 @@ class MetaAdsService
 
     public function buildDestinationUrl(AdCampaign $adCampaign): string
     {
-        $baseUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/');
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $ctx = app(TenantContext::class);
+        if ($ctx->isHq()) {
+            return "{$baseUrl}/planos?utm_source=meta_ads&utm_medium=cpc&utm_campaign=".urlencode((string) $adCampaign->utm_campaign);
+        }
 
-        return "{$baseUrl}/menu?utm_source=meta_ads&utm_medium=cpc&utm_campaign=".urlencode((string) $adCampaign->utm_campaign);
+        $slug = $ctx->tenant()?->slug;
+        $path = $slug ? "/{$slug}" : '/menu';
+
+        return "{$baseUrl}{$path}?utm_source=meta_ads&utm_medium=cpc&utm_campaign=".urlencode((string) $adCampaign->utm_campaign);
     }
 
     /**
@@ -427,6 +438,14 @@ class MetaAdsService
      */
     private function buildTargeting(AdCampaign $adCampaign, StoreSetting $settings): array
     {
+        if (app(TenantContext::class)->isHq()) {
+            return [
+                'geo_locations' => ['countries' => ['BR']],
+                'age_min' => 22,
+                'age_max' => 60,
+            ];
+        }
+
         $radiusKm = max(1, (int) ($adCampaign->radius_km ?: ($settings->meta_ads_radius_km ?: 5)));
 
         if (! empty($settings->store_latitude) && ! empty($settings->store_longitude)) {

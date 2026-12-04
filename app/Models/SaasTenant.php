@@ -17,6 +17,7 @@ class SaasTenant extends Model
     protected $fillable = [
         'restaurant_name',
         'slug',
+        'is_internal_hq',
         'cnpj_cpf',
         'segment',
         'city',
@@ -42,6 +43,7 @@ class SaasTenant extends Model
     protected function casts(): array
     {
         return [
+            'is_internal_hq' => 'boolean',
             'monthly_fee' => 'float',
             'billing_day' => 'integer',
             'grace_period_days' => 'integer',
@@ -50,6 +52,16 @@ class SaasTenant extends Model
             'next_due_date' => 'date',
             'suspended_at' => 'datetime',
         ];
+    }
+
+    public function scopeClientTenants($query)
+    {
+        return $query->where('is_internal_hq', false);
+    }
+
+    public function scopeInternalHq($query)
+    {
+        return $query->where('is_internal_hq', true);
     }
 
     public function plan(): BelongsTo

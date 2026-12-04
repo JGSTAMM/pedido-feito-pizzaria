@@ -106,14 +106,15 @@ class RunStoreAutomationsCommand extends Command
         IfoodIntegrationService $ifoodService,
     ): array {
         $settings = StoreSetting::current();
+        $isHq = app(TenantContext::class)->isHq();
         $cartsRecovered = 0;
         $campaignsSent = 0;
         $postsPublished = 0;
         $adsSynced = 0;
         $ifoodImported = 0;
 
-        // 1. Automatic Abandoned Cart Recovery via WhatsApp
-        if ($settings->whatsapp_auto_recovery_enabled ?? true) {
+        // 1. Automatic Abandoned Cart Recovery via WhatsApp (restaurant stores only)
+        if (! $isHq && ($settings->whatsapp_auto_recovery_enabled ?? true)) {
             $delayMinutes = max(1, (int) ($settings->whatsapp_recovery_delay_minutes ?? 8));
             $cutoff = now()->subMinutes($delayMinutes);
 
@@ -178,8 +179,8 @@ class RunStoreAutomationsCommand extends Command
             }
         }
 
-        // 5. Active iFood Merchant API v1.0 Event Polling (every minute when OAuth is configured)
-        if ($ifoodService->isConfigured($settings)) {
+        // 5. Active iFood Merchant API v1.0 Event Polling (restaurant stores only)
+        if (! $isHq && $ifoodService->isConfigured($settings)) {
             $pollResult = $ifoodService->pollAndProcessEvents($settings);
             $ifoodImported = (int) ($pollResult['orders_imported'] ?? 0);
         }

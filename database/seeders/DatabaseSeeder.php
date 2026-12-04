@@ -7,6 +7,7 @@ use App\Models\SaasPlan;
 use App\Models\SaasTenant;
 use App\Models\StoreSetting;
 use App\Models\User;
+use App\Services\SaasHqWorkspaceService;
 use App\Services\TenantProvisioningService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -164,6 +165,17 @@ class DatabaseSeeder extends Seeder
         } else {
             // ── Clean Singleton StoreSetting ──
             StoreSetting::current();
+        }
+
+        // ── Internal SaaS HQ Growth Workspace (isolated from restaurant clients) ──
+        $hqService = app(SaasHqWorkspaceService::class);
+        $superAdmins = User::where('is_super_admin', true)->get();
+        if ($superAdmins->isNotEmpty()) {
+            foreach ($superAdmins as $superAdmin) {
+                $hqService->ensureWorkspace($superAdmin);
+            }
+        } else {
+            $hqService->ensureWorkspace();
         }
     }
 }

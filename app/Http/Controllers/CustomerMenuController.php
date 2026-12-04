@@ -16,8 +16,12 @@ use Inertia\Response;
 
 class CustomerMenuController extends Controller
 {
-    public function storeBySlug(Request $request, string $storeSlug): Response
+    public function storeBySlug(Request $request, string $storeSlug): Response|RedirectResponse
     {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
         $normalized = str_replace('-', '', strtolower(trim($storeSlug)));
 
         $flagshipAliases = [
@@ -51,29 +55,60 @@ class CustomerMenuController extends Controller
         return $this->index($request);
     }
 
-    public function checkoutBySlug(Request $request, string $storeSlug): Response
+    public function checkoutBySlug(Request $request, string $storeSlug): Response|RedirectResponse
     {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
         return $this->checkout($request);
     }
 
-    public function ordersBySlug(Request $request, string $storeSlug): Response
+    public function ordersBySlug(Request $request, string $storeSlug): Response|RedirectResponse
     {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
         return $this->orders($request);
     }
 
-    public function cartBySlug(string $storeSlug): Response
+    public function cartBySlug(string $storeSlug): Response|RedirectResponse
     {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
         return $this->cart();
     }
 
-    public function storeProfileBySlug(string $storeSlug): Response
+    public function storeProfileBySlug(string $storeSlug): Response|RedirectResponse
     {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
         return $this->storeProfile();
     }
 
-    public function statusBySlug(Request $request, string $storeSlug, Order $order): Response
+    public function statusBySlug(Request $request, string $storeSlug, Order $order): Response|RedirectResponse
     {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
         return $this->status($request, $order);
+    }
+
+    private function isInternalHqSlug(string $storeSlug): bool
+    {
+        $slug = strtolower(trim($storeSlug));
+        if ($slug === 'pedido-feito-hq') {
+            return true;
+        }
+
+        return Schema::hasTable('saas_tenants')
+            && SaasTenant::where('slug', $slug)->where('is_internal_hq', true)->exists();
     }
 
     public function index(Request $request): Response

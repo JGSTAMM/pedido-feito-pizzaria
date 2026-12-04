@@ -10,12 +10,14 @@ use App\Models\BlockedContact;
 use App\Models\Coupon;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
 use App\Services\AgentChatService;
 use App\Services\AutonomousAgentsService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
 use App\Services\OmnichannelAiService;
 use App\Services\OmnichannelDispatchService;
+use App\Services\TenantProvisioningService;
 use App\Services\WhatsAppDispatchService;
 use App\Services\WhatsAppMediaTranscriptionService;
 use App\Support\TenantContext;
@@ -108,7 +110,7 @@ class AiAgentsController extends Controller
         $validated = $request->validate([
             'message' => ['required', 'string', 'max:1000'],
             'conversation_id' => ['nullable', 'uuid'],
-            'channel' => ['nullable', 'string', 'in:whatsapp,instagram,facebook,google_business'],
+            'channel' => ['nullable', 'string', 'in:whatsapp,instagram,facebook,google_business,tiktok'],
         ]);
 
         $conversation = null;
@@ -156,15 +158,18 @@ class AiAgentsController extends Controller
     public function createConversation(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'channel' => ['required', 'string', 'in:whatsapp,instagram,facebook,google_business'],
+            'channel' => ['required', 'string', 'in:whatsapp,instagram,facebook,google_business,tiktok'],
             'customer_name' => ['required', 'string', 'max:120'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
             'customer_handle' => ['nullable', 'string', 'max:100'],
         ]);
 
         $settings = StoreSetting::first();
+        $isHq = app(TenantContext::class)->isHq();
         $storeName = $settings?->store_name ?: 'Pedido Feito';
-        $agentName = $validated['channel'] === 'google_business' ? 'Kleber' : ($settings?->whatsapp_ai_agent_name ?: 'Bia');
+        $agentName = ($validated['channel'] === 'google_business' && ! $isHq)
+            ? 'Lucas'
+            : ($settings?->whatsapp_ai_agent_name ?: 'Maya');
 
         $conversation = AiConversation::create([
             'channel' => $validated['channel'],
@@ -173,22 +178,28 @@ class AiAgentsController extends Controller
             'customer_handle' => $validated['customer_handle'] ?? null,
             'status' => 'bot_attending',
             'ai_enabled' => true,
-            'draft_cart' => [
-                'items' => [],
-                'subtotal' => 0,
-                'delivery_fee' => 8.00,
-                'discount' => 0,
-                'coupon_code' => null,
-                'total' => 0,
-            ],
+            'draft_cart' => $isHq
+                ? ['lead_profile' => ['restaurant_name' => null, 'segment' => null, 'city' => null, 'monthly_revenue' => null, 'pain_point' => null]]
+                : [
+                    'items' => [],
+                    'subtotal' => 0,
+                    'delivery_fee' => 8.00,
+                    'discount' => 0,
+                    'coupon_code' => null,
+                    'total' => 0,
+                ],
             'last_message_at' => now(),
         ]);
+
+        $greeting = $isHq
+            ? "Olá {$conversation->customer_name}! Aqui é a {$agentName} do *Pedido Feito 2.0* 🚀 Qual o nome do seu restaurante e como posso ajudar vocês a vender sem comissão?"
+            : "Olá {$conversation->customer_name}! Sou {$agentName}, assistente inteligente da *{$storeName}* no canal ".strtoupper($conversation->channel).'. Como posso ajudar com seu pedido hoje?';
 
         AiMessage::create([
             'ai_conversation_id' => $conversation->id,
             'sender' => 'bot',
             'agent_id' => strtolower($agentName),
-            'content' => "Olá {$conversation->customer_name}! Sou {$agentName}, assistente inteligente da *{$storeName}* no canal ".strtoupper($conversation->channel).'. Como posso ajudar com seu pedido hoje?',
+            'content' => $greeting,
         ]);
 
         return response()->json([
@@ -293,6 +304,91 @@ class AiAgentsController extends Controller
     }
 
     /**
+     * Saves or updates a B2B TrialLead in the SaaS CRM funnel from an omnichannel HQ conversation.
+     */
+    public function saveLeadFromChat(Request $request, AiConversation $conversation): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:120'],
+            'restaurant_name' => ['nullable', 'string', 'max:160'],
+            'segment' => ['nullable', 'string', 'max:120'],
+            'city' => ['nullable', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'email' => ['nullable', 'email', 'max:160'],
+            'monthly_revenue' => ['nullable', 'string', 'max:80'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $lead = $this->omnichannelService->syncConversationLead($conversation, $validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Lead '{$lead->restaurant_name}' salvo no funil comercial SaaS!",
+            'lead' => $lead,
+            'conversation' => $conversation->fresh(['messages']),
+        ]);
+    }
+
+    /**
+     * Converts a qualified B2B omnichannel conversation directly into a live 15-day Trial SaaS Tenant.
+     */
+    public function convertConversationToTrial(
+        Request $request,
+        AiConversation $conversation,
+        TenantProvisioningService $provisioningService,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:120'],
+            'restaurant_name' => ['required', 'string', 'max:160'],
+            'email' => ['required', 'email', 'max:160', 'unique:users,email'],
+            'whatsapp' => ['nullable', 'string', 'max:30'],
+            'revenue_tier' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $phone = $validated['whatsapp'] ?? $conversation->customer_phone ?? '51997004458';
+        $result = $provisioningService->provisionSelfServiceTrial([
+            'name' => $validated['name'] ?: ($conversation->customer_name ?: 'Gestor'),
+            'company_name' => $validated['restaurant_name'],
+            'email' => $validated['email'],
+            'whatsapp' => $phone,
+            'revenue_tier' => $validated['revenue_tier'] ?? 'Até R$ 3.000/mês',
+        ]);
+
+        /** @var TrialLead $lead */
+        $lead = $result['lead'];
+        $lead->update([
+            'source' => $conversation->channel ?: 'whatsapp',
+            'ai_conversation_id' => $conversation->id,
+        ]);
+
+        $conversation->update([
+            'status' => 'order_closed',
+            'last_message_at' => now(),
+        ]);
+
+        AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => 'maya',
+            'content' => "✅ Conta Trial 15 dias criada para *{$result['tenant']->restaurant_name}*! Link do cardápio: /{$result['tenant']->slug}"
+                .($result['temporary_password'] ? " | Senha inicial: {$result['temporary_password']}" : ''),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Conta Trial 15 dias criada para {$result['tenant']->restaurant_name}!",
+            'tenant' => [
+                'id' => $result['tenant']->id,
+                'restaurant_name' => $result['tenant']->restaurant_name,
+                'slug' => $result['tenant']->slug,
+            ],
+            'temporary_password' => $result['temporary_password'],
+            'lead' => $lead->fresh(),
+            'conversation' => $conversation->fresh(['messages']),
+        ]);
+    }
+
+    /**
      * Executes a 100% real action for any of the 11 agents and records an audit run.
      */
     public function executeAgentAction(Request $request, string $agentId)
@@ -356,23 +452,28 @@ class AiAgentsController extends Controller
             'cta_url' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $baseUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/');
-        $slug = app(TenantContext::class)->tenant()?->slug;
-        $menuPath = $slug ? "/{$slug}" : '/menu';
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $tenantCtx = app(TenantContext::class);
+        $isHq = $tenantCtx->isHq();
+        $slug = $tenantCtx->tenant()?->slug;
+        $targetPath = $isHq ? '/planos' : ($slug ? "/{$slug}" : '/menu');
+
         SocialPost::create([
             'platform' => $validated['platform'],
             'post_type' => $validated['post_type'],
             'title' => $validated['title'],
             'caption' => $validated['caption'],
-            'hashtags' => $validated['hashtags'] ?? '#pizzaria #delivery #pedidofeito',
-            'cta_url' => ($validated['cta_url'] ?? '') ?: "{$baseUrl}{$menuPath}?utm_source={$validated['platform']}&utm_campaign=social_post",
+            'hashtags' => ($validated['hashtags'] ?? '') ?: ($isHq
+                ? '#pedidofeito #deliveryproprio #sistemapararestaurante #semcomissao'
+                : '#pizzaria #delivery #pedidofeito'),
+            'cta_url' => ($validated['cta_url'] ?? '') ?: "{$baseUrl}{$targetPath}?utm_source={$validated['platform']}&utm_campaign=social_post",
             'status' => 'scheduled',
             'scheduled_for' => now()->addHours(2),
             'likes_count' => 0,
             'clicks_count' => 0,
         ]);
 
-        return redirect()->back()->with('success', 'Conteúdo social agendado com sucesso por Kleber IA!');
+        return redirect()->back()->with('success', 'Conteúdo social agendado com sucesso por Lucas IA!');
     }
 
     public function publishSocialPost(SocialPost $post, MetaSocialPublishService $socialPublishService)
