@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link, usePage } from '@inertiajs/react';
 import useI18n from '@/hooks/useI18n';
+import useTheme from '@/hooks/useTheme';
 
 const navTabs = [
     { href: '/waiter', icon: 'table_restaurant', labelKey: 'nav.tables' },
@@ -12,6 +13,7 @@ const navTabs = [
 export default function MobileLayout({ children, activeTab = '/waiter', onScroll }) {
     const { url } = usePage();
     const { t } = useI18n();
+    useTheme();
 
     useEffect(() => {
         const manifestLink = document.querySelector('link[rel="manifest"]');

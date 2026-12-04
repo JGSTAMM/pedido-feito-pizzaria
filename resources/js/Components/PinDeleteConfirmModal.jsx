@@ -82,11 +82,11 @@ export default function PinDeleteConfirmModal({
 
     return (
         <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-[#0D0D12]/75 backdrop-blur-md" onClick={handleClose} />
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={handleClose} />
             <form
                 onSubmit={handleSubmit}
                 onClick={(e) => e.stopPropagation()}
-                className="relative w-full max-w-md bg-[#12121A] border border-red-500/25 rounded-[28px] shadow-2xl p-6 sm:p-7 flex flex-col items-center animate-scale-in"
+                className="pf-app-shell relative w-full max-w-md bg-[#12121A] border border-red-500/25 rounded-[28px] shadow-2xl p-6 sm:p-7 flex flex-col items-center animate-scale-in"
             >
                 <div className="size-14 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center mb-4">
                     <span className="material-symbols-outlined text-red-400 text-2xl">delete_forever</span>
@@ -97,7 +97,7 @@ export default function PinDeleteConfirmModal({
 
                 {targetLabel && (
                     <div className="w-full px-3.5 py-2.5 mb-4 rounded-xl bg-red-500/10 border border-red-500/20 text-center">
-                        <span className="text-xs font-bold text-red-200">{targetLabel}</span>
+                        <span className="text-xs font-bold text-red-700 dark:text-red-200">{targetLabel}</span>
                     </div>
                 )}
 
@@ -151,7 +151,7 @@ export default function PinDeleteConfirmModal({
                         <button
                             type="submit"
                             disabled={loading || pin.length !== 4}
-                            className="flex-[2] py-3 bg-red-500 hover:bg-red-400 disabled:opacity-40 text-white font-black rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 text-sm shadow-lg shadow-red-500/20"
+                            className="pf-keep-white flex-[2] py-3 bg-red-500 hover:bg-red-400 disabled:opacity-40 text-white font-black rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 text-sm shadow-lg shadow-red-500/20"
                         >
                             {loading ? (
                                 <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />

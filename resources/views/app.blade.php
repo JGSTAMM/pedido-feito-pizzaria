@@ -300,11 +300,15 @@
                     document.documentElement.setAttribute('data-theme', 'dark');
                     if (csMeta) csMeta.setAttribute('content', 'dark');
                 } else {
-                    var t = localStorage.getItem('pf_theme') || 'dark';
+                    var saved = localStorage.getItem('pf_theme');
+                    var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    var t = (saved === 'light' || saved === 'dark') ? saved : (systemDark ? 'dark' : 'light');
                     document.documentElement.classList.remove('light', 'dark');
                     document.documentElement.classList.add(t);
                     document.documentElement.setAttribute('data-theme', t);
                     if (csMeta) csMeta.setAttribute('content', t);
+                    var tcMeta = document.querySelector('meta[name="theme-color"]');
+                    if (tcMeta) tcMeta.setAttribute('content', t === 'light' ? '#F4F5F7' : '#0D0D12');
                 }
             } catch (e) {}
         })();

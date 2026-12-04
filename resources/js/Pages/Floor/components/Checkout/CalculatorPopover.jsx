@@ -236,7 +236,7 @@ export default function CalculatorPopover() {
                 role="dialog"
                 aria-label={t('floor.drawer.checkout.calculator_title')}
                 style={{ top: `${coords.top}px`, right: `${coords.right}px` }}
-                className="fixed z-[10050] bg-[#1A1A24] border border-white/15 rounded-3xl shadow-[0_24px_48px_-12px_rgba(0,0,0,0.8)] p-4 w-64 max-w-[calc(100vw-24px)] animate-scale-in origin-top-right"
+                className="pf-app-shell fixed z-[10050] bg-surface-card border border-border-subtle rounded-3xl shadow-[0_24px_48px_-12px_rgba(0,0,0,0.45)] dark:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.8)] p-4 w-64 max-w-[calc(100vw-24px)] animate-scale-in origin-top-right"
             >
                 <div className="flex items-center justify-between mb-3 px-1">
                     <span className="text-[11px] font-black uppercase tracking-widest text-blue-400 flex items-center gap-1.5">

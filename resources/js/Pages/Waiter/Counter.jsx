@@ -5,6 +5,7 @@ import MobileLayout from '@/Layouts/MobileLayout';
 import CustomNumberInput from '@/Components/CustomNumberInput';
 import PizzaBuilderModal from '@/Pages/POS/PizzaBuilderModal';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
+import ThemeToggle from '@/Components/ThemeToggle';
 import { norm } from '@/utils/normalize';
 
 const COUNTER_PAYMENT_METHODS = [
@@ -326,15 +327,18 @@ export default function Counter({
                             </div>
                         </div>
 
-                        <span
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
-                                cashRegisterOpen
-                                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                                    : 'bg-red-500/15 text-red-400 border-red-500/30'
-                            }`}
-                        >
-                            {cashRegisterOpen ? 'Caixa Aberto' : 'Caixa Fechado'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                            <span
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                                    cashRegisterOpen
+                                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                                        : 'bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30'
+                                }`}
+                            >
+                                {cashRegisterOpen ? 'Caixa Aberto' : 'Caixa Fechado'}
+                            </span>
+                            <ThemeToggle compact className="size-9 rounded-xl" />
+                        </div>
                     </div>
 
                     {/* Search */}
@@ -382,10 +386,10 @@ export default function Counter({
                 <div className="px-4 py-4 space-y-4 pb-28">
                     {!cashRegisterOpen && (
                         <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-start gap-3">
-                            <span className="material-symbols-outlined text-red-400 shrink-0">lock_clock</span>
+                            <span className="material-symbols-outlined text-red-600 dark:text-red-400 shrink-0">lock_clock</span>
                             <div>
-                                <p className="text-red-300 font-bold text-sm">Caixa Fechado</p>
-                                <p className="text-red-200/80 text-xs mt-0.5">
+                                <p className="text-red-700 dark:text-red-300 font-bold text-sm">Caixa Fechado</p>
+                                <p className="text-red-700/80 dark:text-red-200/80 text-xs mt-0.5">
                                     Solicite a abertura do caixa no painel antes de registrar vendas no balcão.
                                 </p>
                             </div>
@@ -393,14 +397,14 @@ export default function Counter({
                     )}
 
                     {flash?.success && (
-                        <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-2">
+                        <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
                             <span className="material-symbols-outlined text-[20px]">check_circle</span>
                             <span>{flash.success}</span>
                         </div>
                     )}
 
                     {flash?.error && (
-                        <div className="p-3.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-bold flex items-center gap-2">
+                        <div className="p-3.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
                             <span className="material-symbols-outlined text-[20px]">error</span>
                             <span>{flash.error}</span>
                         </div>
@@ -452,7 +456,7 @@ export default function Counter({
                                         <p className="text-text-muted text-xs">{item.category}</p>
                                     </div>
                                     <div className="bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 shrink-0">
-                                        <span className="text-xs font-bold text-emerald-400 font-mono">
+                                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 font-mono">
                                             {formatBRL(item.price)}
                                         </span>
                                     </div>
@@ -474,7 +478,7 @@ export default function Counter({
                             setSubmitError('');
                             setIsCheckoutOpen(true);
                         }}
-                        className="w-full bg-gradient-to-r from-primary to-[#06b6d4] text-white p-3.5 px-4 rounded-2xl shadow-[0_10px_35px_rgba(139,92,246,0.45)] border border-white/20 flex items-center justify-between active:scale-95 transition-transform"
+                        className="pf-keep-white w-full bg-gradient-to-r from-primary to-[#06b6d4] text-white p-3.5 px-4 rounded-2xl shadow-[0_10px_35px_rgba(139,92,246,0.45)] border border-white/20 flex items-center justify-between active:scale-95 transition-transform"
                     >
                         <div className="flex items-center gap-3">
                             <div className="size-10 rounded-xl bg-black/25 flex items-center justify-center">
@@ -497,7 +501,7 @@ export default function Counter({
 
             {/* Fullscreen Mobile Counter Checkout Sheet */}
             {isCheckoutOpen && (
-                <div className="fixed inset-0 z-[9999] w-full h-[100dvh] bg-[#120F1D] flex flex-col overflow-hidden">
+                <div className="pf-app-shell fixed inset-0 z-[9999] w-full h-[100dvh] bg-background-dark flex flex-col overflow-hidden">
                     <div className="p-4 border-b border-border-subtle bg-surface flex items-center justify-between shrink-0">
                         <div>
                             <h2 className="text-lg font-black text-white leading-tight">Finalizar Venda Balcão</h2>
@@ -592,7 +596,7 @@ export default function Counter({
                                     className="w-full bg-background-dark border border-border-subtle rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-text-muted/60 focus:outline-none focus:border-primary/50"
                                 />
                                 {showSuggestions && suggestions.length > 0 && (
-                                    <div className="absolute left-0 right-0 top-full mt-1 bg-[#1A1A24] border border-border-subtle rounded-xl shadow-2xl z-50 max-h-44 overflow-y-auto">
+                                    <div className="absolute left-0 right-0 top-full mt-1 bg-surface-card border border-border-subtle rounded-xl shadow-2xl z-50 max-h-44 overflow-y-auto">
                                         {suggestions.map((c) => (
                                             <button
                                                 key={c.id}
@@ -675,12 +679,12 @@ export default function Counter({
                                         <span className="text-sm font-black text-white font-mono">{formatBRL(cartTotal)}</span>
                                     </div>
                                     <div className="bg-black/30 rounded-xl p-2.5 text-center border border-white/5">
-                                        <span className="text-[9px] font-black text-orange-400 uppercase block">Restante</span>
-                                        <span className="text-sm font-black text-orange-300 font-mono">{formatBRL(remaining)}</span>
+                                        <span className="text-[9px] font-black text-orange-600 dark:text-orange-400 uppercase block">Restante</span>
+                                        <span className="text-sm font-black text-orange-700 dark:text-orange-300 font-mono">{formatBRL(remaining)}</span>
                                     </div>
                                     <div className="bg-black/30 rounded-xl p-2.5 text-center border border-white/5">
-                                        <span className="text-[9px] font-black text-blue-400 uppercase block">Troco</span>
-                                        <span className="text-sm font-black text-blue-300 font-mono">{formatBRL(change)}</span>
+                                        <span className="text-[9px] font-black text-blue-600 dark:text-blue-400 uppercase block">Troco</span>
+                                        <span className="text-sm font-black text-blue-700 dark:text-blue-300 font-mono">{formatBRL(change)}</span>
                                     </div>
                                 </div>
 
@@ -765,8 +769,8 @@ export default function Counter({
                                 )}
                             </div>
                         ) : (
-                            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
-                                <span className="material-symbols-outlined text-amber-400 shrink-0">info</span>
+                            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
+                                <span className="material-symbols-outlined text-amber-600 dark:text-amber-400 shrink-0">info</span>
                                 <span>
                                     O pedido será enviado para a cozinha/KDS imediatamente e ficará como <strong>Pagar no Caixa</strong> nas telas de Comandas e Pedidos até o recebimento.
                                 </span>
@@ -774,7 +778,7 @@ export default function Counter({
                         )}
 
                         {submitError && (
-                            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-bold">
+                            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-700 dark:text-red-300 text-xs font-bold">
                                 {submitError}
                             </div>
                         )}
@@ -785,7 +789,7 @@ export default function Counter({
                             type="button"
                             onClick={handleSubmitOrder}
                             disabled={!canSubmit}
-                            className="w-full py-4 rounded-2xl bg-gradient-to-r from-primary to-[#06b6d4] disabled:opacity-40 text-white font-black text-base flex items-center justify-center gap-2 shadow-lg"
+                            className="pf-keep-white w-full py-4 rounded-2xl bg-gradient-to-r from-primary to-[#06b6d4] disabled:opacity-40 text-white font-black text-base flex items-center justify-center gap-2 shadow-lg"
                         >
                             <span className="material-symbols-outlined text-[22px]">
                                 {payNow ? 'check_circle' : 'send'}
@@ -804,14 +808,14 @@ export default function Counter({
 
             {/* Quick Observation Modal */}
             {selectedQuickItem && (
-                <div className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center p-4 bg-black/75 backdrop-blur-sm" onClick={() => setSelectedQuickItem(null)}>
+                <div className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setSelectedQuickItem(null)}>
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md bg-[#120F1D] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl"
+                        className="pf-app-shell w-full max-w-md bg-surface-card border border-border-subtle rounded-3xl p-5 space-y-4 shadow-2xl"
                     >
                         <div>
                             <h3 className="text-lg font-black text-white">{selectedQuickItem.name}</h3>
-                            <p className="text-emerald-400 font-bold text-sm font-mono">{formatBRL(selectedQuickItem.price)}</p>
+                            <p className="text-emerald-700 dark:text-emerald-400 font-bold text-sm font-mono">{formatBRL(selectedQuickItem.price)}</p>
                         </div>
                         <div>
                             <label className="text-xs font-bold text-text-muted block mb-1.5">Observação (Opcional)</label>
@@ -835,7 +839,7 @@ export default function Counter({
                             <button
                                 type="button"
                                 onClick={confirmQuickItem}
-                                className="flex-[2] py-3 rounded-xl bg-primary text-white font-black text-sm"
+                                className="pf-keep-white flex-[2] py-3 rounded-xl bg-primary text-white font-black text-sm"
                             >
                                 Adicionar ao Balcão
                             </button>

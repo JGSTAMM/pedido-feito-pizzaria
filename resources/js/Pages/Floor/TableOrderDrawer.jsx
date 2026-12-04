@@ -8,6 +8,7 @@ import PizzaBuilderModal from '@/Pages/POS/PizzaBuilderModal';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
 import ReceiptPrint from '@/Components/ReceiptPrint';
 import PinDeleteConfirmModal from '@/Components/PinDeleteConfirmModal';
+import ThemeToggle from '@/Components/ThemeToggle';
 import useI18n from '@/hooks/useI18n';
 
 const WaiterCartItem = ({ item, updateQty, removeFromCart, formatCurrency, t }) => {
@@ -570,14 +571,14 @@ export default function TableOrderDrawer({
     // Mobile: render as inline content (parent handles fullscreen wrapper)
     // Desktop: render with fixed backdrop + slide-in sidebar
     const drawerClasses = isMobile
-        ? 'fixed inset-0 w-full h-[100dvh] max-w-full max-h-full m-0 p-0 rounded-none bg-[#120F1D] z-[9999] flex flex-col overflow-hidden'
-        : 'fixed top-0 right-0 z-50 h-full w-full max-w-2xl bg-[#120F1D] border-l border-border-subtle shadow-2xl flex flex-col animate-slide-in-right';
+        ? 'pf-app-shell fixed inset-0 w-full h-[100dvh] max-w-full max-h-full m-0 p-0 rounded-none bg-background-dark z-[9999] flex flex-col overflow-hidden'
+        : 'pf-app-shell fixed top-0 right-0 z-50 h-full w-full max-w-2xl bg-background-dark border-l border-border-subtle shadow-2xl flex flex-col animate-slide-in-right';
 
     return (
         <>
             {/* Backdrop — desktop only */}
             {!isMobile && (
-                <div className="fixed inset-0 z-40 bg-background-dark/70 backdrop-blur-sm" onClick={handleClose} />
+                <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" onClick={handleClose} />
             )}
 
             {/* Drawer */}
@@ -586,22 +587,25 @@ export default function TableOrderDrawer({
                 {/* ─── Header ─── */}
                 <div className={`flex items-center justify-between border-b border-border-subtle bg-surface ${isMobile ? 'p-4' : 'p-6'}`}>
                     <div className="flex items-center gap-3">
-                        <div className={`${isMobile ? 'size-10' : 'size-12'} rounded-xl flex items-center justify-center ${isOccupied ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
+                        <div className={`${isMobile ? 'size-10' : 'size-12'} rounded-xl flex items-center justify-center ${isOccupied ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20'}`}>
                             <span className={`material-symbols-outlined ${isMobile ? 'text-[20px]' : 'text-[24px]'}`}>table_restaurant</span>
                         </div>
                         <div>
                             <h3 className={`${isMobile ? 'text-lg' : 'text-xl'} font-bold text-white mb-0.5 tracking-tight`}>{table.name}</h3>
                             <div className="flex items-center gap-2">
-                                <span className={`w-1.5 h-1.5 rounded-full ${isOccupied ? 'bg-orange-400 animate-pulse' : 'bg-emerald-400'}`} />
-                                <span className={`text-xs font-bold uppercase tracking-wider ${isOccupied ? 'text-orange-400' : 'text-emerald-400'}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${isOccupied ? 'bg-orange-500 dark:bg-orange-400 animate-pulse' : 'bg-emerald-500 dark:bg-emerald-400'}`} />
+                                <span className={`text-xs font-bold uppercase tracking-wider ${isOccupied ? 'text-orange-600 dark:text-orange-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                                     {isOccupied ? t('floor.drawer.statusOccupied') : t('floor.drawer.statusFree')} • {t('floor.drawer.seats', { count: table.seats })}
                                 </span>
                             </div>
                         </div>
                     </div>
-                    <button onClick={handleClose} className="size-9 flex items-center justify-center rounded-xl bg-surface hover:bg-surface-hover text-text-muted hover:text-white border border-border-subtle transition-all">
-                        <span className="material-symbols-outlined text-[20px]">close</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {isMobile && <ThemeToggle compact className="size-9 rounded-xl" />}
+                        <button onClick={handleClose} aria-label="Fechar mesa" className="size-9 flex items-center justify-center rounded-xl bg-surface hover:bg-surface-hover text-text-muted hover:text-white border border-border-subtle transition-all">
+                            <span className="material-symbols-outlined text-[20px]">close</span>
+                        </button>
+                    </div>
                 </div>
 
                 {/* ─── Page Error / Alerts ─── */}
@@ -613,17 +617,17 @@ export default function TableOrderDrawer({
                 )}
 
                 {/* ─── Tabs Navigation ─── */}
-                <div className="flex p-1.5 bg-surface border-b border-border-subtle">
+                <div className="flex gap-1.5 p-1.5 bg-surface border-b border-border-subtle">
                     <button
                         onClick={() => setActiveTab('account')}
-                        className={`flex-1 py-2.5 text-sm font-bold rounded-xl transition-all ${activeTab === 'account' ? 'bg-white/10 text-white shadow-sm' : 'text-text-muted hover:text-white hover:bg-white/5'} ${!isOccupied ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        className={`flex-1 py-2.5 text-sm font-bold rounded-xl transition-all border ${activeTab === 'account' ? 'bg-primary/15 text-primary border-primary/25 shadow-sm dark:bg-white/10 dark:text-white dark:border-transparent' : 'border-transparent text-text-muted hover:text-white hover:bg-white/5'} ${!isOccupied ? 'opacity-50 cursor-not-allowed' : ''}`}
                         disabled={!isOccupied}
                     >
                         {t('floor.drawer.tabs.account')}
                     </button>
                     <button
                         onClick={() => setActiveTab('add_items')}
-                        className={`flex-1 py-2.5 text-sm font-bold rounded-xl transition-all ${activeTab === 'add_items' ? 'bg-white/10 text-white shadow-sm' : 'text-text-muted hover:text-white hover:bg-white/5'}`}
+                        className={`flex-1 py-2.5 text-sm font-bold rounded-xl transition-all border ${activeTab === 'add_items' ? 'bg-primary/15 text-primary border-primary/25 shadow-sm dark:bg-white/10 dark:text-white dark:border-transparent' : 'border-transparent text-text-muted hover:text-white hover:bg-white/5'}`}
                     >
                         {t('floor.drawer.tabs.addItems')}
                     </button>
@@ -640,7 +644,7 @@ export default function TableOrderDrawer({
                                     <div className="flex items-center justify-between">
                                         <h3 className="text-lg font-bold text-white">{t('floor.drawer.tabs.account')}</h3>
                                         <div className="bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
-                                            <span className="text-emerald-400 text-lg font-black tracking-tight">
+                                            <span className="text-emerald-700 dark:text-emerald-400 text-lg font-black tracking-tight">
                                                 {formatCurrency(tableTotal)}
                                             </span>
                                         </div>
@@ -914,7 +918,7 @@ export default function TableOrderDrawer({
                                             <p className="text-xs text-text-muted">{item.category}</p>
                                         </div>
                                         <div className="bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20 group-hover:bg-emerald-500/20 transition-colors">
-                                            <span className="text-sm font-bold text-emerald-400 whitespace-nowrap">
+                                            <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                                                 {formatCurrency(item.price)}
                                             </span>
                                         </div>
@@ -930,7 +934,7 @@ export default function TableOrderDrawer({
                     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-3rem)] max-w-sm z-40">
                         <button
                             onClick={() => setIsCartOpen(true)}
-                            className="w-full bg-gradient-to-r from-primary to-[#06b6d4] hover:from-[#06b6d4] hover:to-primary text-white p-4 rounded-full shadow-[0_10px_40px_rgba(139,92,246,0.4)] border border-white/20 flex items-center justify-between transition-all hover:scale-[1.02] active:scale-95"
+                            className="pf-keep-white w-full bg-gradient-to-r from-primary to-[#06b6d4] hover:from-[#06b6d4] hover:to-primary text-white p-4 rounded-full shadow-[0_10px_40px_rgba(139,92,246,0.4)] border border-white/20 flex items-center justify-between transition-all hover:scale-[1.02] active:scale-95"
                         >
                             <div className="flex items-center gap-3">
                                 <div className="bg-black/20 rounded-full p-2 size-10 flex items-center justify-center">
@@ -947,7 +951,7 @@ export default function TableOrderDrawer({
                 )}
 
                 {cart.length > 0 && isCartOpen && (
-                    <div className="absolute inset-x-0 bottom-0 z-50 bg-[#1A1A24]/95 backdrop-blur-xl border-t border-border-subtle rounded-t-3xl shadow-[0_-10px_50px_rgba(0,0,0,0.8)] flex flex-col max-h-[85vh] animate-in slide-in-from-bottom-full duration-300">
+                    <div className="absolute inset-x-0 bottom-0 z-50 bg-surface/95 dark:bg-[#1A1A24]/95 backdrop-blur-xl border-t border-border-subtle rounded-t-3xl shadow-[0_-10px_50px_rgba(0,0,0,0.25)] dark:shadow-[0_-10px_50px_rgba(0,0,0,0.8)] flex flex-col max-h-[85vh] animate-in slide-in-from-bottom-full duration-300">
                         {/* Header */}
                         <div className="p-4 border-b border-white/5 flex items-center justify-between shrink-0">
                             <h3 className="font-bold text-lg text-white flex items-center gap-2">
@@ -990,7 +994,7 @@ export default function TableOrderDrawer({
                                     setIsCartOpen(false);
                                 }}
                                 disabled={sending}
-                                className="w-full py-4 bg-gradient-to-r from-primary to-[#06b6d4] hover:from-[#06b6d4] hover:to-primary text-white font-bold rounded-xl transition-all shadow-[0_0_20px_rgba(139,92,246,0.3)] hover:shadow-[0_0_30px_rgba(139,92,246,0.5)] flex items-center justify-center gap-3 disabled:opacity-50 disabled:shadow-none"
+                                className="pf-keep-white w-full py-4 bg-gradient-to-r from-primary to-[#06b6d4] hover:from-[#06b6d4] hover:to-primary text-white font-bold rounded-xl transition-all shadow-[0_0_20px_rgba(139,92,246,0.3)] hover:shadow-[0_0_30px_rgba(139,92,246,0.5)] flex items-center justify-center gap-3 disabled:opacity-50 disabled:shadow-none"
                             >
                                 <span className="material-symbols-outlined text-[24px]">send</span>
                                 <span className="text-base tracking-wide">{sending ? t('floor.drawer.cart.sending') : t('floor.drawer.cart.sendToKitchen')}</span>
@@ -1004,16 +1008,16 @@ export default function TableOrderDrawer({
             {selectedQuickItem && (
                 <div className="fixed inset-0 z-[9999]">
                     {/* Backdrop — only visible on desktop */}
-                    <div className="absolute inset-0 bg-background-dark/80 sm:backdrop-blur-sm" onClick={() => setSelectedQuickItem(null)} />
-                    <div className={`relative w-full h-[100dvh] bg-[#120F1D] flex flex-col overflow-hidden sm:absolute sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-lg sm:h-auto sm:rounded-2xl sm:border sm:border-border-subtle sm:shadow-2xl sm:animate-scale-in`}>
+                    <div className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm" onClick={() => setSelectedQuickItem(null)} />
+                    <div className={`pf-app-shell relative w-full h-[100dvh] bg-background-dark flex flex-col overflow-hidden sm:absolute sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-lg sm:h-auto sm:rounded-2xl sm:border sm:border-border-subtle sm:shadow-2xl sm:animate-scale-in`}>
 
                         {/* ── Image Placeholder ── */}
                         <div className="w-full h-44 bg-surface-hover flex items-center justify-center relative shrink-0">
-                            <span className="material-symbols-outlined text-4xl text-white/5">image</span>
-                            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#120F1D] to-transparent"></div>
+                            <span className="material-symbols-outlined text-4xl text-slate-400/50 dark:text-white/10">image</span>
+                            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-background-dark to-transparent"></div>
 
                             {/* Close button inside image area for native app feel */}
-                            <button onClick={() => setSelectedQuickItem(null)} className="absolute top-4 right-4 size-9 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-md text-white/80 hover:text-white transition-colors border border-white/10">
+                            <button onClick={() => setSelectedQuickItem(null)} className="pf-keep-white absolute top-4 right-4 size-9 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-md text-white/80 hover:text-white transition-colors border border-white/10">
                                 <span className="material-symbols-outlined text-[20px]">close</span>
                             </button>
                         </div>
@@ -1025,7 +1029,7 @@ export default function TableOrderDrawer({
                                 {selectedQuickItem.ingredients && (
                                     <p className="text-sm text-text-muted mb-3 leading-snug">{selectedQuickItem.ingredients}</p>
                                 )}
-                                <p className="text-lg font-bold text-emerald-400 font-mono">{formatCurrency(selectedQuickItem.price)}</p>
+                                <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 font-mono">{formatCurrency(selectedQuickItem.price)}</p>
                             </div>
 
                             {/* ── Observation Field ── */}
@@ -1059,7 +1063,7 @@ export default function TableOrderDrawer({
                         <div className="p-4 border-t border-border-subtle bg-surface shrink-0">
                             <button
                                 onClick={confirmQuickItem}
-                                className="w-full py-4 bg-primary hover:bg-[#06b6d4] text-white font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(139,92,246,0.2)]"
+                                className="pf-keep-white w-full py-4 bg-primary hover:bg-[#06b6d4] text-white font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(139,92,246,0.2)]"
                             >
                                 <span className="material-symbols-outlined text-[20px]">add_shopping_cart</span>
                                 {t('floor.drawer.quickItem.addToOrder')}

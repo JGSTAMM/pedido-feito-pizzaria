@@ -4,12 +4,13 @@ import axios from 'axios';
 import MobileLayout from '@/Layouts/MobileLayout';
 import PinDeleteConfirmModal from '@/Components/PinDeleteConfirmModal';
 import ReceiveOrderPaymentModal from '@/Components/ReceiveOrderPaymentModal';
+import ThemeToggle from '@/Components/ThemeToggle';
 
 const statusConfig = {
-    pending: { label: 'Pendente', color: 'text-amber-400', bg: 'bg-amber-400/10 border-amber-400/20', icon: 'schedule' },
-    preparing: { label: 'Preparando', color: 'text-blue-400', bg: 'bg-blue-400/10 border-blue-400/20', icon: 'skillet' },
-    ready: { label: 'Pronto', color: 'text-emerald-400', bg: 'bg-emerald-400/10 border-emerald-400/20', icon: 'check_circle' },
-    delivered: { label: 'Entregue', color: 'text-emerald-400', bg: 'bg-emerald-400/10 border-emerald-400/20', icon: 'done_all' },
+    pending: { label: 'Pendente', color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-500/10 border-amber-500/25 dark:border-amber-400/20', icon: 'schedule' },
+    preparing: { label: 'Preparando', color: 'text-blue-700 dark:text-blue-400', bg: 'bg-blue-500/10 border-blue-500/25 dark:border-blue-400/20', icon: 'skillet' },
+    ready: { label: 'Pronto', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/25 dark:border-emerald-400/20', icon: 'check_circle' },
+    delivered: { label: 'Entregue', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/25 dark:border-emerald-400/20', icon: 'done_all' },
 };
 
 export default function Orders({ orders = [], userName = 'Garçom' }) {
@@ -40,21 +41,24 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
         <MobileLayout activeTab="/waiter/orders">
             {/* Header */}
             <div className="sticky top-0 z-20 bg-background-dark/90 backdrop-blur-xl border-b border-border-subtle px-5 py-4">
-                <div className="flex items-center gap-3">
-                    <div className="size-10 bg-primary/20 rounded-xl flex items-center justify-center text-primary">
-                        <span className="material-symbols-outlined text-[22px]">receipt_long</span>
+                <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="size-10 bg-primary/20 rounded-xl flex items-center justify-center text-primary">
+                            <span className="material-symbols-outlined text-[22px]">receipt_long</span>
+                        </div>
+                        <div>
+                            <h1 className="text-white text-xl font-black tracking-tight">Comandas</h1>
+                            <p className="text-text-muted text-xs font-medium">
+                                {orders.length} pedido{orders.length !== 1 ? 's' : ''} ativo{orders.length !== 1 ? 's' : ''}
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <h1 className="text-white text-xl font-black tracking-tight">Comandas</h1>
-                        <p className="text-text-muted text-xs font-medium">
-                            {orders.length} pedido{orders.length !== 1 ? 's' : ''} ativo{orders.length !== 1 ? 's' : ''}
-                        </p>
-                    </div>
+                    <ThemeToggle compact className="size-9 rounded-xl" />
                 </div>
             </div>
 
             {(flash?.success || printToast) && (
-                <div className="mx-4 mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-bold flex items-center gap-2">
+                <div className="mx-4 mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
                     <span className="material-symbols-outlined text-[18px]">check_circle</span>
                     <span>{printToast || flash.success}</span>
                 </div>
@@ -88,8 +92,8 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                             <span
                                                 className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-lg border ${
                                                     order.is_paid
-                                                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                                                        : 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                                                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                                                        : 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30'
                                                 }`}
                                             >
                                                 {order.is_paid ? 'Pago' : 'Pagar no Caixa'}
@@ -101,7 +105,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
 
                                 <div className="flex items-center justify-between">
                                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-text-muted text-xs">
-                                        <span className="flex items-center gap-1 text-white/80 font-semibold">
+                                        <span className="flex items-center gap-1 text-slate-700 dark:text-white/80 font-semibold">
                                             <span className="material-symbols-outlined text-[14px] text-primary">
                                                 {isCounter ? 'storefront' : 'table_restaurant'}
                                             </span>
@@ -110,7 +114,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                         <span>{order.items_count} {order.items_count === 1 ? 'item' : 'itens'}</span>
                                         <span>{order.elapsed_minutes}min</span>
                                     </div>
-                                    <span className="text-emerald-400 font-bold text-sm shrink-0">
+                                    <span className="text-emerald-700 dark:text-emerald-400 font-bold text-sm shrink-0">
                                         {formatBRL(order.total)}
                                     </span>
                                 </div>
@@ -118,7 +122,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                 {Array.isArray(order.items) && order.items.length > 0 && (
                                     <div className="space-y-1.5 pt-2 border-t border-white/5">
                                         {order.items.map((item) => (
-                                            <div key={item.id} className="text-xs text-white/80">
+                                            <div key={item.id} className="text-xs text-slate-700 dark:text-white/80">
                                                 <div className="flex items-start justify-between gap-2">
                                                     <span className="font-semibold">
                                                         <span className="text-primary font-mono mr-1">{item.quantity}x</span>
@@ -127,12 +131,12 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                                     <span className="text-text-muted font-mono shrink-0">{formatBRL(item.total_price)}</span>
                                                 </div>
                                                 {item.notes && (
-                                                    <p className="text-[11px] text-amber-400/80 pl-5">Obs: {item.notes}</p>
+                                                    <p className="text-[11px] text-amber-700 dark:text-amber-400/80 pl-5">Obs: {item.notes}</p>
                                                 )}
                                             </div>
                                         ))}
                                         {order.notes && (
-                                            <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2 py-1">
+                                            <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2 py-1">
                                                 Obs. Pedido: {order.notes}
                                             </p>
                                         )}
@@ -144,7 +148,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                         type="button"
                                         onClick={() => handlePrintOrderBill(order)}
                                         disabled={printingOrderId === order.id}
-                                        className="py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/25 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                                        className="py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/25 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
                                     >
                                         <span className="material-symbols-outlined text-[16px]">print</span>
                                         {printingOrderId === order.id ? '...' : 'Imprimir'}
@@ -153,7 +157,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                         <button
                                             type="button"
                                             onClick={() => setOrderToPay(order)}
-                                            className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/25 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                                            className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
                                         >
                                             <span className="material-symbols-outlined text-[16px]">payments</span>
                                             Receber
@@ -162,7 +166,7 @@ export default function Orders({ orders = [], userName = 'Garçom' }) {
                                     <button
                                         type="button"
                                         onClick={() => setOrderToDelete(order)}
-                                        className="flex-1 py-2.5 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                                        className="flex-1 py-2.5 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-400 border border-red-500/20 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
                                     >
                                         <span className="material-symbols-outlined text-[16px]">delete</span>
                                         Apagar (PIN)

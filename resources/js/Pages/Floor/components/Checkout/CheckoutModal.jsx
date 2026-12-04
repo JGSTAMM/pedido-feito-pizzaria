@@ -84,11 +84,11 @@ export default function CheckoutModal({
     return (
         <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-2 sm:p-4 md:p-6">
             <div
-                className="absolute inset-0 bg-[#0D0D12]/60 backdrop-blur-md animate-fade-in"
+                className="fixed inset-0 bg-black/60 backdrop-blur-md animate-fade-in"
                 onClick={() => !checkingOut && onClose()}
             />
 
-            <div className="relative w-full max-w-4xl max-h-[94dvh] bg-[#12121A] border border-white/10 rounded-t-[32px] sm:rounded-[32px] shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden animate-scale-in">
+            <div className="pf-app-shell relative w-full max-w-4xl max-h-[94dvh] bg-[#12121A] border border-white/10 rounded-t-[32px] sm:rounded-[32px] shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden animate-scale-in">
 
                 {/* Header Section */}
                 <div className="p-4 sm:p-6 pb-2 sm:pb-3 flex items-center justify-between shrink-0 border-b border-white/5">
@@ -116,7 +116,7 @@ export default function CheckoutModal({
                         <div className="absolute top-0 right-0 p-2 sm:p-3 opacity-15 group-hover:opacity-25 transition-opacity">
                             <span className="material-symbols-outlined text-3xl sm:text-4xl text-emerald-400">payments</span>
                         </div>
-                        <p className="text-[10px] uppercase font-black text-emerald-400/80 tracking-[0.15em] mb-0.5">{t('floor.drawer.checkout.total_label')}</p>
+                        <p className="text-[10px] uppercase font-black text-emerald-700 dark:text-emerald-400/80 tracking-[0.15em] mb-0.5">{t('floor.drawer.checkout.total_label')}</p>
                         <p className="text-xl sm:text-3xl font-black text-white tracking-tight">
                             {formatCurrency(grandTotal)}
                         </p>
@@ -129,8 +129,8 @@ export default function CheckoutModal({
                         }`}>
                         <p className="text-[10px] uppercase font-bold text-text-muted tracking-widest mb-0.5">{t('floor.drawer.checkout.remaining_label')}</p>
                         <p className={`text-xl sm:text-3xl font-black tracking-tight ${remaining > 0.01
-                                ? 'text-orange-400'
-                                : 'text-emerald-400'
+                                ? 'text-orange-600 dark:text-orange-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
                             }`}>
                             {formatCurrency(remaining)}
                         </p>
@@ -139,7 +139,7 @@ export default function CheckoutModal({
                     {/* Change Card */}
                     <div className="bg-blue-500/10 border border-blue-500/25 p-3.5 sm:p-4 rounded-[18px] sm:rounded-[22px]">
                         <p className="text-[10px] uppercase font-bold text-text-muted tracking-widest mb-0.5">{t('floor.drawer.checkout.change_label')}</p>
-                        <p className="text-xl sm:text-3xl font-black text-blue-400 tracking-tight">
+                        <p className="text-xl sm:text-3xl font-black text-blue-700 dark:text-blue-400 tracking-tight">
                             {formatCurrency(change)}
                         </p>
                     </div>

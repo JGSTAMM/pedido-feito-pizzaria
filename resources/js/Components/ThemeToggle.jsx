@@ -5,15 +5,19 @@ export default function ThemeToggle({ className = '', compact = false }) {
     const label = isLight ? 'Ativar modo escuro' : 'Ativar modo claro';
 
     if (compact) {
+        const hasCustomSize = /\b(size-|w-|h-)/.test(className);
+        const sizeClasses = hasCustomSize ? '' : 'w-8 h-8 rounded-lg';
+
         return (
             <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={label}
+                aria-pressed={isLight}
                 title={label}
-                className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border-subtle bg-surface hover:bg-surface-hover text-text-muted hover:text-white transition-colors cursor-pointer shrink-0 ${className}`}
+                className={`inline-flex items-center justify-center border border-border-subtle bg-surface hover:bg-surface-hover text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0 ${sizeClasses} ${className}`}
             >
-                <span className="material-symbols-outlined text-[15px] text-purple-500 dark:text-purple-400">
+                <span className="material-symbols-outlined text-[18px] text-purple-600 dark:text-purple-400">
                     {isLight ? 'light_mode' : 'dark_mode'}
                 </span>
             </button>
@@ -25,14 +29,15 @@ export default function ThemeToggle({ className = '', compact = false }) {
             type="button"
             onClick={toggleTheme}
             aria-label={label}
+            aria-pressed={isLight}
             title={label}
             className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                 isLight
-                    ? 'bg-gray-100 border-gray-300 text-gray-800 hover:bg-gray-200 shadow-xs'
+                    ? 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200 shadow-xs'
                     : 'bg-white/10 border-white/15 text-white hover:bg-white/15'
             } ${className}`}
         >
-            <span className="material-symbols-outlined text-[15px] text-purple-500 dark:text-purple-400">
+            <span className="material-symbols-outlined text-[15px] text-purple-600 dark:text-purple-400">
                 {isLight ? 'light_mode' : 'dark_mode'}
             </span>
             <span>{isLight ? 'Modo Claro' : 'Modo Escuro'}</span>

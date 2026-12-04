@@ -93,6 +93,25 @@ html.light .pf-app-shell .group:hover .group-hover\:text-white {
     color: #0F172A !important;
 }
 
+html.light .pf-app-shell .text-white\/90 {
+    color: #1E293B !important;
+}
+
+html.light .pf-app-shell .text-white\/80 {
+    color: #334155 !important;
+}
+
+html.light .pf-app-shell .text-white\/70,
+html.light .pf-app-shell .hover\:text-white\/70:hover,
+html.light .pf-app-shell .group:hover .group-hover\:text-white\/70 {
+    color: #475569 !important;
+}
+
+html.light .pf-app-shell .text-white\/60,
+html.light .pf-app-shell .text-white\/50 {
+    color: #64748B !important;
+}
+
 html.light .pf-app-shell .bg-primary.text-white,
 html.light .pf-app-shell .bg-coral.text-white,
 html.light .pf-app-shell .bg-coral-btn.text-white,
@@ -108,6 +127,11 @@ html.light .pf-app-shell .group:hover .group-hover\:bg-coral-btn.group-hover\:te
 html.light .pf-app-shell .group:hover .group-hover\:bg-primary.group-hover\:text-white,
 html.light .pf-app-shell .hover\:bg-primary:hover.hover\:text-white:hover {
     color: #FFFFFF !important;
+}
+
+html.light .pf-app-shell .pf-keep-white .text-white\/80,
+html.light .pf-app-shell .pf-keep-white .text-white\/70 {
+    color: rgba(255, 255, 255, 0.85) !important;
 }
 
 html.light .pf-app-shell .hover\:bg-surface-hover:hover,
@@ -137,6 +161,8 @@ html.dark .bg-surface-card {
     color: #F8FAFC;
 }
 
+html.light .pf-app-shell.bg-\[\#120F1D\],
+html.light .pf-app-shell.bg-\[\#12121A\],
 html.light .pf-app-shell .bg-\[\#111118\],
 html.light .pf-app-shell .bg-\[\#111118\]\/50,
 html.light .pf-app-shell .bg-\[\#120F1D\],
@@ -146,20 +172,37 @@ html.light .pf-app-shell .bg-\[\#14141A\],
 html.light .pf-app-shell .bg-\[\#18181F\],
 html.light .pf-app-shell .bg-\[\#181822\],
 html.light .pf-app-shell .bg-\[\#181824\],
+html.light .pf-app-shell .bg-\[\#1A1A24\],
+html.light .pf-app-shell .bg-\[\#1A1A24\]\/95,
 html.light .pf-app-shell .bg-background-dark\/80 {
     background-color: #FFFFFF !important;
 }
 
 html.light .pf-app-shell .bg-black\/20,
+html.light .pf-app-shell .bg-black\/25,
 html.light .pf-app-shell .bg-black\/30,
 html.light .pf-app-shell .bg-white\/5,
+html.light .pf-app-shell .bg-white\/10,
+html.light .pf-app-shell .bg-white\/15,
 html.light .pf-app-shell .bg-white\/\[0\.02\] {
-    background-color: #F8FAFC !important;
+    background-color: #F1F5F9 !important;
+}
+
+html.light .pf-app-shell .pf-keep-white .bg-black\/20,
+html.light .pf-app-shell .pf-keep-white .bg-black\/25 {
+    background-color: rgba(0, 0, 0, 0.2) !important;
 }
 
 html.light .pf-app-shell .border-white\/5,
-html.light .pf-app-shell .border-white\/10 {
-    border-color: #E5E7EB !important;
+html.light .pf-app-shell .border-white\/10,
+html.light .pf-app-shell .border-white\/15,
+html.light .pf-app-shell .border-white\/20 {
+    border-color: #E2E8F0 !important;
+}
+
+html.light .pf-app-shell .pf-keep-white.border-white\/20,
+html.light .pf-app-shell .pf-keep-white .border-white\/20 {
+    border-color: rgba(255, 255, 255, 0.25) !important;
 }
 
 html.light .pf-app-shell .text-slate-100,

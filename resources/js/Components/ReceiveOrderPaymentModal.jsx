@@ -182,10 +182,10 @@ export default function ReceiveOrderPaymentModal({ isOpen, onClose, order, onSuc
 
     return (
         <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-[#0D0D12]/80 backdrop-blur-md" onClick={onClose} />
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={onClose} />
             <div
                 onClick={(e) => e.stopPropagation()}
-                className="relative w-full max-w-lg bg-[#12121A] border border-white/10 rounded-[28px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+                className="pf-app-shell relative w-full max-w-lg bg-[#12121A] border border-white/10 rounded-[28px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
             >
                 <div className="p-5 sm:p-6 border-b border-white/5 flex items-center justify-between bg-white/[0.02]">
                     <div className="flex items-center gap-3">
@@ -343,13 +343,13 @@ export default function ReceiveOrderPaymentModal({ isOpen, onClose, order, onSuc
                     )}
 
                     {printMessage && (
-                        <p className="text-xs text-sky-300 font-bold text-center bg-sky-500/10 border border-sky-500/20 rounded-xl p-2.5">
+                        <p className="text-xs text-sky-700 dark:text-sky-300 font-bold text-center bg-sky-500/10 border border-sky-500/20 rounded-xl p-2.5">
                             {printMessage}
                         </p>
                     )}
 
                     {error && (
-                        <p className="text-xs text-red-400 font-bold text-center bg-red-500/10 border border-red-500/20 rounded-xl p-2.5">
+                        <p className="text-xs text-red-700 dark:text-red-400 font-bold text-center bg-red-500/10 border border-red-500/20 rounded-xl p-2.5">
                             {error}
                         </p>
                     )}
@@ -367,7 +367,7 @@ export default function ReceiveOrderPaymentModal({ isOpen, onClose, order, onSuc
                         type="button"
                         onClick={handlePrintBill}
                         disabled={printing}
-                        className="px-4 py-3.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 disabled:opacity-40 text-sky-300 font-bold rounded-2xl text-sm transition-colors flex items-center justify-center gap-1.5"
+                        className="px-4 py-3.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 disabled:opacity-40 text-sky-700 dark:text-sky-300 font-bold rounded-2xl text-sm transition-colors flex items-center justify-center gap-1.5"
                     >
                         <span className="material-symbols-outlined text-[18px]">print</span>
                         {printing ? 'Imprimindo...' : 'Imprimir Conta'}

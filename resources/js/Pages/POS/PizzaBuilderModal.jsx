@@ -202,11 +202,11 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
 
     return (
         <div
-            className="fixed inset-0 z-[9999] bg-background-dark/80 sm:flex sm:items-center sm:justify-center sm:p-4 sm:backdrop-blur-sm"
+            className="fixed inset-0 z-[9999] bg-black/60 sm:flex sm:items-center sm:justify-center sm:p-4 sm:backdrop-blur-sm"
             onClick={handleClose}
         >
             <div
-                className="w-full h-[100dvh] bg-[#120F1D] flex flex-col overflow-hidden sm:relative sm:w-full sm:max-w-5xl sm:min-h-[600px] sm:max-h-[92vh] sm:rounded-2xl sm:border sm:border-border-subtle sm:shadow-2xl sm:animate-scale-in"
+                className="pf-app-shell w-full h-[100dvh] bg-[#120F1D] flex flex-col overflow-hidden sm:relative sm:w-full sm:max-w-5xl sm:min-h-[600px] sm:max-h-[92vh] sm:rounded-2xl sm:border sm:border-border-subtle sm:shadow-2xl sm:animate-scale-in"
                 onClick={e => e.stopPropagation()}
             >
                 {/* Header */}
@@ -349,7 +349,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                                     <span className="material-symbols-outlined text-[16px]">info</span>
                                                 </div>
                                                 {isSelected && (
-                                                    <div className="size-7 rounded-full bg-primary flex items-center justify-center shadow-[0_0_10px_rgba(139,92,246,0.5)]">
+                                                    <div className="pf-keep-white size-7 rounded-full bg-primary flex items-center justify-center shadow-[0_0_10px_rgba(139,92,246,0.5)]">
                                                         <span className="material-symbols-outlined text-[16px] text-white">check</span>
                                                     </div>
                                                 )}
@@ -357,7 +357,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                             <div className="flex items-center gap-3">
                                                 <div className="flex-1 min-w-0">
                                                     <h4 className="text-white font-semibold text-sm truncate pr-14 leading-relaxed mb-0.5">{flavor.name}</h4>
-                                                    <p className="text-emerald-400 font-bold text-[13px] mt-1 font-mono">{formatBRL(flavor.price)}</p>
+                                                    <p className="text-emerald-700 dark:text-emerald-400 font-bold text-[13px] mt-1 font-mono">{formatBRL(flavor.price)}</p>
                                                 </div>
                                             </div>
                                         </button>
@@ -414,7 +414,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                             <h3 className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3">Borda Recheada <span className="font-normal normal-case">(Opcional)</span></h3>
 
                             {selectedSize?.is_broto ? (
-                                <div className="p-4 rounded-2xl border border-orange-500/20 bg-orange-500/10 text-orange-400 text-sm flex items-start gap-3">
+                                <div className="p-4 rounded-2xl border border-orange-500/20 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-sm flex items-start gap-3">
                                     <span className="material-symbols-outlined mt-0.5">info</span>
                                     <p className="font-medium leading-relaxed">Bordas recheadas não estão disponíveis para o tamanho Broto.</p>
                                 </div>
@@ -453,7 +453,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                                 </div>
                                                 <div className="flex-1 min-w-0">
                                                     <p className="text-white font-bold text-sm truncate">{border.name}</p>
-                                                    <p className="text-[11px] text-emerald-400 font-mono font-bold mt-0.5">+ {formatBRL(border.price)}</p>
+                                                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono font-bold mt-0.5">+ {formatBRL(border.price)}</p>
                                                 </div>
                                             </div>
                                         </button>
@@ -480,13 +480,13 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                 <div className="p-4 sm:p-5 border-t border-border-subtle bg-surface shrink-0 flex items-center justify-between">
                     <div>
                         <p className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-0.5">Total da pizza</p>
-                        <p className="text-xl sm:text-2xl font-black text-emerald-400 font-mono tracking-tight">{formatBRL(totalPrice)}</p>
+                        <p className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 font-mono tracking-tight">{formatBRL(totalPrice)}</p>
                     </div>
                     <div className="flex gap-3">
                         {step === 2 && selectedFlavors.length > 0 && (
                             <button
                                 onClick={() => setStep(3)}
-                                className="px-6 py-3 rounded-xl bg-primary hover:bg-[#0891b2] text-white font-bold text-sm shadow-[0_0_15px_rgba(139,92,246,0.2)] transition-all flex items-center gap-2"
+                                className="pf-keep-white px-6 py-3 rounded-xl bg-primary hover:bg-[#0891b2] text-white font-bold text-sm shadow-[0_0_15px_rgba(139,92,246,0.2)] transition-all flex items-center gap-2"
                             >
                                 Avançar
                                 <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
@@ -495,7 +495,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                         {step === 3 && (
                             <button
                                 onClick={handleConfirm}
-                                className="px-6 py-3.5 rounded-xl bg-primary hover:bg-[#0891b2] text-white font-bold text-sm shadow-[0_0_15px_rgba(139,92,246,0.3)] transition-all flex items-center gap-2"
+                                className="pf-keep-white px-6 py-3.5 rounded-xl bg-primary hover:bg-[#0891b2] text-white font-bold text-sm shadow-[0_0_15px_rgba(139,92,246,0.3)] transition-all flex items-center gap-2"
                             >
                                 <span className="material-symbols-outlined text-[20px]">add_shopping_cart</span>
                                 Adicionar
@@ -515,11 +515,11 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                     <span className="material-symbols-outlined text-5xl text-primary/40">local_pizza</span>
                                 </div>
                             )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-[#120F1D] via-[#120F1D]/40 to-black/20 z-10"></div>
-                            <button onClick={() => setCustomizingFlavor(null)} className="absolute top-4 right-4 size-9 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-md text-white/80 hover:text-white transition-colors border border-white/10 z-20">
+                            <div className="pf-keep-white absolute inset-0 bg-gradient-to-t from-[#120F1D] via-[#120F1D]/60 to-black/25 z-10 pointer-events-none"></div>
+                            <button onClick={() => setCustomizingFlavor(null)} className="pf-keep-white absolute top-4 right-4 size-9 flex items-center justify-center rounded-full bg-black/50 backdrop-blur-md text-white hover:text-white transition-colors border border-white/20 z-20">
                                 <span className="material-symbols-outlined text-[20px]">close</span>
                             </button>
-                            <div className="absolute bottom-0 left-0 w-full p-5 z-20">
+                            <div className="pf-keep-white absolute bottom-0 left-0 w-full p-5 z-20">
                                 <h3 className="text-xl font-black text-white leading-tight uppercase tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
                                     {customizingFlavor.name}
                                 </h3>
@@ -570,7 +570,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                             )}
                         </div>
                         <div className="p-4 border-t border-border-subtle bg-surface shrink-0">
-                            <button onClick={confirmFlavorCustomization} className="w-full py-4 bg-primary hover:bg-[#0891b2] text-white font-bold rounded-xl transition-all shadow-[0_0_15px_rgba(139,92,246,0.3)] flex items-center justify-center gap-2">
+                            <button onClick={confirmFlavorCustomization} className="pf-keep-white w-full py-4 bg-primary hover:bg-[#0891b2] text-white font-bold rounded-xl transition-all shadow-[0_0_15px_rgba(139,92,246,0.3)] flex items-center justify-center gap-2">
                                 <span className="material-symbols-outlined text-[20px]">check_circle</span>
                                 Confirmar Sabor
                             </button>
@@ -580,7 +580,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
 
                 {/* ─── Info Modal (read-only) ─── */}
                 {viewingInfoFlavor && (
-                    <div className="absolute inset-0 z-[60] bg-background-dark/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setViewingInfoFlavor(null)}>
+                    <div className="absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setViewingInfoFlavor(null)}>
                         <div className="bg-surface border border-border-subtle rounded-3xl p-6 w-full max-w-md shadow-2xl animate-scale-in" onClick={e => e.stopPropagation()}>
                             <div className="flex items-start justify-between mb-4">
                                 <h3 className="text-lg font-bold text-white leading-tight pr-4">{viewingInfoFlavor.name}</h3>

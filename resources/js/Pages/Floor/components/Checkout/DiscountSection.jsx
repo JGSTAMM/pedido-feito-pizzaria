@@ -68,14 +68,14 @@ export default function DiscountSection({
                             <button 
                                 type="button"
                                 onClick={() => setLocalMode('absolute')}
-                                className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${localMode === 'absolute' ? 'bg-white/10 text-white shadow' : 'text-text-muted hover:text-white'}`}
+                                className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${localMode === 'absolute' ? 'bg-primary/15 text-primary shadow dark:bg-white/10 dark:text-white' : 'text-text-muted hover:text-white'}`}
                             >
                                 R$
                             </button>
                             <button 
                                 type="button"
                                 onClick={() => setLocalMode('percent')}
-                                className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${localMode === 'percent' ? 'bg-white/10 text-white shadow' : 'text-text-muted hover:text-white'}`}
+                                className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${localMode === 'percent' ? 'bg-primary/15 text-primary shadow dark:bg-white/10 dark:text-white' : 'text-text-muted hover:text-white'}`}
                             >
                                 %
                             </button>

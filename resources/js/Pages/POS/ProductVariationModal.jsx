@@ -32,12 +32,12 @@ export default function ProductVariationModal({ isOpen, onClose, onConfirm, prod
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
             {/* Backdrop */}
             <div 
-                className="absolute inset-0 bg-background-dark/60 backdrop-blur-sm animate-fade-in" 
+                className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-fade-in" 
                 onClick={onClose} 
             />
 
             {/* Modal Container */}
-            <div className="relative w-full max-w-xl max-h-[85vh] bg-[#120F1D] rounded-3xl border border-white/10 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden animate-scale-in">
+            <div className="pf-app-shell relative w-full max-w-xl max-h-[85vh] bg-[#120F1D] rounded-3xl border border-white/10 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden animate-scale-in">
                 
                 {/* Header */}
                 <div className="p-6 sm:p-8 border-b border-white/5 flex items-start justify-between bg-white/[0.02]">
@@ -86,7 +86,7 @@ export default function ProductVariationModal({ isOpen, onClose, onConfirm, prod
                                             : 'border-white/20 group-hover:border-white/40'
                                     }`}>
                                         {selectedVariation?.name === v.name && (
-                                            <span className="material-symbols-outlined text-[14px] text-white font-bold">check</span>
+                                            <span className="pf-keep-white material-symbols-outlined text-[14px] text-white font-bold">check</span>
                                         )}
                                     </div>
                                     <span className={`text-base font-bold transition-colors ${
@@ -97,7 +97,7 @@ export default function ProductVariationModal({ isOpen, onClose, onConfirm, prod
                                 </div>
                                 <div className="relative z-10 text-right">
                                     <span className={`text-lg font-black font-mono transition-all duration-300 ${
-                                        selectedVariation?.name === v.name ? 'text-emerald-400 scale-110' : 'text-text-muted group-hover:text-emerald-400'
+                                        selectedVariation?.name === v.name ? 'text-emerald-700 dark:text-emerald-400 scale-110' : 'text-text-muted group-hover:text-emerald-700 dark:group-hover:text-emerald-400'
                                     }`}>
                                         {formatCurrency(Number(v.price))}
                                     </span>
@@ -149,8 +149,8 @@ export default function ProductVariationModal({ isOpen, onClose, onConfirm, prod
                         disabled={!selectedVariation}
                         className={`w-full py-5 rounded-2xl font-black text-base transition-all flex items-center justify-center gap-3 relative overflow-hidden group active:scale-95 ${
                             selectedVariation 
-                                ? 'bg-gradient-to-r from-primary to-[#06b6d4] text-white shadow-[0_20px_40px_-12px_rgba(139,92,246,0.4)]' 
-                                : 'bg-white/5 text-white/20 cursor-not-allowed'
+                                ? 'pf-keep-white bg-gradient-to-r from-primary to-[#06b6d4] text-white shadow-[0_20px_40px_-12px_rgba(139,92,246,0.4)]' 
+                                : 'bg-white/5 text-text-muted cursor-not-allowed opacity-60'
                         }`}
                     >
                         {selectedVariation && (
@@ -163,7 +163,7 @@ export default function ProductVariationModal({ isOpen, onClose, onConfirm, prod
                     </button>
                     
                     {selectedVariation && (
-                        <p className="text-center text-[10px] text-emerald-400 font-bold uppercase tracking-[0.2em] mt-4 animate-fade-in">
+                        <p className="text-center text-[10px] text-emerald-700 dark:text-emerald-400 font-bold uppercase tracking-[0.2em] mt-4 animate-fade-in">
                             {formatCurrency(Number(selectedVariation.price))} • Selecionado
                         </p>
                     )}

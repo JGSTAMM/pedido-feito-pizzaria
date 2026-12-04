@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import MobileLayout from '@/Layouts/MobileLayout';
 import TableOrderDrawer from '@/Pages/Floor/TableOrderDrawer';
 import MascotAnimator from '@/Components/Brand/MascotAnimator';
+import ThemeToggle from '@/Components/ThemeToggle';
 
 export default function Index({
     tables = [],
@@ -86,14 +87,17 @@ export default function Index({
                                     {userName.split(' ')[0]} <span className="text-primary">👋</span>
                                 </h1>
                             </div>
-                            <div className="size-14 flex items-center justify-center overflow-visible">
-                                <MascotAnimator variant="garcom" className="w-13 h-13" />
+                            <div className="flex items-center gap-2">
+                                <ThemeToggle compact className="size-10 rounded-xl" />
+                                <div className="size-14 flex items-center justify-center overflow-visible">
+                                    <MascotAnimator variant="garcom" className="w-13 h-13" />
+                                </div>
                             </div>
                         </div>
                     </div>
 
                     {/* Stats Strip */}
-                    <div className={`transition-all duration-500 ease-in-out ${isScrolled ? 'flex justify-between items-center bg-background-dark/80 border border-border-subtle rounded-full px-4 py-2 shadow-lg backdrop-blur-xl' : 'flex gap-2'}`}>
+                    <div className={`transition-all duration-500 ease-in-out ${isScrolled ? 'flex justify-between items-center bg-surface/95 dark:bg-background-dark/80 border border-border-subtle rounded-full px-4 py-2 shadow-lg backdrop-blur-xl' : 'flex gap-2'}`}>
                         <div className={isScrolled ? 'flex items-center gap-2' : 'flex-1 bg-surface border border-border-subtle rounded-xl px-3 py-2.5 text-center'}>
                             <p className="text-text-muted text-[10px] font-bold uppercase tracking-wider">Total</p>
                             <p className={`text-white font-black ${isScrolled ? 'text-sm' : 'text-xl'}`}>{stats.total || 0}</p>
@@ -102,8 +106,8 @@ export default function Index({
                         {isScrolled && <div className="w-px h-4 bg-border-subtle/50" />}
 
                         <div className={isScrolled ? 'flex items-center gap-2' : 'flex-1 bg-emerald-500/5 border border-emerald-500/20 rounded-xl px-3 py-2.5 text-center'}>
-                            <p className="text-emerald-400 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            <p className="text-emerald-700 dark:text-emerald-400 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
                                 <span className={isScrolled ? 'text-[10px] font-black' : ''}>LIVRES</span>
                             </p>
                             <p className={`text-white font-black ${isScrolled ? 'text-sm' : 'text-xl'}`}>{stats.free || 0}</p>
@@ -112,8 +116,8 @@ export default function Index({
                         {isScrolled && <div className="w-px h-4 bg-border-subtle/50" />}
 
                         <div className={isScrolled ? 'flex items-center gap-2' : 'flex-1 bg-orange-500/5 border border-orange-500/20 rounded-xl px-3 py-2.5 text-center'}>
-                            <p className="text-orange-400 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-orange-400" />
+                            <p className="text-orange-600 dark:text-orange-400 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-orange-500 dark:bg-orange-400" />
                                 <span className={isScrolled ? 'text-[10px] font-black' : ''}>OCUPADAS</span>
                             </p>
                             <p className={`text-white font-black ${isScrolled ? 'text-sm' : 'text-xl'}`}>{stats.occupied || 0}</p>
@@ -167,7 +171,7 @@ export default function Index({
                                 {/* Meta Info */}
                                 {isOccupied && order ? (
                                     <div className="flex flex-col items-center mt-1.5 gap-0.5">
-                                        <span className="text-orange-300 text-xs font-bold">
+                                        <span className="text-orange-600 dark:text-orange-300 text-xs font-bold">
                                             R$ {order.total.toFixed(2)}
                                         </span>
                                         <span className="text-text-muted text-[10px]">
@@ -175,7 +179,7 @@ export default function Index({
                                         </span>
                                     </div>
                                 ) : (
-                                    <span className="text-emerald-400/70 text-xs font-semibold mt-1.5">
+                                    <span className="text-emerald-700 dark:text-emerald-400/70 text-xs font-semibold mt-1.5">
                                         Disponível
                                     </span>
                                 )}
@@ -189,7 +193,7 @@ export default function Index({
         {/* ─── Table Order Drawer (Fullscreen Mobile) ─── */}
         {/* Rendered OUTSIDE MobileLayout so it covers the bottom nav */}
         {isDrawerOpen && selectedTable && (
-            <div className="fixed inset-0 z-[9999] w-full h-[100dvh] bg-[#120F1D]">
+            <div className="pf-app-shell fixed inset-0 z-[9999] w-full h-[100dvh] bg-background-dark">
                 <TableOrderDrawer
                     table={selectedTable}
                     isOpen={true}

@@ -45,11 +45,11 @@ export default function ServiceFeeToggle({
                     aria-pressed={serviceFeeEnabled}
                     onClick={() => setServiceFeeEnabled(!serviceFeeEnabled)}
                     className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                        serviceFeeEnabled ? 'bg-emerald-500' : 'bg-white/20'
+                        serviceFeeEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-white/20'
                     }`}
                 >
                     <span
-                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
                             serviceFeeEnabled ? 'translate-x-6' : 'translate-x-1'
                         }`}
                     />
@@ -72,7 +72,7 @@ export default function ServiceFeeToggle({
                                     onClick={() => selectServiceFeePreset?.(preset)}
                                     className={`py-1.5 px-2 rounded-xl text-xs font-black border transition-all active:scale-95 ${
                                         isActive
-                                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
                                             : 'bg-black/20 border-white/5 text-text-muted hover:text-white hover:border-white/20'
                                     }`}
                                 >
@@ -90,7 +90,7 @@ export default function ServiceFeeToggle({
                                 onClick={() => changeServiceFeeMode?.('percent')}
                                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                                     serviceFeeMode === 'percent'
-                                        ? 'bg-white/15 text-white shadow'
+                                        ? 'bg-primary/15 text-primary shadow dark:bg-white/15 dark:text-white'
                                         : 'text-text-muted hover:text-white'
                                 }`}
                             >
@@ -101,7 +101,7 @@ export default function ServiceFeeToggle({
                                 onClick={() => changeServiceFeeMode?.('absolute')}
                                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                                     serviceFeeMode === 'absolute'
-                                        ? 'bg-white/15 text-white shadow'
+                                        ? 'bg-primary/15 text-primary shadow dark:bg-white/15 dark:text-white'
                                         : 'text-text-muted hover:text-white'
                                 }`}
                             >
