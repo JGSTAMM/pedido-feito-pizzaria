@@ -817,17 +817,50 @@ class PaymentGatewayService
     }
 
     /**
+     * Resolves the platform-level Mercado Pago Access Token exclusively for SaaS subscription billing.
+     * Never falls back to an individual restaurant tenant's StoreSetting token.
+     */
+    public function resolveSaasPlatformAccessToken(): string
+    {
+        return trim((string) config('services.mercadopago.access_token', ''));
+    }
+
+    /**
+     * Check SaaS subscription invoice payment status strictly using the platform's master Mercado Pago token.
+     */
+    public function checkSaasInvoicePaymentStatus(string|int $gatewayPaymentId): ?string
+    {
+        $token = $this->resolveSaasPlatformAccessToken();
+        if ($token === '') {
+            return null;
+        }
+
+        MercadoPagoConfig::setAccessToken($token);
+
+        try {
+            $client = new PaymentClient;
+            $payment = $client->get((int) $gatewayPaymentId);
+
+            return $payment->status ?? null;
+        } catch (\Throwable $e) {
+            Log::error("Error checking SaaS invoice payment status #{$gatewayPaymentId}: ".$e->getMessage());
+
+            return null;
+        }
+    }
+
+    /**
      * Create a Mercado Pago PIX payment for a monthly SaaS subscription invoice.
      *
      * @return array<string, mixed>
      */
     public function createSaasInvoicePixPayment(SaasInvoice $invoice, string $payerEmail, string $restaurantName = 'Cliente Pedido Feito'): array
     {
-        $token = (string) (config('services.mercadopago.access_token') ?: StoreSetting::first()?->mercadopago_access_token ?: '');
-        if (trim($token) === '') {
+        $token = $this->resolveSaasPlatformAccessToken();
+        if ($token === '') {
             return [
                 'success' => false,
-                'error' => 'Gateway PIX Mercado Pago ainda não configurado para cobrança SaaS.',
+                'error' => 'Gateway PIX Mercado Pago da plataforma (MERCADOPAGO_ACCESS_TOKEN no .env) ainda não configurado para cobrança SaaS.',
             ];
         }
 

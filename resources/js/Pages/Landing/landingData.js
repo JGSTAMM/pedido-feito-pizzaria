@@ -11,7 +11,7 @@ export const HERO_SLIDES = [
 ];
 
 export const MASCOT_GALLERY = [
-    { id: '01', variant: 'delivery', number: '01', title: 'Acelerando (Delivery)', tag: 'MOTOBOYS & GPS', desc: 'Despacho em 1 clique com rota WhatsApp e entregas voando do balcão até a porta.' },
+    { id: '01', variant: 'delivery', number: '01', title: 'Acelerando (Delivery)', tag: 'MOTOBOYS & ROTAS', desc: 'Despacho em 1 clique no WhatsApp com link da rota Google Maps e acerto automático.' },
     { id: '02', variant: 'garcom', number: '02', title: 'O Garçom', tag: 'SALÃO & COMANDAS', desc: 'Mapa visual de mesas, App do Garçom e divisão de conta sem filas no caixa.' },
     { id: '03', variant: 'celular', number: '03', title: 'No Celular', tag: 'PIX NA MESA & IA', desc: 'Cardápio próprio sem aplicativo e pagamento PIX aprovado na hora.' },
     { id: '04', variant: 'prato', number: '04', title: 'Prato Feito!', tag: '0% DE COMISSÃO', desc: 'Sua marca na frente, sua base de clientes protegida e lucro ficando na casa.' },
@@ -78,7 +78,7 @@ export const AI_AGENTS = [
         featureSlug: 'disparos-whatsapp',
         character_object: 'Câmera Vintage',
         avatar_url: '/images/agents/lucas.png',
-        desc: 'Cria copys irresistíveis, legendas de Reels e calendário para o Instagram.',
+        desc: 'Cria artes estáticas, copys e legendas prontas para Feed, Stories e Reels (vídeo .mp4 via URL externa).',
         bullets: ['Ganchos semanais alinhados às promoções da casa', 'Legendas e textos para disparos no WhatsApp', 'Destaca os pratos campeões de margem'],
         chatQuestion: 'Qual campanha você sugere disparar para quinta-feira?',
         chatReply: 'Preparei 3 copys curtas para o combo Pizza Grande + Refri 2L com o código QUINTADAPIZZA. Quer revisar antes de programar às 18h30?',
@@ -128,10 +128,10 @@ export const AI_AGENTS = [
         role: 'Gerente de Logística',
         tag: 'LOGÍSTICA',
         featureSlug: 'gestor-pedidos',
-        character_object: 'Capacete GPS',
+        character_object: 'Capacete & Rota',
         avatar_url: '/images/agents/otavio.png',
-        desc: 'Aloca motoboys parceiros com link de GPS e calcula taxa exata por bairro.',
-        bullets: ['Despacho em 1 clique direto no WhatsApp do motoboy', 'Link de rota GPS e valor do troco sem erro', 'Acerto diário de entregas pronto pro caixa'],
+        desc: 'Aloca motoboys parceiros com link de rota Google Maps no WhatsApp e calcula taxa por bairro ou km.',
+        bullets: ['Despacho em 1 clique direto no WhatsApp do motoboy', 'Link de rota Google Maps e valor do troco sem erro', 'Acerto diário de entregas pronto pro caixa'],
         chatQuestion: 'Qual motoboy fez mais entregas hoje e quanto deu de taxa?',
         chatReply: 'Carlos liderou com 14 entregas finalizadas e R$ 128,00 em taxas de entrega já conciliadas para fechamento do turno.',
     },
@@ -334,7 +334,7 @@ export const EVOLUTION_TIMELINE = [
     {
         year: '2024',
         title: 'Box Lock Financeiro & CMV Real',
-        desc: 'Lançamos a blindagem de caixa contra comandas esquecidas, sangrias auditadas, motoboys por GPS e apuração automática do lucro líquido.',
+        desc: 'Lançamos a blindagem de caixa contra comandas esquecidas, sangrias auditadas, despacho de motoboys com rota Google Maps e apuração automática do lucro líquido.',
     },
     {
         year: '2026 · 2.0',
@@ -382,7 +382,7 @@ export const FAQ_ITEMS = [
     { q: 'Qual a diferença entre o Pedido Feito e os marketplaces (como iFood)?', a: 'Marketplaces cobram de 12% a 27% por pedido e retêm os dados dos clientes. No Pedido Feito você vende no seu próprio canal com 0% de comissão e constrói sua própria base de recompra.' },
     { q: 'Como funciona o cardápio digital próprio?', a: 'Seu cliente acessa pelo link ou QR Code na mesa sem baixar aplicativo, monta pizzas de até 3 sabores com cálculo proporcional, aplica cupons, vê o cashback e paga via PIX ou cartão.' },
     { q: 'O sistema possui Blindagem Financeira de Caixa?', a: 'Sim! O recurso Box Lock impede o fechamento do turno enquanto houver comandas abertas ou sem baixa de pagamento, além de registrar sangrias e suprimentos.' },
-    { q: 'Como funciona o módulo de Motoboys?', a: 'Você cadastra seus entregadores, vincula o pedido ao despachar no Kanban e envia com 1 clique o resumo + rota GPS no WhatsApp do motoboy, com acerto automático no fim do turno.' },
+    { q: 'Como funciona o módulo de Motoboys?', a: 'Você cadastra seus entregadores, vincula o pedido ao despachar no Kanban e envia com 1 clique o resumo + link da rota Google Maps no WhatsApp do motoboy, com acerto automático no fim do turno.' },
     { q: 'Posso usar tanto no Modo Claro quanto no Modo Escuro?', a: 'Sim! Tanto a Landing Page quanto todo o painel administrativo possuem alternância instantânea entre Modo Claro (limpo e espaçoso) e Modo Escuro.' },
     { q: 'Como funciona o programa de Cashback e Cupons?', a: 'Você define a porcentagem de cashback e cria cupons percentuais, fixos ou de frete grátis com pedido mínimo. Tudo é validado automaticamente no checkout.' },
     { q: 'O sistema imprime automaticamente na cozinha e no bar?', a: 'Sim, conta com fila de impressão para impressoras térmicas ESC/POS 58mm/80mm e KDS em tempo real.' },

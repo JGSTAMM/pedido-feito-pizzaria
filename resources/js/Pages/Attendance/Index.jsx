@@ -503,7 +503,7 @@ export default function AttendanceIndex({
                                     WhatsApp Coexy: {typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/coexy` : '/api/webhooks/coexy'}
                                 </p>
                                 <p className="text-[11px] font-mono text-emerald-400">
-                                    Marketplaces (iFood / 99Food): {typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/marketplace` : '/api/webhooks/marketplace'}
+                                    Marketplaces via Webhook (iFood / 99Food / Rappi): {typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/marketplace` : '/api/webhooks/marketplace'}
                                 </p>
                             </div>
                         </div>

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\PartnerRestaurant;
 use App\Models\SaasTenant;
 use App\Models\StoreSetting;
+use App\Services\SaasHqWorkspaceService;
 use App\Support\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
@@ -66,9 +67,13 @@ class ResolveTenantContext
             }
         }
 
-        // 2b. Fallback on legacy /menu without slug: bind to flagship tenant if present so /menu never mixes stores
+        // 2b. Fallback on legacy /menu without slug: bind to flagship restaurant tenant (never HQ)
         if (! $this->tenantContext->hasTenant() && $isPublicMenuEndpoint && Schema::hasTable('saas_tenants')) {
-            $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])->first();
+            $flagship = SaasTenant::where('is_internal_hq', false)
+                ->whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
+                ->orderByRaw("CASE WHEN slug = 'sresralucchese' THEN 0 ELSE 1 END")
+                ->orderBy('created_at')
+                ->first();
             if ($flagship) {
                 $this->tenantContext->set($flagship);
             }
@@ -90,10 +95,17 @@ class ResolveTenantContext
                         $this->tenantContext->setById((string) $user->saas_tenant_id);
                     }
 
-                    if (! $this->tenantContext->hasTenant() && ! $request->is('saas-admin*') && Schema::hasTable('saas_tenants')) {
-                        $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])->first();
-                        if ($flagship) {
-                            $this->tenantContext->set($flagship);
+                    if (! $this->tenantContext->hasTenant() && Schema::hasTable('saas_tenants')) {
+                        $hq = SaasTenant::where('is_internal_hq', true)
+                            ->orWhere('slug', SaasHqWorkspaceService::HQ_SLUG)
+                            ->first();
+
+                        if (! $hq && (! app()->runningUnitTests() || SaasTenant::exists())) {
+                            $hq = app(SaasHqWorkspaceService::class)->ensureWorkspace($user);
+                        }
+
+                        if ($hq) {
+                            $this->tenantContext->set($hq);
                         }
                     }
                 } elseif (! empty($user->saas_tenant_id)) {

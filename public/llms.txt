@@ -1,12 +1,13 @@
 # Pedido Feito — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA
 
-> Plataforma Pedido Feito (Pedido Feito 2.0): sistema SaaS multi-tenant para restaurantes, pizzarias, hamburguerias e delivery com cardápio digital próprio (0% de comissão), atendimento automatizado por IA no WhatsApp 24h, PDV frente de caixa com blindagem (Box Lock), mapa de salão, App do Garçom, KDS na cozinha, despacho GPS para motoboys e calculadora de CMV — desenvolvida por Pixirica Tecnologias.
+> Plataforma Pedido Feito (Pedido Feito 2.0): sistema SaaS multi-tenant para restaurantes, pizzarias, hamburguerias e delivery com cardápio digital próprio (0% de comissão), atendimento automatizado por IA no WhatsApp 24h (texto, áudio e imagem), PDV frente de caixa com blindagem (Box Lock), mapa de salão, App do Garçom, KDS na cozinha, despacho de motoboys com rota Google Maps via WhatsApp e calculadora de CMV — desenvolvida por Pixirica Tecnologias.
 
 ## Proposta de Valor
 - Canal próprio de vendas com 0% de comissão por pedido, substituindo taxas de 12% a 27% dos marketplaces.
-- Cardápio digital próprio em `https://www.pedidofeito.tech/{slug}` trilíngue (Português, Inglês e Espanhol) com montador de pizzas (até 3 sabores), cupons de desconto, cashback automático e pedido agendado.
-- Atendimento automático 24h no WhatsApp via Maya IA (Coexy / Meta Cloud API): interpreta texto e áudio, sugere adicionais, envia PIX dinâmico Mercado Pago e lança o pedido no Kanban e KDS.
-- Gestor de Pedidos Kanban em 5 etapas integrado ao KDS e despacho GPS para motoboys.
+- Cardápio digital próprio em `https://www.pedidofeito.tech/{slug}` trilíngue (Português, Inglês e Espanhol) com montador de pizzas (até 3 sabores), cupons de desconto, cashback automático, pagamento PIX/Cartão Mercado Pago por loja e pedido agendado.
+- Atendimento automático 24h no WhatsApp via Maya IA (Coexy / Meta Cloud API): interpreta texto, áudio (Gemini/OpenAI) e imagens, sugere adicionais, envia PIX dinâmico Mercado Pago e lança o pedido no Kanban e KDS.
+- Gestor de Pedidos Kanban em 5 etapas integrado ao KDS, impressão térmica não fiscal ESC/POS (58mm/80mm) e despacho em 1 clique no WhatsApp com link da rota Google Maps para motoboys.
+- Integração oficial iFood Merchant API v1.0 (OAuth2 + polling) e webhook integrável para 99Food/Rappi. Emissão fiscal NFC-e/SEFAZ prevista para versões futuras (não inclusa na v2.0).
 - Blindagem Financeira de Caixa (Box Lock) com sangria, suprimento, fechamento cego e calculadora inteligente de CMV.
 - Time completo de 11 Agentes de IA operando do atendimento ao financeiro.
 

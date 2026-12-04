@@ -3,8 +3,12 @@ import { router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout';
 import TrafficTab from './TrafficTab';
+import ProspectorTab from './ProspectorTab';
 
 const MARKETING_TAB_ALIASES = {
+    prospector: 'prospector',
+    prospectar: 'prospector',
+    leads: 'prospector',
     broadcasts: 'broadcasts',
     disparos: 'broadcasts',
     recovery: 'recovery',
@@ -38,15 +42,22 @@ export default function Index({
     smartBroadcasts = {},
     abandonedCartStats = {},
     paidTraffic = {},
+    prospectorLeads = [],
+    googlePlacesConfigured = false,
+    saasLeadStats = null,
 }) {
     const { url = '', props: pageProps = {} } = usePage();
-    const { flash, storeSetting } = pageProps;
+    const { flash, storeSetting, isSaasHqMode = false } = pageProps;
     const parsedQuery = useMemo(() => parseMarketingQuery(url), [url]);
-    const [activeTab, setActiveTab] = useState(parsedQuery.tab);
+    const [activeTab, setActiveTab] = useState(
+        isSaasHqMode && !url.includes('tab=') ? 'prospector' : parsedQuery.tab
+    );
 
     useEffect(() => {
-        setActiveTab(parsedQuery.tab);
-    }, [parsedQuery.tab]);
+        if (url.includes('tab=')) {
+            setActiveTab(parsedQuery.tab);
+        }
+    }, [parsedQuery.tab, url]);
     const [isCouponModalOpen, setIsCouponModalOpen] = useState(false);
     const [isCampaignModalOpen, setIsCampaignModalOpen] = useState(false);
     const [isAdCampaignModalOpen, setIsAdCampaignModalOpen] = useState(false);
@@ -55,7 +66,9 @@ export default function Index({
     const [directForm, setDirectForm] = useState({
         customer_name: '',
         phone: '',
-        message: 'Olá {nome}! Temos o cupom especial {cupom} com desconto liberado para você pedir hoje em nosso cardápio digital!',
+        message: isSaasHqMode
+            ? 'Olá {nome}! Tudo bem? No Pedido Feito 2.0 seu restaurante tem Cardápio Próprio com 0% comissão + PDV + KDS + 11 IAs no WhatsApp. Teste 15 dias grátis em {link_planos}'
+            : 'Olá {nome}! Temos o cupom especial {cupom} com desconto liberado para você pedir hoje em nosso cardápio digital!',
         open_whatsapp_tab: true,
     });
 
@@ -76,9 +89,11 @@ export default function Index({
         type: 'smart_dispatch',
         audience_filter: 'all',
         channel: 'whatsapp',
-        message_template: 'Olá {nome}! Temos uma condição especial para você matar a fome hoje: use o cupom e aproveite!',
+        message_template: isSaasHqMode
+            ? 'Olá {nome}! Tudo bem com o restaurante {restaurante}? Saia dos 27% de taxa dos aplicativos e teste 15 dias grátis o Pedido Feito 2.0: {link_planos}'
+            : 'Olá {nome}! Temos uma condição especial para você matar a fome hoje: use o cupom e aproveite!',
         coupon_id: coupons[0]?.id || '',
-        discount_label: '10% OFF',
+        discount_label: isSaasHqMode ? '15 Dias Grátis' : '10% OFF',
         schedule_type: 'immediate',
         send_hour: '19:00',
         days_of_week: ['fri', 'sat', 'sun'],
@@ -226,13 +241,20 @@ export default function Index({
                 {/* Sub-navigation */}
                 <header className="px-6 py-3 border-b border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10">
                     <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
-                        {[
-                            { key: 'broadcasts', label: 'Disparos Inteligentes', icon: 'send' },
-                            { key: 'recovery', label: 'Recuperador de Conversas', icon: 'sync' },
-                            { key: 'loyalty', label: 'Programas de Fidelidade', icon: 'stars' },
-                            { key: 'coupons', label: 'Cupons de Desconto', icon: 'confirmation_number' },
-                            { key: 'traffic', label: 'Tráfego Pago', icon: 'trending_up' },
-                        ].map((tab) => (
+                        {(isSaasHqMode
+                            ? [
+                                { key: 'prospector', label: 'Busca Google Places & CRM', icon: 'travel_explore' },
+                                { key: 'broadcasts', label: 'Disparos WhatsApp (Leads SaaS)', icon: 'send' },
+                                { key: 'traffic', label: 'Tráfego Pago (Meta Ads)', icon: 'trending_up' },
+                            ]
+                            : [
+                                { key: 'broadcasts', label: 'Disparos Inteligentes', icon: 'send' },
+                                { key: 'recovery', label: 'Recuperador de Conversas', icon: 'sync' },
+                                { key: 'loyalty', label: 'Programas de Fidelidade', icon: 'stars' },
+                                { key: 'coupons', label: 'Cupons de Desconto', icon: 'confirmation_number' },
+                                { key: 'traffic', label: 'Tráfego Pago', icon: 'trending_up' },
+                            ]
+                        ).map((tab) => (
                             <button
                                 key={tab.key}
                                 type="button"
@@ -294,6 +316,15 @@ export default function Index({
                 </header>
 
                 <div className="p-6 max-w-7xl mx-auto space-y-5">
+                    {/* 0. PROSPECTOR DE LEADS B2B (GOOGLE PLACES + FUNIL SAAS HQ) */}
+                    {activeTab === 'prospector' && (
+                        <ProspectorTab
+                            leads={prospectorLeads}
+                            googlePlacesConfigured={googlePlacesConfigured}
+                            saasLeadStats={saasLeadStats}
+                        />
+                    )}
+
                     {/* 1. DISPAROS INTELIGENTES */}
                     {activeTab === 'broadcasts' && (
                         <div className="space-y-5">
@@ -925,11 +956,23 @@ export default function Index({
                                         onChange={(e) => campaignForm.setData('audience_filter', e.target.value)}
                                         className="w-full h-9 px-2 rounded-lg border border-border-subtle bg-surface text-text-main"
                                     >
-                                        <option value="all">Todos os Clientes</option>
-                                        <option value="inactive_15d">Inativos (+15 dias)</option>
-                                        <option value="inactive_30d">Inativos (+30 dias)</option>
-                                        <option value="high_value">Clientes VIP (3+ pedidos)</option>
-                                        <option value="first_order">Primeiro Pedido</option>
+                                        {isSaasHqMode ? (
+                                            <>
+                                                <option value="all">Todos os TrialLeads em aberto</option>
+                                                <option value="prospected">Prospectados (Google Places / Manual)</option>
+                                                <option value="new_leads">Novos Leads (Landing & Redes)</option>
+                                                <option value="contacted">Já Abordados (Follow-up)</option>
+                                                <option value="active_trials">Contas Trial 15d Ativas</option>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <option value="all">Todos os Clientes</option>
+                                                <option value="inactive_15d">Inativos (+15 dias)</option>
+                                                <option value="inactive_30d">Inativos (+30 dias)</option>
+                                                <option value="high_value">Clientes VIP (3+ pedidos)</option>
+                                                <option value="first_order">Primeiro Pedido</option>
+                                            </>
+                                        )}
                                     </select>
                                 </div>
                                 <div>

@@ -59,6 +59,7 @@ class SettingsController extends Controller
             'settings' => $isAdmin
                 ? $settings->makeVisible([
                     'mercadopago_access_token',
+            'mercadopago_public_key',
                     'google_maps_api_key',
                     'ifood_merchant_id',
                     'ifood_webhook_secret',
@@ -323,6 +324,7 @@ class SettingsController extends Controller
 
         $request->validate([
             'mercadopago_access_token' => 'nullable|string|max:500',
+            'mercadopago_public_key' => 'nullable|string|max:255',
             'whatsapp_phone_number' => 'nullable|string|max:500',
             'whatsapp_gateway_url' => 'nullable|string|max:500',
             'whatsapp_gateway_instance' => 'nullable|string|max:120',
@@ -370,6 +372,7 @@ class SettingsController extends Controller
         $settings = StoreSetting::current();
         $settings->update($request->only(
             'mercadopago_access_token',
+            'mercadopago_public_key',
             'whatsapp_phone_number',
             'whatsapp_gateway_url',
             'whatsapp_gateway_instance',

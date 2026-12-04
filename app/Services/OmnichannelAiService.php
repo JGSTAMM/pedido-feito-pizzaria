@@ -13,6 +13,8 @@ use App\Models\OrderItem;
 use App\Models\PizzaFlavor;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -21,14 +23,21 @@ class OmnichannelAiService
     /**
      * Processes an incoming customer message, parses catalog items/address/coupons/payment,
      * updates the conversation draft_cart, and generates an intelligent AI response.
+     *
+     * @param  array<string, mixed>  $clientMetadata
      */
-    public function processIncomingMessage(AiConversation $conversation, string $messageText): array
+    public function processIncomingMessage(AiConversation $conversation, string $messageText, array $clientMetadata = []): array
     {
         $clientMessage = AiMessage::create([
             'ai_conversation_id' => $conversation->id,
             'sender' => 'client',
             'content' => $messageText,
+            'metadata' => $clientMetadata !== [] ? $clientMetadata : null,
         ]);
+
+        if (app(TenantContext::class)->isHq()) {
+            return $this->processIncomingSaasHqMessage($conversation, $messageText, $clientMessage);
+        }
 
         // Parse entities from the message against the real SQLite catalog
         $parseResult = $this->parseMessageAndUpdateCart($conversation, $messageText);
@@ -79,6 +88,65 @@ class OmnichannelAiService
             'bot_message' => $botMessage,
             'conversation' => $conversation->fresh(['messages']),
             'order_created' => $orderCreated,
+        ];
+    }
+
+    /**
+     * Records an incoming audio/image message whose transcription/analysis could not run
+     * and returns an explicit, honest fallback reply instead of pretending a fake order text.
+     *
+     * @param  array<string, mixed>  $mediaResult
+     */
+    public function recordMediaFallback(AiConversation $conversation, string $mediaType, array $mediaResult): array
+    {
+        $label = $mediaType === 'audio'
+            ? '[Áudio recebido no WhatsApp — transcrição indisponível]'
+            : '[Imagem recebida no WhatsApp — leitura indisponível]';
+
+        $clientMessage = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'client',
+            'content' => $label,
+            'metadata' => [
+                'media_type' => $mediaType,
+                'media_id' => $mediaResult['media_id'] ?? null,
+                'mime_type' => $mediaResult['mime_type'] ?? null,
+                'transcription_status' => $mediaResult['status'] ?? 'fallback',
+                'transcription_provider' => $mediaResult['provider'] ?? 'none',
+            ],
+        ]);
+
+        if (! $conversation->ai_enabled || $conversation->status === 'human_takeover') {
+            $conversation->update(['last_message_at' => now()]);
+
+            return [
+                'client_message' => $clientMessage,
+                'bot_message' => null,
+                'conversation' => $conversation->fresh(['messages']),
+                'order_created' => null,
+            ];
+        }
+
+        $replyText = (string) ($mediaResult['fallback_reply'] ?? 'Recebi sua mídia! Pode me escrever por texto o que gostaria de pedir?');
+        $botMessage = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => $conversation->channel === 'google_business' ? 'kleber' : 'bia',
+            'content' => $replyText,
+            'metadata' => [
+                'intent' => 'media_fallback',
+                'media_type' => $mediaType,
+                'transcription_status' => $mediaResult['status'] ?? 'fallback',
+            ],
+        ]);
+
+        $conversation->update(['last_message_at' => now()]);
+
+        return [
+            'client_message' => $clientMessage,
+            'bot_message' => $botMessage,
+            'conversation' => $conversation->fresh(['messages']),
+            'order_created' => null,
         ];
     }
 
@@ -360,9 +428,12 @@ class OmnichannelAiService
                 $menuList = $flavors ? "Sabores disponíveis: {$flavors}" : 'Pizzas Artesanais, Combos e Bebidas';
             }
 
+            $slug = app(TenantContext::class)->tenant()?->slug;
+            $menuPath = $slug ? '/'.$slug : '/menu';
+
             return "Olá {$conversation->customer_name}! Aqui é a {$agentName} da *{$storeName}* 😊\n\n"
                 ."Confira nossas opções mais pedidas de hoje:\n{$menuList}\n\n"
-                .'Você pode digitar o nome do item que deseja pedir por aqui mesmo (ex.: *"Quero 1 Pizza Calabresa"*) ou acessar `/menu`!';
+                ."Você pode digitar o nome do item que deseja pedir por aqui mesmo (ex.: *\"Quero 1 Pizza Calabresa\"*) ou acessar `{$menuPath}`!";
         }
 
         if ($intent === 'ask_delivery') {
@@ -521,6 +592,276 @@ class OmnichannelAiService
         }
 
         return $order;
+    }
+
+    /**
+     * Handles B2B SaaS commercial qualification when running inside the Pedido Feito HQ workspace.
+     */
+    private function processIncomingSaasHqMessage(AiConversation $conversation, string $messageText, AiMessage $clientMessage): array
+    {
+        $parseResult = $this->parseSaasLeadMessage($conversation, $messageText);
+
+        if (! $conversation->ai_enabled || $conversation->status === 'human_takeover') {
+            $conversation->update(['last_message_at' => now()]);
+
+            return [
+                'client_message' => $clientMessage,
+                'bot_message' => null,
+                'conversation' => $conversation->fresh(['messages']),
+                'order_created' => null,
+                'lead' => $this->syncConversationLead($conversation, $parseResult['profile']),
+            ];
+        }
+
+        $lead = $this->syncConversationLead($conversation, $parseResult['profile']);
+        $replyText = $this->generateSaasAiReply($conversation, $messageText, $parseResult);
+
+        $botMessage = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => 'maya',
+            'content' => $replyText,
+            'metadata' => [
+                'mode' => 'saas_b2b',
+                'intent' => $parseResult['intent'],
+                'lead_id' => $lead->id,
+            ],
+        ]);
+
+        $conversation->update(['last_message_at' => now()]);
+
+        return [
+            'client_message' => $clientMessage,
+            'bot_message' => $botMessage,
+            'conversation' => $conversation->fresh(['messages']),
+            'order_created' => null,
+            'lead' => $lead,
+        ];
+    }
+
+    /**
+     * Extracts restaurant segment, name, city, monthly volume, and B2B purchase intent from prospect messages.
+     *
+     * @return array{intent: string, profile: array<string, mixed>, cart: array<string, mixed>}
+     */
+    public function parseSaasLeadMessage(AiConversation $conversation, string $text): array
+    {
+        $lower = mb_strtolower($text);
+        $cart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
+        $profile = is_array($cart['lead_profile'] ?? null) ? $cart['lead_profile'] : [
+            'restaurant_name' => null,
+            'segment' => null,
+            'city' => null,
+            'monthly_revenue' => null,
+            'pain_point' => null,
+            'email' => null,
+        ];
+
+        $segmentKeywords = [
+            'pizzaria' => 'Pizzaria',
+            'pizza' => 'Pizzaria',
+            'hamburgueria' => 'Hamburgueria',
+            'hambúrguer' => 'Hamburgueria',
+            'burger' => 'Hamburgueria',
+            'sushi' => 'Culinária Japonesa',
+            'japonesa' => 'Culinária Japonesa',
+            'açaí' => 'Açaiteria',
+            'acai' => 'Açaiteria',
+            'marmita' => 'Marmitaria',
+            'lanchonete' => 'Lanchonete',
+            'padaria' => 'Padaria',
+            'esfiha' => 'Esfiharia',
+            'pastel' => 'Pastelaria',
+            'restaurante' => 'Restaurante',
+        ];
+        foreach ($segmentKeywords as $kw => $label) {
+            if (str_contains($lower, $kw)) {
+                $profile['segment'] = $label;
+                break;
+            }
+        }
+
+        if (preg_match('/(?:pizzaria|hamburgueria|restaurante|lanchonete|sushi|açaiteria|padaria|loja)\s+([a-zà-ú0-9\s&\.\-]{2,40})/ui', $text, $nameMatch)) {
+            $candidate = trim(preg_replace('/\b(em|de|com|que|no|na|e|pago|tenho)\b.*$/iu', '', $nameMatch[0]) ?? '');
+            if (mb_strlen($candidate) >= 4) {
+                $profile['restaurant_name'] = Str::title($candidate);
+            }
+        }
+
+        if (preg_match('/([a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,})/i', $text, $emailMatch)) {
+            $profile['email'] = strtolower($emailMatch[1]);
+        }
+
+        if (preg_match('/\b(?:em|de)\s+([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+)?(?:\s*-\s*[A-Z]{2})?)/u', $text, $cityMatch)) {
+            $profile['city'] = trim($cityMatch[1]);
+        }
+
+        if (preg_match('/(\d{1,3}(?:\.\d{3})*|\d+)\s*(mil|k|pedidos)/iu', $lower, $volMatch)) {
+            $profile['monthly_revenue'] = trim($volMatch[0]);
+        }
+
+        if (str_contains($lower, 'ifood') || str_contains($lower, '99food') || str_contains($lower, 'rappi') || str_contains($lower, 'taxa') || str_contains($lower, 'comissão')) {
+            $profile['pain_point'] = 'Altas taxas de marketplace (27%)';
+        }
+
+        $intent = 'qualify_lead';
+        if (str_contains($lower, 'preço') || str_contains($lower, 'valor') || str_contains($lower, 'quanto custa') || str_contains($lower, 'plano') || str_contains($lower, 'mensalidade')) {
+            $intent = 'ask_price';
+        } elseif (str_contains($lower, 'ifood') || str_contains($lower, 'comissão') || str_contains($lower, 'taxa')) {
+            $intent = 'ask_ifood_economy';
+        } elseif (str_contains($lower, 'testar') || str_contains($lower, 'teste') || str_contains($lower, 'grátis') || str_contains($lower, 'criar conta') || str_contains($lower, 'quero começar')) {
+            $intent = 'ready_for_trial';
+        } elseif (str_contains($lower, 'demo') || str_contains($lower, 'demonstração') || str_contains($lower, 'reunião') || str_contains($lower, 'funções') || str_contains($lower, 'como funciona')) {
+            $intent = 'ask_features';
+        }
+
+        $cart['lead_profile'] = $profile;
+        $conversation->update(['draft_cart' => $cart]);
+
+        return [
+            'intent' => $intent,
+            'profile' => $profile,
+            'cart' => $cart,
+        ];
+    }
+
+    public function generateSaasAiReply(AiConversation $conversation, string $userMessage, array $parseResult): string
+    {
+        $settings = StoreSetting::first();
+        $agentName = $settings?->whatsapp_ai_agent_name ?: 'Maya';
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $plansUrl = "{$baseUrl}/planos";
+
+        $aiProvider = $settings?->ai_provider ?: config('services.ai.provider', 'native_nlp');
+        $aiKey = trim((string) ($settings?->ai_api_key ?? ''));
+        if ($aiKey === '' && config('services.ai.gemini_key')) {
+            $aiProvider = 'gemini';
+            $aiKey = trim((string) config('services.ai.gemini_key'));
+        } elseif ($aiKey === '' && config('services.ai.openai_key')) {
+            $aiProvider = 'openai';
+            $aiKey = trim((string) config('services.ai.openai_key'));
+        }
+
+        if ($aiKey !== '' && in_array($aiProvider, ['openai', 'gemini'], true)) {
+            $profileJson = json_encode($parseResult['profile'] ?? [], JSON_UNESCAPED_UNICODE);
+            $systemPrompt = "Você é {$agentName}, consultora comercial B2B do SaaS Pedido Feito 2.0 (Pixirica Tecnologias) no canal {$conversation->channel}. "
+                .'Seu objetivo é qualificar donos de restaurantes (nome do restaurante, cidade, volume mensal/dor com iFood), apresentar o Plano Único sem comissão por pedido (R$ 120 até R$ 3.000 de faturamento, 4% até R$ 7.500 e teto fixo de R$ 300/mês) com Cardápio Digital, PDV, Salão, KDS e 11 IAs, e convidar para ativar os 15 dias grátis em '
+                ."{$plansUrl}. Perfil já captado: {$profileJson}. Responda em português curto, consultivo e direto para conversão.";
+
+            try {
+                if ($aiProvider === 'openai') {
+                    $res = Http::timeout(8)->withToken($aiKey)->post('https://api.openai.com/v1/chat/completions', [
+                        'model' => 'gpt-4o-mini',
+                        'messages' => [
+                            ['role' => 'system', 'content' => $systemPrompt],
+                            ['role' => 'user', 'content' => $userMessage],
+                        ],
+                        'max_tokens' => 260,
+                    ]);
+                    if ($res->successful() && ($text = trim((string) $res->json('choices.0.message.content'))) !== '') {
+                        return $text;
+                    }
+                } elseif ($aiProvider === 'gemini') {
+                    $res = Http::timeout(8)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$aiKey}", [
+                        'contents' => [['parts' => [['text' => $systemPrompt."\n\nLead: ".$userMessage]]]],
+                    ]);
+                    if ($res->successful() && ($text = trim((string) $res->json('candidates.0.content.parts.0.text'))) !== '') {
+                        return $text;
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall back cleanly to deterministic SaaS closer copy below.
+            }
+        }
+
+        $intent = $parseResult['intent'] ?? 'qualify_lead';
+        $profile = $parseResult['profile'] ?? [];
+        $name = $conversation->customer_name ?: 'parceiro(a)';
+        $restLabel = ! empty($profile['restaurant_name']) ? "da *{$profile['restaurant_name']}*" : 'do seu restaurante';
+
+        if ($intent === 'ready_for_trial') {
+            return "Excelente escolha, {$name}! 🚀 Você pode ativar seus *15 dias grátis agora* sem cartão de crédito e já sair com o cardápio próprio, PDV, KDS e as 11 IAs funcionando:\n\n"
+                ."👉 {$plansUrl}\n\n"
+                .'Se preferir, me envie aqui o *nome do restaurante* e o *e-mail* do gestor que eu já deixo sua conta Trial pronta na hora!';
+        }
+
+        if ($intent === 'ask_price') {
+            return "No *Pedido Feito 2.0* temos *Plano Único completo com 0% de comissão* por pedido (inclui Cardápio Digital, PDV, Salão, KDS e 11 IAs):\n\n"
+                ."• Até R$ 3.000/mês: *R$ 120,00 fixo*\n"
+                ."• De R$ 3.000 a R$ 7.500: *apenas 4%*\n"
+                ."• Acima de R$ 7.500: *teto fixo de R$ 300,00/mês*\n\n"
+                ."E você testa tudo *15 dias grátis* aqui: {$plansUrl}\nQual o nome {$restLabel} e quantos pedidos vocês fazem por dia?";
+        }
+
+        if ($intent === 'ask_ifood_economy') {
+            return "Sair dos 27% dos marketplaces muda o jogo! 💰 No *Pedido Feito 2.0*, cada R$ 10.000 vendidos no seu cardápio próprio economizam até *R$ 2.700/mês* — e nossa IA ainda atende e recupera clientes no WhatsApp automaticamente.\n\n"
+                ."Teste 15 dias grátis e simule sua economia: {$plansUrl}\nMe conta: qual a cidade e especialidade {$restLabel}?";
+        }
+
+        if ($intent === 'ask_features') {
+            return "O *Pedido Feito 2.0* unifica toda a operação {$restLabel} em 1 só lugar:\n"
+                ."• Cardápio Digital 0% comissão (PIX & Cartão direto na sua conta)\n"
+                ."• PDV, Mapa de Salão, App Garçom & KDS na cozinha\n"
+                ."• 11 Agentes de IA (atendimento WhatsApp 24h, disparos e tráfego pago)\n\n"
+                ."Libere seus *15 dias grátis* agora: {$plansUrl}";
+        }
+
+        $capturedHint = ! empty($profile['segment']) || ! empty($profile['city'])
+            ? 'Já anotei o perfil inicial ('.collect([$profile['restaurant_name'] ?? null, $profile['segment'] ?? null, $profile['city'] ?? null])->filter()->implode(' · ').'). '
+            : '';
+
+        return "Olá {$name}! Aqui é a {$agentName} do *Pedido Feito 2.0* 🚀\n\n"
+            ."{$capturedHint}Ajudamos restaurantes e pizzarias a faturar no canal próprio com *0% de comissão*, PDV, KDS e 11 IAs no WhatsApp.\n\n"
+            ."Quer liberar seu teste grátis de *15 dias* agora ou prefere tirar alguma dúvida sobre valores e migração? Acesse: {$plansUrl}";
+    }
+
+    /**
+     * Synchronizes an omnichannel B2B conversation with a TrialLead record in the SaaS CRM funnel.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public function syncConversationLead(AiConversation $conversation, array $overrides = []): TrialLead
+    {
+        $profile = is_array($conversation->draft_cart['lead_profile'] ?? null)
+            ? $conversation->draft_cart['lead_profile']
+            : [];
+
+        $merged = array_merge($profile, array_filter($overrides, fn ($v) => $v !== null && $v !== ''));
+        $phoneDigits = preg_replace('/\D+/', '', (string) ($merged['phone'] ?? $conversation->customer_phone ?? ''));
+
+        $lead = TrialLead::where('ai_conversation_id', $conversation->id)->first();
+        if (! $lead && $phoneDigits !== '') {
+            $lead = TrialLead::where('phone', $phoneDigits)->first();
+        }
+        if (! $lead && ! empty($merged['email'])) {
+            $lead = TrialLead::where('email', strtolower(trim((string) $merged['email'])))->first();
+        }
+
+        $restaurantName = trim((string) ($merged['restaurant_name'] ?? ''))
+            ?: ($conversation->customer_name ? "Restaurante {$conversation->customer_name}" : 'Lead Omnichannel');
+
+        $payload = [
+            'name' => trim((string) ($merged['name'] ?? $conversation->customer_name ?: 'Contato Omnichannel')),
+            'restaurant_name' => $restaurantName,
+            'segment' => $merged['segment'] ?? null,
+            'city' => $merged['city'] ?? null,
+            'phone' => $phoneDigits,
+            'email' => ! empty($merged['email']) ? strtolower(trim((string) $merged['email'])) : ($lead?->email ?: ''),
+            'monthly_revenue' => $merged['monthly_revenue'] ?? $lead?->monthly_revenue,
+            'source' => $lead?->source ?: ($conversation->channel ?: 'whatsapp'),
+            'status' => $lead?->converted_tenant_id ? 'converted' : ($lead?->status ?: 'qualified'),
+            'notes' => $merged['notes'] ?? $merged['pain_point'] ?? $lead?->notes,
+            'ai_conversation_id' => $conversation->id,
+            'last_contacted_at' => now(),
+        ];
+
+        if ($lead) {
+            $lead->update($payload);
+
+            return $lead->fresh();
+        }
+
+        return TrialLead::create($payload);
     }
 
     private function callExternalLlm(

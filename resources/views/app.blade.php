@@ -188,7 +188,7 @@
             'operatingSystem' => 'Web, Windows, Linux, Android, iOS',
             'url' => $baseUrl . '/',
             'image' => [$ogCover, $ogSquare],
-            'featureList' => 'Cardápio Digital Próprio 0% Comissão, Atendimento WhatsApp 24h com IA, PDV Frente de Caixa, Mapa de Salão e QR Mesa, App Garçom, KDS Cozinha, Despacho GPS Motoboys, Blindagem de Caixa Box Lock, Calculadora CMV, Cashback e Cupons, Integração PIX Mercado Pago e iFood',
+            'featureList' => 'Cardápio Digital Próprio 0% Comissão, Atendimento WhatsApp 24h com IA (texto, áudio e imagem), PDV Frente de Caixa, Mapa de Salão e QR Mesa, App Garçom, KDS Cozinha, Despacho WhatsApp com Rota Google Maps para Motoboys, Blindagem de Caixa Box Lock, Calculadora CMV, Cashback e Cupons, Integração PIX/Cartão Mercado Pago e iFood API + Webhooks',
             'offers' => [
                 '@type' => 'AggregateOffer',
                 'lowPrice' => '120.00',
@@ -425,7 +425,7 @@
             <section aria-label="Informações do Pedido Feito">
                 <h1>Pedido Feito — Sistema de Delivery, Cardápio Digital, Salão, PDV e IA</h1>
                 <img src="/images/og-cover.jpg" width="1200" height="630" alt="Pedido Feito — Sistema de Delivery 0% Comissão, Cardápio Digital, PDV, Salão e IA no WhatsApp" />
-                <p>Plataforma completa para restaurantes, pizzarias, hamburguerias e lanchonetes operarem com canal próprio de vendas (0% de comissão), atendimento automatizado no WhatsApp 24h com IA, PDV frente de caixa, mapa visual de salão com QR Code por mesa, App do Garçom, monitor de cozinha KDS, despacho com GPS para motoboys, blindagem financeira de caixa (Box Lock) e calculadora de CMV.</p>
+                <p>Plataforma completa para restaurantes, pizzarias, hamburguerias e lanchonetes operarem com canal próprio de vendas (0% de comissão), atendimento automatizado no WhatsApp 24h com IA, PDV frente de caixa, mapa visual de salão com QR Code por mesa, App do Garçom, monitor de cozinha KDS, despacho de motoboys com rota Google Maps via WhatsApp, blindagem financeira de caixa (Box Lock) e calculadora de CMV.</p>
                 <h2>Principais Recursos do Sistema para Restaurantes e Pizzarias</h2>
                 <ul>
                     <li>Cardápio digital próprio multilíngue (Português, Inglês e Espanhol) com montador de pizzas até 3 sabores, bordas recheadas, cupons inteligentes e cashback automático.</li>

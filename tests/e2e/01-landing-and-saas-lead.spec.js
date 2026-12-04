@@ -59,7 +59,7 @@ test.describe('Jornada E2E 01 — Landing Multi-Páginas, Simulador 11 IAs, Plan
             fullPage: false,
         });
 
-        // 4. Abrir Modal de Teste Grátis 15 dias e enviar Lead real
+        // 4. Abrir Modal de Teste Grátis 15 dias, criar tenant + admin e entrar autenticado direto no /dashboard
         const uniqueSuffix = Date.now().toString().slice(-5);
         const leadCompany = `Pizzaria Homologação ${uniqueSuffix}`;
         const leadEmail = `lead.${uniqueSuffix}@pedidofeito.tech`;
@@ -69,17 +69,24 @@ test.describe('Jornada E2E 01 — Landing Multi-Páginas, Simulador 11 IAs, Plan
         await page.getByPlaceholder('(51) 99999-9999').fill('51997776655');
         await page.getByPlaceholder(/Meu Restaurante ou Pizzaria/i).fill(leadCompany);
         await page.getByPlaceholder('seu@email.com').fill(leadEmail);
+        await page.getByPlaceholder(/Crie uma senha/i).fill('SenhaTeste123');
         await page.getByRole('button', { name: /Começar teste gratuito/i }).click();
 
         await expect(page.getByText(/Cadastro recebido!/i)).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByText(/Seu cardápio digital próprio já está no ar/i)).toBeVisible();
 
-        // 5. Autenticar como Super Admin e verificar Lead recebido em /saas-admin
+        // Clicar em "Ir para o Painel" e validar acesso autenticado direto em /dashboard (sem redirecionar para /login)
+        await page.getByRole('link', { name: /Ir para o Painel/i }).click();
+        await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+
+        // 5. Autenticar como Super Admin e verificar Lead convertido + Tenant provisionado em /saas-admin
         const adminContext = await getAdminContext(browser);
         const adminPage = await adminContext.newPage();
         await adminPage.goto('/saas-admin');
         await expect(adminPage.getByText(/Clientes SaaS|Gestão SaaS|MRR/i).first()).toBeVisible();
+        await expect(adminPage.getByText(leadCompany).first()).toBeVisible({ timeout: 10_000 });
 
-        // Ir para aba Leads Trial (15d)
+        // Ir para aba Leads Trial (15d) e confirmar registro
         const leadsTab = adminPage.getByRole('button', { name: /Leads/i }).first();
         if (await leadsTab.isVisible()) {
             await leadsTab.click();

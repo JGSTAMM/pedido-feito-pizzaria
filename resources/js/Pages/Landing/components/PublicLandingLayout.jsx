@@ -29,11 +29,15 @@ export default function PublicLandingLayout({
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [internalTrialOpen, setInternalTrialOpen] = useState(false);
     const [trialSent, setTrialSent] = useState(false);
+    const [trialResult, setTrialResult] = useState(null);
+    const [trialError, setTrialError] = useState('');
+    const [trialSubmitting, setTrialSubmitting] = useState(false);
     const [trialForm, setTrialForm] = useState({
         name: '',
         whatsapp: '',
         company_name: '',
         email: '',
+        password: '',
         has_computer: 'yes',
         referral_source: 'Google',
         revenue_tier: 'R$ 5 - 15 mil',
@@ -61,6 +65,8 @@ export default function PublicLandingLayout({
     const isTrialVisible = setTrialOpen ? trialOpen : internalTrialOpen;
     const toggleTrial = (open, tierOverride = null) => {
         setTrialSent(false);
+        setTrialResult(null);
+        setTrialError('');
         if (tierOverride) {
             setTrialForm((prev) => ({ ...prev, revenue_tier: tierOverride }));
         }
@@ -92,17 +98,26 @@ export default function PublicLandingLayout({
 
     const handleTrialSubmit = async (e) => {
         e.preventDefault();
+        setTrialError('');
+        setTrialSubmitting(true);
         try {
-            await axios.post('/landing/trial', trialForm);
+            const { data } = await axios.post('/landing/trial', trialForm);
             trackEvent('generate_lead', {
                 currency: 'BRL',
                 value: 120,
                 revenue_tier: trialForm.revenue_tier,
                 referral_source: trialForm.referral_source,
             });
+            setTrialResult(data);
             setTrialSent(true);
-        } catch {
-            setTrialSent(true);
+        } catch (err) {
+            const errorsObj = err?.response?.data?.errors;
+            const firstErr = errorsObj
+                ? Object.values(errorsObj).flat()[0]
+                : (err?.response?.data?.message || 'Não foi possível criar seu ambiente agora. Tente novamente.');
+            setTrialError(String(firstErr));
+        } finally {
+            setTrialSubmitting(false);
         }
     };
 
@@ -483,20 +498,42 @@ export default function PublicLandingLayout({
                         </div>
 
                         {trialSent ? (
-                            <div className="py-8 text-center space-y-3">
+                            <div className="py-6 text-center space-y-3.5">
                                 <span className="material-symbols-outlined text-4xl text-emerald-500">
                                     check_circle
                                 </span>
                                 <h3 className="text-xl font-bold">Cadastro recebido!</h3>
                                 <p className="text-xs text-black/70 dark:text-slate-300">
-                                    Seu teste gratuito de 15 dias foi registrado com sucesso.
+                                    Seu ambiente <strong>{trialResult?.tenant?.restaurant_name || trialForm.company_name}</strong> foi provisionado com 15 dias grátis
+                                    {trialResult?.tenant?.trial_ends_human ? ` (até ${trialResult.tenant.trial_ends_human})` : ''} e seu acesso já está autenticado!
                                 </p>
-                                <Link
-                                    href="/dashboard"
-                                    className="inline-flex h-10 px-5 rounded-full bg-[#6D28D9] text-white text-xs font-semibold items-center"
-                                >
-                                    Ir para o Painel →
-                                </Link>
+                                {trialResult?.tenant?.menu_url && (
+                                    <div className="rounded-xl bg-[#F4F5F7] dark:bg-white/5 border border-black/10 dark:border-white/10 p-3 text-[11px] space-y-1">
+                                        <p className="text-black/60 dark:text-slate-400">Seu cardápio digital próprio já está no ar:</p>
+                                        <a
+                                            href={trialResult.tenant.menu_url}
+                                            className="font-mono font-bold text-[#7C3AED] hover:underline break-all"
+                                        >
+                                            {typeof window !== 'undefined' ? `${window.location.origin}${trialResult.tenant.menu_url}` : trialResult.tenant.menu_url}
+                                        </a>
+                                    </div>
+                                )}
+                                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                    <a
+                                        href={trialResult?.redirect_url || '/dashboard'}
+                                        className="inline-flex h-10 px-5 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-semibold items-center transition-colors"
+                                    >
+                                        Ir para o Painel →
+                                    </a>
+                                    {trialResult?.tenant?.menu_url && (
+                                        <a
+                                            href={trialResult.tenant.menu_url}
+                                            className="inline-flex h-10 px-4 rounded-full border border-black/15 dark:border-white/15 text-xs font-semibold items-center hover:border-[#7C3AED]"
+                                        >
+                                            Ver Cardápio
+                                        </a>
+                                    )}
+                                </div>
                             </div>
                         ) : (
                             <form onSubmit={handleTrialSubmit} className="space-y-3 text-xs">
@@ -515,6 +552,11 @@ export default function PublicLandingLayout({
                                         </span>
                                     )}
                                 </div>
+                                {trialError && (
+                                    <div role="alert" className="rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 px-3 py-2 text-[11px] font-medium">
+                                        {trialError}
+                                    </div>
+                                )}
                                 <div>
                                     <label className="block font-semibold mb-1">Seu nome</label>
                                     <input
@@ -564,6 +606,7 @@ export default function PublicLandingLayout({
                                     <input
                                         type="email"
                                         required
+                                        autoComplete="email"
                                         value={trialForm.email}
                                         onChange={(e) =>
                                             setTrialForm({ ...trialForm, email: e.target.value })
@@ -572,11 +615,27 @@ export default function PublicLandingLayout({
                                         className="w-full h-9 px-3 rounded-lg border border-black/15 dark:border-white/15 bg-[#F4F5F7] dark:bg-white/5"
                                     />
                                 </div>
+                                <div>
+                                    <label className="block font-semibold mb-1">Senha de acesso ao painel</label>
+                                    <input
+                                        type="password"
+                                        required
+                                        minLength={8}
+                                        autoComplete="new-password"
+                                        value={trialForm.password}
+                                        onChange={(e) =>
+                                            setTrialForm({ ...trialForm, password: e.target.value })
+                                        }
+                                        placeholder="Crie uma senha (mín. 8 caracteres)"
+                                        className="w-full h-9 px-3 rounded-lg border border-black/15 dark:border-white/15 bg-[#F4F5F7] dark:bg-white/5"
+                                    />
+                                </div>
                                 <button
                                     type="submit"
-                                    className="w-full h-10 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-semibold cursor-pointer"
+                                    disabled={trialSubmitting}
+                                    className="w-full h-10 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-60 text-white font-semibold cursor-pointer"
                                 >
-                                    Começar teste gratuito →
+                                    {trialSubmitting ? 'Criando seu restaurante...' : 'Começar teste gratuito →'}
                                 </button>
                             </form>
                         )}

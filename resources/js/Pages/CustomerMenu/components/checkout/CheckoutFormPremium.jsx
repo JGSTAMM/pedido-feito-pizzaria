@@ -554,6 +554,7 @@ export default function CheckoutFormPremium({
                     <CreditCardForm
                         amount={totalAmount}
                         payerEmail={formValues.payerEmail || ''}
+                        mercadoPagoPublicKey={storeSetting?.mercadopago_public_key || ''}
                         onTokenReceived={handleCreditCardToken}
                         onTokenError={handleCreditCardError}
                     />

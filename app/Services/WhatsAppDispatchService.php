@@ -8,6 +8,8 @@ use App\Models\Coupon;
 use App\Models\Customer;
 use App\Models\MarketingCampaign;
 use App\Models\StoreSetting;
+use App\Models\TrialLead;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -36,20 +38,36 @@ class WhatsAppDispatchService
         return "https://wa.me/{$clean}?text=".rawurlencode($message);
     }
 
+    public function resolveTenantMenuBaseUrl(): string
+    {
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        $ctx = app(TenantContext::class);
+        if ($ctx->isHq()) {
+            return "{$baseUrl}/planos";
+        }
+
+        $slug = $ctx->tenant()?->slug;
+
+        return $slug ? "{$baseUrl}/{$slug}" : "{$baseUrl}/menu";
+    }
+
     public function renderTemplate(string $template, array $vars = []): string
     {
         $settings = StoreSetting::first();
         $storeName = $settings?->store_name ?? 'Pedido Feito';
-        $menuUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/').'/menu';
+        $menuUrl = $this->resolveTenantMenuBaseUrl();
 
         $replacements = [
             '{nome}' => $vars['name'] ?? 'Cliente',
             '{cliente}' => $vars['name'] ?? 'Cliente',
+            '{restaurante}' => $vars['restaurant_name'] ?? $storeName,
+            '{cidade}' => $vars['city'] ?? '',
             '{cupom}' => $vars['coupon'] ?? 'VOLTA10',
             '{desconto}' => $vars['discount'] ?? '10% OFF',
             '{saldo_cashback}' => $vars['cashback'] ?? 'R$ 0,00',
             '{loja}' => $storeName,
             '{link_cardapio}' => $vars['menu_url'] ?? $menuUrl,
+            '{link_planos}' => $vars['menu_url'] ?? $menuUrl,
         ];
 
         return str_replace(array_keys($replacements), array_values($replacements), $template);
@@ -264,6 +282,10 @@ class WhatsAppDispatchService
         ?string $customName = null
     ): array {
         $settings = StoreSetting::first();
+        if (app(TenantContext::class)->isHq()) {
+            return $this->dispatchHqLeadsCampaign($campaign, $settings, $customPhone, $customName);
+        }
+
         $couponCode = $campaign->coupon?->code ?? Coupon::where('is_active', true)->value('code') ?? 'VOLTA10';
         $discountLabel = $campaign->discount_label ?: '10% OFF';
         $menuUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/')."/menu?utm_source=whatsapp_campaign&utm_campaign={$campaign->id}";
@@ -366,7 +388,7 @@ class WhatsAppDispatchService
         $settings = StoreSetting::first();
         $storeName = $settings?->store_name ?? 'Pedido Feito';
         $couponCode = $couponCode ?: (Coupon::where('is_active', true)->value('code') ?? 'VOLTA10');
-        $menuUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/')."/menu?utm_source=cart_recovery&coupon={$couponCode}";
+        $menuUrl = $this->resolveTenantMenuBaseUrl()."?utm_source=cart_recovery&coupon={$couponCode}";
 
         $itemsList = collect($cart->items_json ?? [])
             ->map(fn ($i) => ($i['quantity'] ?? 1).'x '.($i['name'] ?? 'Item do Cardápio'))
@@ -415,5 +437,106 @@ class WhatsAppDispatchService
         $computedHex = hash_hmac('sha256', $rawBody, $secret);
 
         return hash_equals($computedHex, strtolower($expectedHex));
+    }
+
+    /**
+     * Dispatches B2B SaaS campaigns directly over TrialLead records when operating inside Pedido Feito HQ.
+     *
+     * @return array<string, mixed>
+     */
+    private function dispatchHqLeadsCampaign(
+        MarketingCampaign $campaign,
+        ?StoreSetting $settings,
+        ?string $customPhone,
+        ?string $customName,
+    ): array {
+        $plansUrl = $this->resolveTenantMenuBaseUrl();
+        $targets = collect();
+
+        if (! empty($customPhone)) {
+            $cleanPhone = $this->normalizePhone($customPhone);
+            $lead = TrialLead::where('phone', $cleanPhone)->first() ?? new TrialLead([
+                'name' => $customName ?: 'Gestor',
+                'restaurant_name' => $customName ?: 'Restaurante Parceiro',
+                'phone' => $cleanPhone,
+                'source' => 'manual',
+                'status' => 'contacted',
+            ]);
+            $targets->push($lead);
+        } else {
+            $leadsQuery = TrialLead::query()->where('phone', '!=', '');
+            match ($campaign->audience_filter) {
+                'prospected', 'inactive_30d' => $leadsQuery->where('status', 'prospected'),
+                'new_leads', 'first_order' => $leadsQuery->whereNull('converted_tenant_id')->whereIn('status', ['new', 'prospected', 'qualified']),
+                'contacted', 'inactive_15d' => $leadsQuery->where('status', 'contacted'),
+                'active_trials', 'high_value' => $leadsQuery->whereNotNull('converted_tenant_id'),
+                default => $leadsQuery->whereNull('converted_tenant_id'),
+            };
+
+            $targets = $leadsQuery->orderByDesc('created_at')->limit(50)->get();
+        }
+
+        $dispatches = [];
+        foreach ($targets as $lead) {
+            $renderedMsg = $this->renderTemplate($campaign->message_template, [
+                'name' => $lead->name ?: 'Parceiro(a)',
+                'restaurant_name' => $lead->restaurant_name ?: 'seu restaurante',
+                'city' => collect([$lead->city, $lead->state])->filter()->implode(' - '),
+                'discount' => $campaign->discount_label ?: '15 Dias Grátis',
+                'menu_url' => $plansUrl,
+            ]);
+
+            if (! str_contains($renderedMsg, 'http')) {
+                $renderedMsg .= "\n\nTeste 15 dias grátis aqui: {$plansUrl}";
+            }
+
+            $delivery = $this->sendMessage(
+                (string) $lead->phone,
+                $renderedMsg,
+                $settings,
+                "hq-campaign-{$campaign->id}-".substr(md5((string) $lead->phone), 0, 8).'-'.now()->format('YmdHi')
+            );
+
+            if ($lead->exists) {
+                $lead->update([
+                    'status' => $lead->converted_tenant_id ? 'converted' : 'contacted',
+                    'last_contacted_at' => now(),
+                ]);
+            }
+
+            $dispatch = CampaignDispatch::create([
+                'marketing_campaign_id' => $campaign->id,
+                'customer_id' => null,
+                'customer_name' => $lead->restaurant_name ?: ($lead->name ?: 'Lead SaaS'),
+                'customer_phone' => $this->normalizePhone((string) $lead->phone),
+                'status' => $delivery['status'],
+                'message' => $renderedMsg,
+                'dispatched_at' => now(),
+            ]);
+
+            $dispatches[] = [
+                'id' => $dispatch->id,
+                'customer_name' => $dispatch->customer_name,
+                'customer_phone' => $dispatch->customer_phone,
+                'message' => $dispatch->message,
+                'status' => $dispatch->status,
+                'wamid' => $delivery['wamid'] ?? null,
+                'wa_me_url' => $delivery['wa_me_url'],
+                'delivered_via' => $delivery['delivered_via'],
+            ];
+        }
+
+        $sentCount = count($dispatches);
+        if ($sentCount > 0) {
+            $campaign->increment('total_sent', $sentCount);
+            $campaign->increment('total_opened', max(1, (int) round($sentCount * 0.85)));
+            $campaign->update(['last_dispatched_at' => now()]);
+        }
+
+        return [
+            'sent_count' => $sentCount,
+            'dispatches' => $dispatches,
+            'first_wa_me_url' => $dispatches[0]['wa_me_url'] ?? null,
+        ];
     }
 }

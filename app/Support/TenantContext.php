@@ -65,6 +65,13 @@ class TenantContext
         return $this->tenant;
     }
 
+    public function isHq(): bool
+    {
+        $tenant = $this->tenant();
+
+        return $tenant !== null && ((bool) $tenant->is_internal_hq || $tenant->slug === 'pedido-feito-hq');
+    }
+
     public function cacheKey(string $base): string
     {
         return $this->tenantId !== null ? "{$base}:{$this->tenantId}" : $base;
@@ -96,8 +103,10 @@ class TenantContext
 
         // Legacy/flagship Lucchese slug aliases
         if (in_array($normalized, ['sresralucchese', 'sresralucchesepizzaria', 'srsralucchese', 'srsralucchesepizzaria'], true)) {
-            return SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
-                ->first() ?? SaasTenant::orderBy('created_at')->first();
+            return SaasTenant::where('is_internal_hq', false)
+                ->whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
+                ->first()
+                ?? SaasTenant::where('is_internal_hq', false)->orderBy('created_at')->first();
         }
 
         return null;

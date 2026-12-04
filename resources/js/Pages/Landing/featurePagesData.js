@@ -72,7 +72,7 @@ export const MEGA_MENU_COLUMNS = [
             {
                 slug: 'gestor-pedidos',
                 title: 'Seu delivery ao vivo',
-                subtitle: 'Kanban 5 etapas, KDS e motoboys GPS',
+                subtitle: 'Kanban 5 etapas, KDS e rotas motoboys',
                 icon: 'schedule',
             },
             {
@@ -460,18 +460,18 @@ export const FEATURE_PAGES = {
     },
     'gestor-pedidos': {
         slug: 'gestor-pedidos',
-        eyebrow: 'SEU DELIVERY AO VIVO (KANBAN, KDS & GPS)',
+        eyebrow: 'SEU DELIVERY AO VIVO (KANBAN, KDS & ROTAS)',
         headline: 'Do pedido aprovado à entrega',
         headlineAccent: 'sem gritaria no balcão.',
         subtitle:
-            'Painel Kanban de 5 etapas, tela KDS na cozinha organizada por tempo de espera com a Clara e despacho em 1 clique mandando o endereço + rota GPS direto pro motoboy.',
+            'Painel Kanban de 5 etapas, tela KDS na cozinha organizada por tempo de espera com a Clara e despacho em 1 clique mandando o endereço + link Google Maps direto no WhatsApp do motoboy.',
         agentId: 'clara',
         mascotVariant: 'delivery',
         videoSrc: '/videos/features/gestor-pedidos.mp4',
         highlights: [
             'Kanban ao vivo: Em Análise, Em Preparo, Pronto, Em Entrega e Finalizados',
             'KDS na cozinha com alertas de tempo e modo Alta Demanda para picos',
-            'Despacho GPS com o Otávio enviando rota e troco direto no WhatsApp do motoboy',
+            'Despacho 1 clique com o Otávio enviando link de rota Google Maps e troco no WhatsApp do motoboy',
         ],
         steps: [
             {
@@ -486,15 +486,15 @@ export const FEATURE_PAGES = {
             },
             {
                 num: '03',
-                title: 'Motoboy sai com rota GPS e acerto pronto',
-                desc: 'O entregador recebe link do mapa e você fecha o repasse de taxas sem calculadora.',
+                title: 'Motoboy sai com link da rota e acerto pronto',
+                desc: 'O entregador recebe link do Google Maps no WhatsApp e você fecha o repasse de taxas sem calculadora.',
             },
         ],
         comparisonLeftTitle: 'Kanban + KDS + Motoboys Pedido Feito',
         comparisonRightTitle: 'Comandas soltas & grupos de WhatsApp',
         comparisonRows: [
             { topic: 'Fluxo na cozinha', us: 'Monitor KDS em tempo real com cronômetro de preparo', them: 'Papel pregado em espeto ou gritaria' },
-            { topic: 'Despacho entrega', us: '1 clique envia pedido completo + link GPS pro motoboy', them: 'Copiar e colar endereço manual no chat' },
+            { topic: 'Despacho entrega', us: '1 clique envia pedido completo + link Google Maps no WhatsApp', them: 'Copiar e colar endereço manual no chat' },
             { topic: 'Acerto do entregador', us: 'Soma automática das corridas e taxas do turno', them: 'Conferir canhotos um por um de madrugada' },
         ],
         relatedSlugs: ['gestao-restaurante', 'relatorios-lucro', 'atendimento-whatsapp'],

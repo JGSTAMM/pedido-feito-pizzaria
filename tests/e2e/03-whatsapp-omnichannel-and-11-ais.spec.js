@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
-import { getAdminContext, ARTIFACT_DIR } from './helpers/auth.js';
+import { getRestaurantAdminContext as getAdminContext, ARTIFACT_DIR } from './helpers/auth.js';
 
 test.describe('Jornada E2E 03 — Webhook Coexy WhatsApp -> Maya Fecha Pedido -> 11 IAs (Modo Claro & Escuro)', () => {
     test('processa payload oficial Coexy/Meta criando pedido real e valida chat com as 11 IAs em Modo Claro e Escuro', async ({ request, browser }) => {

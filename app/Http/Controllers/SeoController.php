@@ -116,7 +116,8 @@ class SeoController extends Controller
             }
 
             if (Schema::hasTable('saas_tenants')) {
-                $tenants = SaasTenant::whereIn('subscription_status', ['active', 'trial'])
+                $tenants = SaasTenant::clientTenants()
+                    ->whereIn('subscription_status', ['active', 'trial'])
                     ->orderBy('created_at')
                     ->get(['slug', 'updated_at']);
 

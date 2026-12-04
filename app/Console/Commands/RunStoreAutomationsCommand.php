@@ -10,23 +10,26 @@ use App\Models\StoreSetting;
 use App\Services\IfoodIntegrationService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
+use App\Services\SaasBillingService;
 use App\Services\WhatsAppDispatchService;
 use App\Support\TenantContext;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 class RunStoreAutomationsCommand extends Command
 {
     protected $signature = 'pf:run-automations {--force-sync : Force Meta Ads insights sync regardless of 15m lock}';
 
-    protected $description = 'Executes scheduled Pedido Feito automations: abandoned cart recovery, recurring WhatsApp campaigns, scheduled social posts, and Meta Ads insights sync.';
+    protected $description = 'Executes scheduled Pedido Feito automations: abandoned cart recovery, recurring WhatsApp campaigns, scheduled social posts, Meta Ads insights sync, iFood polling, and SaaS billing overdue sync.';
 
     public function handle(
         WhatsAppDispatchService $dispatchService,
         MetaSocialPublishService $socialPublishService,
         MetaAdsService $metaAdsService,
         IfoodIntegrationService $ifoodService,
+        SaasBillingService $billingService,
     ): int {
         $totals = [
             'carts' => 0,
@@ -34,6 +37,9 @@ class RunStoreAutomationsCommand extends Command
             'posts' => 0,
             'ads' => 0,
             'ifood_orders' => 0,
+            'overdue_invoices' => 0,
+            'past_due_tenants' => 0,
+            'tenant_errors' => 0,
         ];
 
         $tenants = Schema::hasTable('saas_tenants')
@@ -43,27 +49,49 @@ class RunStoreAutomationsCommand extends Command
         if ($tenants->isNotEmpty()) {
             $tenantContext = app(TenantContext::class);
             foreach ($tenants as $tenant) {
-                $metrics = $tenantContext->runForTenant($tenant, fn () => $this->runAutomationsForCurrentScope(
-                    $dispatchService,
-                    $socialPublishService,
-                    $metaAdsService,
-                    $ifoodService,
-                ));
+                try {
+                    $metrics = $tenantContext->runForTenant($tenant, fn () => $this->runAutomationsForCurrentScope(
+                        $dispatchService,
+                        $socialPublishService,
+                        $metaAdsService,
+                        $ifoodService,
+                    ));
 
-                foreach ($totals as $k => $v) {
-                    $totals[$k] += $metrics[$k];
+                    foreach ($metrics as $k => $v) {
+                        $totals[$k] += $v;
+                    }
+                } catch (\Throwable $e) {
+                    $totals['tenant_errors']++;
+                    Log::error('pf:run-automations tenant execution failed', [
+                        'tenant_id' => $tenant->id,
+                        'slug' => $tenant->slug,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            if ($this->option('force-sync') || Cache::add('pf_saas_billing_sync_lock', true, now()->addHours(12))) {
+                try {
+                    $billingSync = $billingService->syncOverdueTenantsAndInvoices();
+                    $totals['overdue_invoices'] = $billingSync['overdue_invoices'];
+                    $totals['past_due_tenants'] = $billingSync['past_due_tenants'];
+                } catch (\Throwable $e) {
+                    Log::error('pf:run-automations SaaS billing sync failed: '.$e->getMessage());
                 }
             }
         } else {
-            $totals = $this->runAutomationsForCurrentScope(
+            $metrics = $this->runAutomationsForCurrentScope(
                 $dispatchService,
                 $socialPublishService,
                 $metaAdsService,
                 $ifoodService,
             );
+            foreach ($metrics as $k => $v) {
+                $totals[$k] = $v;
+            }
         }
 
-        $this->info("Automations complete: carts={$totals['carts']}, campaigns={$totals['campaigns']}, posts={$totals['posts']}, ads={$totals['ads']}, ifood_orders={$totals['ifood_orders']}");
+        $this->info("Automations complete: carts={$totals['carts']}, campaigns={$totals['campaigns']}, posts={$totals['posts']}, ads={$totals['ads']}, ifood_orders={$totals['ifood_orders']}, overdue_invoices={$totals['overdue_invoices']}, past_due_tenants={$totals['past_due_tenants']}, tenant_errors={$totals['tenant_errors']}");
 
         return self::SUCCESS;
     }
@@ -78,14 +106,15 @@ class RunStoreAutomationsCommand extends Command
         IfoodIntegrationService $ifoodService,
     ): array {
         $settings = StoreSetting::current();
+        $isHq = app(TenantContext::class)->isHq();
         $cartsRecovered = 0;
         $campaignsSent = 0;
         $postsPublished = 0;
         $adsSynced = 0;
         $ifoodImported = 0;
 
-        // 1. Automatic Abandoned Cart Recovery via WhatsApp
-        if ($settings->whatsapp_auto_recovery_enabled ?? true) {
+        // 1. Automatic Abandoned Cart Recovery via WhatsApp (restaurant stores only)
+        if (! $isHq && ($settings->whatsapp_auto_recovery_enabled ?? true)) {
             $delayMinutes = max(1, (int) ($settings->whatsapp_recovery_delay_minutes ?? 8));
             $cutoff = now()->subMinutes($delayMinutes);
 
@@ -150,8 +179,8 @@ class RunStoreAutomationsCommand extends Command
             }
         }
 
-        // 5. Active iFood Merchant API v1.0 Event Polling (every minute when OAuth is configured)
-        if ($ifoodService->isConfigured($settings)) {
+        // 5. Active iFood Merchant API v1.0 Event Polling (restaurant stores only)
+        if (! $isHq && $ifoodService->isConfigured($settings)) {
             $pollResult = $ifoodService->pollAndProcessEvents($settings);
             $ifoodImported = (int) ($pollResult['orders_imported'] ?? 0);
         }

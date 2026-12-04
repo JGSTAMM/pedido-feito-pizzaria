@@ -107,7 +107,7 @@ function resolveSettingsTab(urlStr = '') {
 export default function Index({ settings, printers = [], neighborhoods = [], deliveryFeeSecurity = {}, printAgent = {}, supervisorSecurity = {} }) {
     const { t } = useI18n();
     const { url = '', props: pageProps = {} } = usePage();
-    const { flash } = pageProps;
+    const { flash, isSaasHqMode = false, activeTenant = null } = pageProps;
     const [activeTab, setActiveTab] = useState(() => resolveSettingsTab(url));
     const [toast, setToast] = useState(null);
 
@@ -115,12 +115,16 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
         setActiveTab(resolveSettingsTab(url));
     }, [url]);
 
+    const filteredTabs = isSaasHqMode
+        ? TABS.filter(tab => ['perfil', 'integracoes'].includes(tab.key))
+        : TABS;
+
     const visibleTabs = supervisorSecurity?.can_manage
         ? [
-            ...TABS,
+            ...filteredTabs,
             { key: 'seguranca', label: t('settings.tabs.security'), icon: 'shield_lock' },
         ]
-        : TABS;
+        : filteredTabs;
 
     useEffect(() => {
         if (flash?.success) { setToast({ message: flash.success, type: 'success' }); }
@@ -173,7 +177,7 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
                         )}
                         {activeTab === 'recibos' && <TabRecibos settings={settings} />}
                         {activeTab === 'impressoras' && <TabImpressoras printers={printers} printAgent={printAgent} />}
-                        {activeTab === 'integracoes' && <TabIntegracoes settings={settings} />}
+                        {activeTab === 'integracoes' && <TabIntegracoes settings={settings} isSaasHqMode={isSaasHqMode} activeTenant={activeTenant} />}
                         {activeTab === 'seguranca' && supervisorSecurity?.can_manage && (
                             <TabSeguranca supervisorSecurity={supervisorSecurity} />
                         )}
@@ -803,7 +807,12 @@ function TabRecibos({ settings }) {
 /* ═══════════════════════════════════════════════════════════════════
    TAB: INTEGRAÇÕES
    ═══════════════════════════════════════════════════════════════════ */
-function TabIntegracoes({ settings }) {
+function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null }) {
+    const tenantSlug = activeTenant?.slug || 'pedido-feito-hq';
+    const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://www.pedidofeito.tech';
+    const coexyWebhookUrl = `${originUrl}/api/webhooks/coexy/${tenantSlug}`;
+    const metaWebhookUrl = `${originUrl}/api/webhooks/omnichannel/${tenantSlug}`;
+    const [copiedWebhook, setCopiedWebhook] = useState('');
     const { data, setData, post, processing } = useForm({
         ifood_merchant_id: settings.ifood_merchant_id || '',
         ifood_client_id: settings.ifood_client_id || '',
@@ -830,6 +839,7 @@ function TabIntegracoes({ settings }) {
         store_longitude: settings.store_longitude ?? '',
         meta_ads_radius_km: settings.meta_ads_radius_km ?? 5,
         mercadopago_access_token: settings.mercadopago_access_token || '',
+        mercadopago_public_key: settings.mercadopago_public_key || '',
         google_maps_api_key: settings.google_maps_api_key || '',
         delivery_base_fee: settings.delivery_base_fee ?? 5,
         delivery_fee_per_km: settings.delivery_fee_per_km ?? 2,
@@ -1095,17 +1105,29 @@ function TabIntegracoes({ settings }) {
             id: 'mercadopago',
             key: 'mercadopago_access_token',
             name: 'Mercado Pago PIX & Cartão',
-            desc: 'Aceite pagamentos via Pix dinâmico online com baixa automática no KDS.',
+            desc: 'Aceite pagamentos via PIX dinâmico e Cartão de Crédito/Débito na conta da própria loja com baixa automática no KDS.',
             icon: '💳',
-            label: 'Access Token',
+            label: 'Access Token (Servidor — PIX e Cartão)',
             placeholder: 'Ex: APP_USR-123456789...',
             testProvider: 'mercadopago',
+            extraFields: (
+                <div className="mb-3">
+                    <Label>Public Key (Frontend — Tokenização de Cartão no Cardápio Digital)</Label>
+                    <input
+                        type="text"
+                        value={data.mercadopago_public_key}
+                        onChange={e => setData('mercadopago_public_key', e.target.value)}
+                        placeholder="Ex: APP_USR-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                        className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white font-mono"
+                    />
+                </div>
+            ),
         },
         {
             id: 'google_maps',
             key: 'google_maps_api_key',
             name: 'Google Maps Distance Matrix & Geocoding',
-            desc: 'Calcule distância real em km, tempo no trânsito, frete por km e envie rotas GPS no WhatsApp do entregador.',
+            desc: 'Calcule distância real em km, tempo no trânsito, frete por km e envie link da rota Google Maps no WhatsApp do entregador.',
             icon: '📍',
             label: 'Google Maps API Key',
             placeholder: 'Ex: AIzaSyB...',
@@ -1363,13 +1385,15 @@ function TabIntegracoes({ settings }) {
                     <p className="text-sm text-text-muted">Configure WhatsApp, Inteligência Artificial, Meta Graph API, iFood OAuth2, Google Meu Negócio, TikTok, PIX, Google Maps e SMTP.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => handleTestConnection('ifood')}
-                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 transition-colors cursor-pointer"
-                    >
-                        Testar iFood OAuth
-                    </button>
+                    {!isSaasHqMode && (
+                        <button
+                            type="button"
+                            onClick={() => handleTestConnection('ifood')}
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 transition-colors cursor-pointer"
+                        >
+                            Testar iFood OAuth
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => handleTestConnection('google_maps')}
@@ -1407,9 +1431,50 @@ function TabIntegracoes({ settings }) {
                 </div>
             )}
 
+            <div className="mb-5 p-4 rounded-xl bg-purple-500/10 border border-purple-500/25 space-y-2 text-xs">
+                <p className="font-bold text-white flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-purple-400">webhook</span>
+                    URLs Exclusivas de Webhook ({isSaasHqMode ? 'Pedido Feito HQ' : (activeTenant?.name || 'Loja Atual')})
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <div className="flex items-center gap-1.5">
+                        <code className="flex-1 px-2.5 py-1.5 rounded-lg bg-background-dark border border-border-subtle text-purple-300 text-[11px] truncate">
+                            {coexyWebhookUrl}
+                        </code>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                navigator.clipboard?.writeText(coexyWebhookUrl);
+                                setCopiedWebhook('coexy');
+                                setTimeout(() => setCopiedWebhook(''), 2000);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-surface-card border border-border-subtle text-white font-bold text-[10px] cursor-pointer shrink-0"
+                        >
+                            {copiedWebhook === 'coexy' ? 'Copiado!' : 'Copiar Coexy'}
+                        </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <code className="flex-1 px-2.5 py-1.5 rounded-lg bg-background-dark border border-border-subtle text-purple-300 text-[11px] truncate">
+                            {metaWebhookUrl}
+                        </code>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                navigator.clipboard?.writeText(metaWebhookUrl);
+                                setCopiedWebhook('meta');
+                                setTimeout(() => setCopiedWebhook(''), 2000);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-surface-card border border-border-subtle text-white font-bold text-[10px] cursor-pointer shrink-0"
+                        >
+                            {copiedWebhook === 'meta' ? 'Copiado!' : 'Copiar Meta IG/FB'}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <form onSubmit={submit} className="flex flex-col gap-6">
                 <div className="flex flex-col gap-4">
-                    {integrations.map(i => {
+                    {integrations.filter(i => !isSaasHqMode || i.id !== 'ifood').map(i => {
                         const isConfigured = !!data[i.key] || i.id === 'ai_api_key';
                         return (
                             <div key={i.id} className="p-6 rounded-xl border border-border-subtle bg-background-dark/50">
