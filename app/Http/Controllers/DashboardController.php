@@ -136,7 +136,7 @@ class DashboardController extends Controller
         $socialPostsPublished = Schema::hasTable('social_posts') ? SocialPost::where('status', 'published')->count() : 0;
         $adCampaignsCount = Schema::hasTable('ad_campaigns') ? AdCampaign::count() : 0;
         $adClicks = Schema::hasTable('ad_campaigns') ? (int) AdCampaign::sum('clicks_count') : 0;
-        $adSpend = Schema::hasTable('ad_campaigns') ? round((float) AdCampaign::sum('total_spent'), 2) : 0.0;
+        $adSpend = Schema::hasTable('ad_campaigns') ? round((float) AdCampaign::sum('spend_amount'), 2) : 0.0;
         $whatsappCampaignsSent = Schema::hasTable('marketing_campaigns') ? (int) MarketingCampaign::sum('total_sent') : 0;
 
         $settings = StoreSetting::current();

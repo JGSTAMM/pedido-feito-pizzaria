@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AdCampaign;
 use App\Models\AiConversation;
 use App\Models\MarketingCampaign;
 use App\Models\Order;
@@ -98,6 +99,26 @@ class SaasHqWorkspaceTest extends TestCase
             'password' => 'master123',
         ])->assertRedirect('/dashboard');
 
+        // 1b. Clicking /login while already authenticated as Super Admin redirects to /dashboard
+        $this->actingAs($superAdmin)
+            ->get('/login')
+            ->assertRedirect('/dashboard');
+
+        // Seed an HQ ad campaign with spend_amount so DashboardController::renderHqDashboard() sums real column
+        $hq = app(SaasHqWorkspaceService::class)->ensureWorkspace($superAdmin);
+        AdCampaign::create([
+            'saas_tenant_id' => $hq->id,
+            'name' => 'Campanha SaaS Brasil',
+            'platform' => 'meta_ads',
+            'utm_source' => 'meta',
+            'utm_medium' => 'cpc',
+            'utm_campaign' => 'saas-brasil-test',
+            'daily_budget' => 50,
+            'clicks_count' => 42,
+            'spend_amount' => 185.50,
+            'status' => 'active',
+        ]);
+
         // 2. Dashboard loads HqIndex inside Pedido Feito HQ without leaking Lucchese credentials
         $this->actingAs($superAdmin)
             ->get('/dashboard')
@@ -109,12 +130,14 @@ class SaasHqWorkspaceTest extends TestCase
                 ->where('activeTenant.is_internal_hq', true)
                 ->where('storeSetting.store_name', 'Pedido Feito HQ')
                 ->where('hqStats.mrr', 300)
+                ->where('hqStats.ad_campaigns_count', 1)
+                ->where('hqStats.ad_clicks', 42)
+                ->where('hqStats.ad_spend', 185.5)
                 ->where('integrationsStatus.whatsapp_coexy', false)
                 ->where('integrationsStatus.meta_ads', false)
                 ->where('integrationsStatus.google_places', false)
             );
 
-        $hq = SaasTenant::where('slug', 'pedido-feito-hq')->firstOrFail();
         $hqSettings = StoreSetting::withoutGlobalScopes()->where('saas_tenant_id', $hq->id)->firstOrFail();
         $this->assertNull($hqSettings->meta_access_token);
         $this->assertNull($hqSettings->google_maps_api_key);
