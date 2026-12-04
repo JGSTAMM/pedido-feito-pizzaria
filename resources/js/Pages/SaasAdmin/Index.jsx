@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
+import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout';
 import { formatPhoneMask } from '@/utils/phoneMask';
 
@@ -42,6 +43,9 @@ export default function Index({
 
     const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
     const [convertingLead, setConvertingLead] = useState(null);
+    const [pixModalInvoice, setPixModalInvoice] = useState(null);
+    const [pixModalLoading, setPixModalLoading] = useState(false);
+    const [pixModalError, setPixModalError] = useState('');
 
     const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
     const [editingPlan, setEditingPlan] = useState(null);
@@ -189,15 +193,46 @@ export default function Index({
 
     const openInvoiceModal = () => {
         const first = tenants[0] || null;
+        const suggested = first?.billing_snapshot?.suggested_fee ?? first?.monthly_fee ?? 120;
         invoiceForm.setData({
             saas_tenant_id: first?.id || '',
             reference_month: currentMonth || new Date().toISOString().slice(0, 7),
-            amount: first?.monthly_fee ?? 149.9,
+            amount: suggested,
             due_date: new Date().toISOString().slice(0, 10),
             payment_method: 'pix',
-            notes: '',
+            notes: first?.billing_snapshot?.notes || '',
         });
         setIsInvoiceModalOpen(true);
+    };
+
+    const handleOpenInvoicePix = async (inv) => {
+        setPixModalError('');
+        if (inv.pix_qr_code) {
+            setPixModalInvoice({
+                ...inv,
+                qr_code: inv.pix_qr_code,
+                qr_code_base64: inv.pix_qr_code_base64,
+            });
+            return;
+        }
+        setPixModalInvoice({ ...inv, qr_code: null, qr_code_base64: null });
+        setPixModalLoading(true);
+        try {
+            const { data } = await axios.post(`/saas-admin/invoices/${inv.id}/generate-pix`);
+            if (data?.success && data?.data) {
+                setPixModalInvoice({
+                    ...inv,
+                    qr_code: data.data.qr_code,
+                    qr_code_base64: data.data.qr_code_base64,
+                });
+            } else {
+                setPixModalError(data?.error || 'Não foi possível gerar o PIX para esta fatura.');
+            }
+        } catch (err) {
+            setPixModalError(err?.response?.data?.error || 'Gateway PIX SaaS (MERCADOPAGO_ACCESS_TOKEN no .env) indisponível.');
+        } finally {
+            setPixModalLoading(false);
+        }
     };
 
     const submitInvoice = (e) => {
@@ -219,9 +254,9 @@ export default function Index({
     };
 
     const handleGenerateBatch = () => {
-        router.post('/saas-admin/invoices/batch', { reference_month: currentMonth }, {
+        router.post('/saas-admin/invoices/batch', { reference_month: currentMonth, pricing_mode: 'revenue_auto' }, {
             preserveScroll: true,
-            onSuccess: () => notify('Lote mensal processado!'),
+            onSuccess: () => notify('Lote mensal calculado pelo faturamento (Plano Único)!'),
         });
     };
 
@@ -550,6 +585,11 @@ export default function Index({
                                                             <p className="text-xs font-bold text-white">{tenant.plan_name}</p>
                                                             <p className="text-xs font-mono font-bold text-emerald-500">{formatBRL(tenant.monthly_fee)}/mês</p>
                                                             <p className="text-[10.5px] text-text-muted">Dia {tenant.billing_day} · +{tenant.grace_period_days}d tolerância</p>
+                                                            {tenant.billing_snapshot && (
+                                                                <p className="text-[10px] text-purple-400 font-mono mt-0.5" title={tenant.billing_snapshot.notes}>
+                                                                    Sugerido: {formatBRL(tenant.billing_snapshot.suggested_fee)} (Fat. {formatBRL(tenant.billing_snapshot.measured_revenue || tenant.billing_snapshot.current_month_revenue)})
+                                                                </p>
+                                                            )}
                                                         </td>
                                                         <td className="px-5 py-4">
                                                             <p className="text-xs font-semibold text-white">{tenant.next_due_human || tenant.trial_ends_human || '—'}</p>
@@ -692,7 +732,10 @@ export default function Index({
                                                 return (
                                                     <tr key={inv.id} className="hover:bg-surface-hover">
                                                         <td className="px-5 py-3.5 text-xs font-mono font-bold text-white">{inv.reference_month}</td>
-                                                        <td className="px-5 py-3.5 text-xs font-semibold text-white">{inv.restaurant_name}</td>
+                                                        <td className="px-5 py-3.5 text-xs font-semibold text-white">
+                                                            {inv.restaurant_name}
+                                                            {inv.notes && <span className="block text-[10px] text-text-muted font-normal mt-0.5">{inv.notes}</span>}
+                                                        </td>
                                                         <td className="px-5 py-3.5 text-xs font-mono font-bold text-emerald-500">{formatBRL(inv.amount)}</td>
                                                         <td className="px-5 py-3.5 text-xs text-text-muted">
                                                             {inv.due_human}
@@ -704,6 +747,15 @@ export default function Index({
                                                         <td className="px-5 py-3.5 text-right">
                                                             {['pending', 'overdue'].includes(inv.status) && (
                                                                 <div className="inline-flex items-center gap-1.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleOpenInvoicePix(inv)}
+                                                                        className="h-8 px-2.5 rounded-lg bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                                                        title="Gerar ou copiar QR Code PIX da mensalidade"
+                                                                    >
+                                                                        <span className="material-symbols-outlined text-[14px]">qr_code_2</span>
+                                                                        PIX
+                                                                    </button>
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => handleMarkInvoicePaid(inv.id)}
@@ -1086,7 +1138,8 @@ export default function Index({
                                     invoiceForm.setData((prev) => ({
                                         ...prev,
                                         saas_tenant_id: e.target.value,
-                                        amount: t ? t.monthly_fee : prev.amount,
+                                        amount: t?.billing_snapshot?.suggested_fee ?? t?.monthly_fee ?? prev.amount,
+                                        notes: t?.billing_snapshot?.notes || '',
                                     }));
                                 }}
                                 className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3 text-sm text-white"
@@ -1134,6 +1187,48 @@ export default function Index({
                             Criar Cobrança
                         </button>
                     </form>
+                </div>
+            )}
+
+            {/* Invoice PIX Modal */}
+            {pixModalInvoice && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+                    <div className="absolute inset-0 bg-black/75 backdrop-blur-xs" onClick={() => setPixModalInvoice(null)} />
+                    <div className="relative w-full max-w-md bg-surface-card border border-border-subtle rounded-2xl p-6 space-y-4 shadow-2xl text-center">
+                        <div className="flex items-center justify-between text-left">
+                            <div>
+                                <h3 className="text-base font-bold text-white">PIX Mensalidade — {pixModalInvoice.restaurant_name}</h3>
+                                <p className="text-xs text-text-muted">Ref. {pixModalInvoice.reference_month} · {formatBRL(pixModalInvoice.amount)}</p>
+                            </div>
+                            <button type="button" onClick={() => setPixModalInvoice(null)} className="text-text-muted hover:text-white cursor-pointer">✕</button>
+                        </div>
+                        {pixModalLoading && <p className="text-xs text-text-muted py-6">Gerando QR Code PIX no Mercado Pago...</p>}
+                        {pixModalError && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">{pixModalError}</p>}
+                        {pixModalInvoice.qr_code && (
+                            <div className="space-y-3">
+                                {pixModalInvoice.qr_code_base64 && (
+                                    <img
+                                        src={`data:image/png;base64,${pixModalInvoice.qr_code_base64}`}
+                                        alt="QR Code PIX Mensalidade Pedido Feito"
+                                        className="w-44 h-44 mx-auto rounded-xl border border-border-subtle bg-white p-1"
+                                    />
+                                )}
+                                <p className="text-[11px] font-mono text-slate-300 bg-surface p-2.5 rounded-xl break-all border border-border-subtle">
+                                    {pixModalInvoice.qr_code}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        navigator.clipboard?.writeText(pixModalInvoice.qr_code);
+                                        notify('Código PIX copiado para a área de transferência!');
+                                    }}
+                                    className="w-full h-10 rounded-xl bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-bold cursor-pointer"
+                                >
+                                    Copiar PIX Copia e Cola
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 

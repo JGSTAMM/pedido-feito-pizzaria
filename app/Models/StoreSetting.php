@@ -35,6 +35,7 @@ class StoreSetting extends Model
         'payment_methods',
         'custom_info',
         'mercadopago_access_token',
+        'mercadopago_public_key',
         'whatsapp_phone_number',
         'google_maps_api_key',
         'ifood_merchant_id',

@@ -8,6 +8,7 @@ use App\Models\Coupon;
 use App\Models\Customer;
 use App\Models\MarketingCampaign;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -36,11 +37,19 @@ class WhatsAppDispatchService
         return "https://wa.me/{$clean}?text=".rawurlencode($message);
     }
 
+    public function resolveTenantMenuBaseUrl(): string
+    {
+        $baseUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/');
+        $slug = app(TenantContext::class)->tenant()?->slug;
+
+        return $slug ? "{$baseUrl}/{$slug}" : "{$baseUrl}/menu";
+    }
+
     public function renderTemplate(string $template, array $vars = []): string
     {
         $settings = StoreSetting::first();
         $storeName = $settings?->store_name ?? 'Pedido Feito';
-        $menuUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/').'/menu';
+        $menuUrl = $this->resolveTenantMenuBaseUrl();
 
         $replacements = [
             '{nome}' => $vars['name'] ?? 'Cliente',
@@ -366,7 +375,7 @@ class WhatsAppDispatchService
         $settings = StoreSetting::first();
         $storeName = $settings?->store_name ?? 'Pedido Feito';
         $couponCode = $couponCode ?: (Coupon::where('is_active', true)->value('code') ?? 'VOLTA10');
-        $menuUrl = rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/')."/menu?utm_source=cart_recovery&coupon={$couponCode}";
+        $menuUrl = $this->resolveTenantMenuBaseUrl()."?utm_source=cart_recovery&coupon={$couponCode}";
 
         $itemsList = collect($cart->items_json ?? [])
             ->map(fn ($i) => ($i['quantity'] ?? 1).'x '.($i['name'] ?? 'Item do Cardápio'))

@@ -632,7 +632,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             </h2>
                             <ul className="space-y-2 text-xs text-white/85">
                                 <li>✓ Plano Único a partir de R$ 120/mês com teto de R$ 300/mês</li>
-                                <li>✓ Cardápio digital, Salão QR Mesa, PDV, KDS e Motoboys GPS</li>
+                                <li>✓ Cardápio digital, Salão QR Mesa, PDV, KDS e Despacho WhatsApp (Rota Google Maps)</li>
                                 <li>✓ Identidade exclusiva Pedido Feito criada pela Pixirica Tecnologias</li>
                             </ul>
                         </div>

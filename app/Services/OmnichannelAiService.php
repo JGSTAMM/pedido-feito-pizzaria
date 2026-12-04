@@ -13,6 +13,7 @@ use App\Models\OrderItem;
 use App\Models\PizzaFlavor;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -21,13 +22,16 @@ class OmnichannelAiService
     /**
      * Processes an incoming customer message, parses catalog items/address/coupons/payment,
      * updates the conversation draft_cart, and generates an intelligent AI response.
+     *
+     * @param  array<string, mixed>  $clientMetadata
      */
-    public function processIncomingMessage(AiConversation $conversation, string $messageText): array
+    public function processIncomingMessage(AiConversation $conversation, string $messageText, array $clientMetadata = []): array
     {
         $clientMessage = AiMessage::create([
             'ai_conversation_id' => $conversation->id,
             'sender' => 'client',
             'content' => $messageText,
+            'metadata' => $clientMetadata !== [] ? $clientMetadata : null,
         ]);
 
         // Parse entities from the message against the real SQLite catalog
@@ -79,6 +83,65 @@ class OmnichannelAiService
             'bot_message' => $botMessage,
             'conversation' => $conversation->fresh(['messages']),
             'order_created' => $orderCreated,
+        ];
+    }
+
+    /**
+     * Records an incoming audio/image message whose transcription/analysis could not run
+     * and returns an explicit, honest fallback reply instead of pretending a fake order text.
+     *
+     * @param  array<string, mixed>  $mediaResult
+     */
+    public function recordMediaFallback(AiConversation $conversation, string $mediaType, array $mediaResult): array
+    {
+        $label = $mediaType === 'audio'
+            ? '[Áudio recebido no WhatsApp — transcrição indisponível]'
+            : '[Imagem recebida no WhatsApp — leitura indisponível]';
+
+        $clientMessage = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'client',
+            'content' => $label,
+            'metadata' => [
+                'media_type' => $mediaType,
+                'media_id' => $mediaResult['media_id'] ?? null,
+                'mime_type' => $mediaResult['mime_type'] ?? null,
+                'transcription_status' => $mediaResult['status'] ?? 'fallback',
+                'transcription_provider' => $mediaResult['provider'] ?? 'none',
+            ],
+        ]);
+
+        if (! $conversation->ai_enabled || $conversation->status === 'human_takeover') {
+            $conversation->update(['last_message_at' => now()]);
+
+            return [
+                'client_message' => $clientMessage,
+                'bot_message' => null,
+                'conversation' => $conversation->fresh(['messages']),
+                'order_created' => null,
+            ];
+        }
+
+        $replyText = (string) ($mediaResult['fallback_reply'] ?? 'Recebi sua mídia! Pode me escrever por texto o que gostaria de pedir?');
+        $botMessage = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => $conversation->channel === 'google_business' ? 'kleber' : 'bia',
+            'content' => $replyText,
+            'metadata' => [
+                'intent' => 'media_fallback',
+                'media_type' => $mediaType,
+                'transcription_status' => $mediaResult['status'] ?? 'fallback',
+            ],
+        ]);
+
+        $conversation->update(['last_message_at' => now()]);
+
+        return [
+            'client_message' => $clientMessage,
+            'bot_message' => $botMessage,
+            'conversation' => $conversation->fresh(['messages']),
+            'order_created' => null,
         ];
     }
 
@@ -360,9 +423,12 @@ class OmnichannelAiService
                 $menuList = $flavors ? "Sabores disponíveis: {$flavors}" : 'Pizzas Artesanais, Combos e Bebidas';
             }
 
+            $slug = app(TenantContext::class)->tenant()?->slug;
+            $menuPath = $slug ? '/'.$slug : '/menu';
+
             return "Olá {$conversation->customer_name}! Aqui é a {$agentName} da *{$storeName}* 😊\n\n"
                 ."Confira nossas opções mais pedidas de hoje:\n{$menuList}\n\n"
-                .'Você pode digitar o nome do item que deseja pedir por aqui mesmo (ex.: *"Quero 1 Pizza Calabresa"*) ou acessar `/menu`!';
+                ."Você pode digitar o nome do item que deseja pedir por aqui mesmo (ex.: *\"Quero 1 Pizza Calabresa\"*) ou acessar `{$menuPath}`!";
         }
 
         if ($intent === 'ask_delivery') {

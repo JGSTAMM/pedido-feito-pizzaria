@@ -10,6 +10,7 @@ use App\Models\StoreSetting;
 use App\Models\TrialLead;
 use App\Models\User;
 use App\Services\PaymentGatewayService;
+use App\Services\SaasBillingService;
 use App\Services\TenantProvisioningService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ use Inertia\Inertia;
 
 class SaasAdminController extends Controller
 {
-    public function index()
+    public function index(SaasBillingService $billingService, PaymentGatewayService $gateway)
     {
         $today = now();
         $monthStart = $today->copy()->startOfMonth();
@@ -30,11 +31,13 @@ class SaasAdminController extends Controller
             ->withCount('users')
             ->orderByDesc('created_at')
             ->get()
-            ->map(function (SaasTenant $t) use ($today) {
+            ->map(function (SaasTenant $t) use ($today, $billingService) {
                 $openInvoice = $t->invoices()
                     ->whereIn('status', ['pending', 'overdue'])
                     ->orderBy('due_date')
                     ->first();
+
+                $billingSnapshot = $billingService->buildBillingSnapshot($t);
 
                 return [
                     'id' => $t->id,
@@ -68,12 +71,14 @@ class SaasAdminController extends Controller
                     'is_blocked' => $t->isBlockedByBilling($today),
                     'users_count' => (int) ($t->users_count ?? 0),
                     'notes' => $t->notes,
+                    'billing_snapshot' => $billingSnapshot,
                     'open_invoice' => $openInvoice ? [
                         'id' => $openInvoice->id,
                         'amount' => (float) $openInvoice->amount,
                         'due_date' => $openInvoice->due_date?->format('d/m/Y'),
                         'reference_month' => $openInvoice->reference_month,
                         'status' => $openInvoice->status,
+                        'has_pix' => ! empty($openInvoice->pix_qr_code),
                     ] : null,
                 ];
             })
@@ -103,6 +108,8 @@ class SaasAdminController extends Controller
                 'payment_method' => $inv->payment_method,
                 'status' => $inv->status,
                 'notes' => $inv->notes,
+                'pix_qr_code' => $inv->pix_qr_code,
+                'pix_qr_code_base64' => $inv->pix_qr_code_base64,
             ])
             ->values();
 
@@ -146,6 +153,7 @@ class SaasAdminController extends Controller
                 'new_leads' => $trialLeads->whereNull('converted_tenant_id')->count(),
             ],
             'currentMonth' => $today->format('Y-m'),
+            'hasSaasMercadoPago' => $gateway->resolveSaasPlatformAccessToken() !== '',
         ]);
     }
 
@@ -478,15 +486,17 @@ class SaasAdminController extends Controller
         return redirect()->back()->with('success', 'Mensalidade cancelada.');
     }
 
-    public function generateMonthlyBatch(Request $request)
+    public function generateMonthlyBatch(Request $request, SaasBillingService $billingService)
     {
         $referenceMonth = (string) $request->input('reference_month', now()->format('Y-m'));
         if (! preg_match('/^\d{4}-\d{2}$/', $referenceMonth)) {
             $referenceMonth = now()->format('Y-m');
         }
 
+        $pricingMode = (string) $request->input('pricing_mode', 'revenue_auto');
         [$year, $month] = array_map('intval', explode('-', $referenceMonth));
         $monthStart = Carbon::createFromDate($year, $month, 1);
+        $measurementMonth = $monthStart->copy()->subMonthNoOverflow()->format('Y-m');
 
         $tenants = SaasTenant::whereIn('subscription_status', ['active', 'past_due'])->get();
         $created = 0;
@@ -504,18 +514,66 @@ class SaasAdminController extends Controller
             $day = min(max(1, (int) $tenant->billing_day), $monthStart->daysInMonth);
             $dueDate = $monthStart->copy()->day($day);
 
+            $amount = (float) $tenant->monthly_fee;
+            $notes = null;
+
+            if ($pricingMode === 'revenue_auto') {
+                $snapshot = $billingService->buildBillingSnapshot($tenant, $measurementMonth);
+                $amount = $snapshot['suggested_fee'];
+                $notes = $snapshot['notes'];
+                $tenant->update(['monthly_fee' => $amount]);
+            }
+
             SaasInvoice::create([
                 'saas_tenant_id' => $tenant->id,
                 'reference_month' => $referenceMonth,
-                'amount' => $tenant->monthly_fee,
+                'amount' => $amount,
                 'due_date' => $dueDate->toDateString(),
                 'payment_method' => 'pix',
                 'status' => $dueDate->lt(now()->startOfDay()) ? 'overdue' : 'pending',
+                'notes' => $notes,
             ]);
             $created++;
         }
 
         return redirect()->back()->with('success', "{$created} mensalidade(s) gerada(s) para {$referenceMonth}.");
+    }
+
+    public function generateInvoicePix(SaasInvoice $invoice, PaymentGatewayService $gateway)
+    {
+        if (! in_array($invoice->status, ['pending', 'overdue'], true)) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Somente faturas pendentes ou vencidas podem gerar PIX.',
+            ], 422);
+        }
+
+        if (! empty($invoice->pix_qr_code) && ! empty($invoice->gateway_payment_id)) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'invoice_id' => $invoice->id,
+                    'gateway_payment_id' => $invoice->gateway_payment_id,
+                    'qr_code' => $invoice->pix_qr_code,
+                    'qr_code_base64' => $invoice->pix_qr_code_base64,
+                ],
+            ]);
+        }
+
+        $tenant = $invoice->tenant;
+        $result = $gateway->createSaasInvoicePixPayment(
+            $invoice,
+            (string) ($tenant?->owner_email ?: 'financeiro@pedidofeito.tech'),
+            (string) ($tenant?->restaurant_name ?: 'Cliente Pedido Feito')
+        );
+
+        if (! ($result['success'] ?? false)) {
+            return response()->json($result, 422);
+        }
+
+        $result['data']['invoice_id'] = $invoice->id;
+
+        return response()->json($result);
     }
 
     public function convertLead(Request $request, TrialLead $lead)
@@ -660,7 +718,7 @@ class SaasAdminController extends Controller
         return redirect()->back()->with('success', 'Status do plano atualizado.');
     }
 
-    public function showBlockedScreen(Request $request)
+    public function showBlockedScreen(Request $request, PaymentGatewayService $gateway, SaasBillingService $billingService)
     {
         $user = Auth::user();
         if ((bool) ($user->is_super_admin ?? false) || empty($user->saas_tenant_id)) {
@@ -672,17 +730,17 @@ class SaasAdminController extends Controller
             return redirect('/pos');
         }
 
-        $openInvoice = $this->resolveOrCreateCurrentInvoice($tenant);
+        $openInvoice = $this->resolveOrCreateCurrentInvoice($tenant, $billingService);
         $storeSetting = StoreSetting::current();
-        $digits = preg_replace('/\D+/', '', (string) ($storeSetting->whatsapp_phone_number ?: '51997004458'));
+        $digits = preg_replace('/\D+/', '', (string) (config('services.whatsapp.support_number') ?: '51997004458'));
         $supportWhatsapp = str_starts_with((string) $digits, '55') ? $digits : '55'.$digits;
-        $hasMercadoPago = trim((string) (config('services.mercadopago.access_token') ?: $storeSetting->mercadopago_access_token ?: '')) !== '';
+        $hasMercadoPago = $gateway->resolveSaasPlatformAccessToken() !== '';
 
         return Inertia::render('Auth/SubscriptionBlocked', [
             'tenant' => [
                 'id' => $tenant->id,
                 'restaurant_name' => $tenant->restaurant_name,
-                'plan_name' => $tenant->plan?->name ?? 'Assinatura Mensal',
+                'plan_name' => $tenant->plan?->name ?? 'Plano Único',
                 'monthly_fee' => (float) $tenant->monthly_fee,
                 'subscription_status' => $tenant->subscription_status,
                 'next_due_human' => $tenant->next_due_date?->format('d/m/Y'),
@@ -693,6 +751,7 @@ class SaasAdminController extends Controller
                 'reference_month' => $openInvoice->reference_month,
                 'amount' => (float) $openInvoice->amount,
                 'due_human' => $openInvoice->due_date?->format('d/m/Y'),
+                'notes' => $openInvoice->notes,
                 'pix_qr_code' => $openInvoice->pix_qr_code,
                 'pix_qr_code_base64' => $openInvoice->pix_qr_code_base64,
             ],
@@ -702,7 +761,7 @@ class SaasAdminController extends Controller
         ]);
     }
 
-    public function generateBlockedInvoicePix(Request $request, PaymentGatewayService $gateway)
+    public function generateBlockedInvoicePix(Request $request, PaymentGatewayService $gateway, SaasBillingService $billingService)
     {
         $user = Auth::user();
         $tenant = $user->saas_tenant_id ? SaasTenant::find($user->saas_tenant_id) : null;
@@ -710,7 +769,7 @@ class SaasAdminController extends Controller
             return response()->json(['success' => false, 'error' => 'Assinatura não encontrada.'], 404);
         }
 
-        $invoice = $this->resolveOrCreateCurrentInvoice($tenant);
+        $invoice = $this->resolveOrCreateCurrentInvoice($tenant, $billingService);
         if (! empty($invoice->pix_qr_code) && ! empty($invoice->gateway_payment_id)) {
             return response()->json([
                 'success' => true,
@@ -750,7 +809,7 @@ class SaasAdminController extends Controller
         }
 
         if (! empty($invoice->gateway_payment_id)) {
-            $status = $gateway->checkGatewayPaymentStatus($invoice->gateway_payment_id);
+            $status = $gateway->checkSaasInvoicePaymentStatus($invoice->gateway_payment_id);
             if ($status === 'approved') {
                 $this->confirmInvoiceSettlement($invoice, 'pix');
 
@@ -792,7 +851,7 @@ class SaasAdminController extends Controller
         });
     }
 
-    private function resolveOrCreateCurrentInvoice(SaasTenant $tenant): SaasInvoice
+    private function resolveOrCreateCurrentInvoice(SaasTenant $tenant, ?SaasBillingService $billingService = null): SaasInvoice
     {
         $open = $tenant->invoices()
             ->whereIn('status', ['pending', 'overdue'])
@@ -803,15 +862,21 @@ class SaasAdminController extends Controller
             return $open;
         }
 
+        $billingService ??= app(SaasBillingService::class);
         $dueDate = $tenant->next_due_date ?? now();
+        $snapshot = $billingService->buildBillingSnapshot($tenant);
+        $amount = $snapshot['measured_revenue'] > 0 || $snapshot['current_month_revenue'] > 0
+            ? $snapshot['suggested_fee']
+            : ($tenant->monthly_fee > 0 ? $tenant->monthly_fee : SaasBillingService::MIN_FEE);
 
         return SaasInvoice::create([
             'saas_tenant_id' => $tenant->id,
             'reference_month' => $dueDate->format('Y-m'),
-            'amount' => $tenant->monthly_fee > 0 ? $tenant->monthly_fee : ($tenant->plan?->monthly_price ?? 149.90),
+            'amount' => $amount,
             'due_date' => $dueDate->toDateString(),
             'payment_method' => 'pix',
             'status' => $dueDate->lt(now()->startOfDay()) ? 'overdue' : 'pending',
+            'notes' => $snapshot['notes'],
         ]);
     }
 }

@@ -19,7 +19,10 @@ class DemoPizzaCatalogSeeder extends Seeder
     {
         $this->call(DatabaseSeeder::class);
 
-        $flagship = SaasTenant::where('slug', 'sr-sra-lucchese-pizzaria')->first();
+        $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
+            ->orderByRaw("CASE WHEN slug = 'sresralucchese' THEN 0 ELSE 1 END")
+            ->orderBy('created_at')
+            ->first();
         $seedCatalog = function (): void {
             PizzaSize::updateOrCreate(['name' => 'Broto'], [
                 'slices' => 6,

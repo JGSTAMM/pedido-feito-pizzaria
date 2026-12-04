@@ -9,7 +9,10 @@ use App\Models\PartnerRestaurant;
 use App\Models\PizzaFlavor;
 use App\Models\Product;
 use App\Models\TrialLead;
+use App\Services\TenantProvisioningService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -62,9 +65,9 @@ class LandingController extends Controller
             'keywords' => 'controle financeiro restaurante, blindagem de caixa pdv, fechamento de caixa pizzaria, relatório cmv restaurante, lucro líquido delivery',
         ],
         'gestor-pedidos' => [
-            'title' => 'Gestor Kanban KDS e Motoboys GPS | Pedido Feito 2.0',
-            'description' => 'Controle seu delivery em 5 etapas ao vivo, tela KDS na cozinha e despacho para motoboys com link GPS direto no WhatsApp. Pixirica Tecnologias.',
-            'keywords' => 'gestor de pedidos kanban, kds monitor cozinha restaurante, aplicativo motoboy entrega gps, controle entregas delivery, despacho motoboy whatsapp',
+            'title' => 'Gestor Kanban, KDS e Rota Motoboys | Pedido Feito 2.0',
+            'description' => 'Controle seu delivery em 5 etapas ao vivo, tela KDS na cozinha e despacho para motoboys com link Google Maps no WhatsApp. Pixirica Tecnologias.',
+            'keywords' => 'gestor de pedidos kanban, kds monitor cozinha restaurante, despacho motoboy whatsapp google maps, controle entregas delivery',
         ],
         'gestao-restaurante' => [
             'title' => 'Gestão de Salão QR Mesa e PDV | Pedido Feito 2.0 Brasil',
@@ -157,35 +160,72 @@ class LandingController extends Controller
             ->withCookie(cookie('pf_referral_code', $cleanCode, 60 * 24 * 30));
     }
 
-    public function registerTrial(Request $request)
+    public function registerTrial(Request $request, TenantProvisioningService $provisioningService)
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'whatsapp' => ['required', 'string', 'max:30'],
             'company_name' => ['required', 'string', 'max:120'],
-            'email' => ['required', 'email', 'max:150'],
-            'has_computer' => ['required', 'in:yes,no'],
+            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')],
+            'password' => ['nullable', 'string', 'min:8', 'max:100'],
+            'has_computer' => ['nullable', 'in:yes,no'],
             'referral_source' => ['nullable', 'string', 'max:60'],
             'revenue_tier' => ['nullable', 'string', 'max:60'],
             'referral_code' => ['nullable', 'string', 'max:60'],
+        ], [
+            'email.unique' => 'Este e-mail já possui uma conta cadastrada. Faça login para acessar seu painel.',
+            'password.min' => 'A senha deve ter pelo menos 8 caracteres.',
         ]);
 
         $referralCode = trim((string) ($validated['referral_code'] ?? $request->cookie('pf_referral_code', '')));
 
-        $lead = TrialLead::create([
+        $provisioned = $provisioningService->provisionSelfServiceTrial([
             'name' => $validated['name'],
-            'restaurant_name' => $validated['company_name'],
-            'phone' => preg_replace('/\D+/', '', $validated['whatsapp']),
+            'whatsapp' => $validated['whatsapp'],
+            'company_name' => $validated['company_name'],
             'email' => $validated['email'],
-            'monthly_revenue' => $validated['revenue_tier'] ?? null,
-            'referral_code' => $referralCode !== '' ? strtoupper($referralCode) : null,
-            'status' => 'new',
+            'password' => $validated['password'] ?? null,
+            'revenue_tier' => $validated['revenue_tier'] ?? null,
+            'referral_code' => $referralCode !== '' ? $referralCode : null,
         ]);
+
+        /** @var \App\Models\SaasTenant $tenant */
+        $tenant = $provisioned['tenant'];
+        /** @var \App\Models\User $user */
+        $user = $provisioned['user'];
+        /** @var \App\Models\TrialLead $lead */
+        $lead = $provisioned['lead'];
+
+        $authenticated = false;
+        if ($request->hasSession()) {
+            Auth::login($user);
+            $request->session()->regenerate();
+            $authenticated = true;
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Cadastro recebido! Seu ambiente de teste gratuito de 15 dias está pronto.',
+            'authenticated' => $authenticated,
+            'redirect_url' => '/dashboard',
+            'message' => 'Ambiente de teste gratuito de 15 dias criado e liberado com sucesso!',
             'lead' => $lead,
+            'tenant' => [
+                'id' => $tenant->id,
+                'restaurant_name' => $tenant->restaurant_name,
+                'slug' => $tenant->slug,
+                'menu_url' => $tenant->menu_url,
+                'trial_ends_at' => $tenant->trial_ends_at?->toDateString(),
+                'trial_ends_human' => $tenant->trial_ends_at?->format('d/m/Y'),
+            ],
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+            ],
         ], 201);
     }
 

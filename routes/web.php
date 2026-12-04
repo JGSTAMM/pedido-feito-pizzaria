@@ -77,6 +77,7 @@ Route::middleware(['auth'])->group(function () {
 
         Route::post('/invoices', [SaasAdminController::class, 'storeInvoice'])->name('saas-admin.invoices.store');
         Route::post('/invoices/batch', [SaasAdminController::class, 'generateMonthlyBatch'])->name('saas-admin.invoices.batch');
+        Route::post('/invoices/{invoice}/generate-pix', [SaasAdminController::class, 'generateInvoicePix'])->name('saas-admin.invoices.generate-pix');
         Route::post('/invoices/{invoice}/mark-paid', [SaasAdminController::class, 'markInvoicePaid'])->name('saas-admin.invoices.mark-paid');
         Route::patch('/invoices/{invoice}/cancel', [SaasAdminController::class, 'cancelInvoice'])->name('saas-admin.invoices.cancel');
 

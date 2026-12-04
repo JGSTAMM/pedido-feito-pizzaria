@@ -17,6 +17,7 @@ use App\Services\MetaSocialPublishService;
 use App\Services\OmnichannelAiService;
 use App\Services\OmnichannelDispatchService;
 use App\Services\WhatsAppDispatchService;
+use App\Services\WhatsAppMediaTranscriptionService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,7 @@ class AiAgentsController extends Controller
         private readonly WhatsAppDispatchService $dispatchService,
         private readonly AgentChatService $chatService,
         private readonly OmnichannelDispatchService $omnichannelDispatch,
+        private readonly WhatsAppMediaTranscriptionService $mediaTranscriptionService,
     ) {}
 
     public function index(): Response
@@ -668,16 +670,33 @@ class AiAgentsController extends Controller
 
                         $fromPhone = preg_replace('/\D+/', '', (string) ($msg['from'] ?? ($contacts[0]['wa_id'] ?? '')));
                         $type = (string) ($msg['type'] ?? 'text');
-                        $messageText = match ($type) {
-                            'text' => (string) ($msg['text']['body'] ?? ''),
-                            'button' => (string) ($msg['button']['text'] ?? ''),
-                            'interactive' => (string) ($msg['interactive']['button_reply']['title'] ?? $msg['interactive']['list_reply']['title'] ?? ''),
-                            'audio' => '[Áudio recebido no WhatsApp] Quero fazer um pedido',
-                            'image' => (string) (($msg['image']['caption'] ?? '') ?: '[Imagem recebida no WhatsApp]'),
-                            default => '',
-                        };
+                        $mediaResult = null;
+                        $clientMetadata = [];
 
-                        if (trim($messageText) === '') {
+                        if (in_array($type, ['audio', 'image'], true)) {
+                            $mediaResult = $this->mediaTranscriptionService->processMediaMessage(
+                                $type,
+                                (array) ($msg[$type] ?? []),
+                                StoreSetting::first()
+                            );
+                            $messageText = (string) ($mediaResult['text'] ?? '');
+                            $clientMetadata = [
+                                'media_type' => $type,
+                                'media_id' => $mediaResult['media_id'] ?? null,
+                                'mime_type' => $mediaResult['mime_type'] ?? null,
+                                'transcription_status' => $mediaResult['status'] ?? null,
+                                'transcription_provider' => $mediaResult['provider'] ?? null,
+                            ];
+                        } else {
+                            $messageText = match ($type) {
+                                'text' => (string) ($msg['text']['body'] ?? ''),
+                                'button' => (string) ($msg['button']['text'] ?? ''),
+                                'interactive' => (string) ($msg['interactive']['button_reply']['title'] ?? $msg['interactive']['list_reply']['title'] ?? ''),
+                                default => '',
+                            };
+                        }
+
+                        if ($mediaResult === null && trim($messageText) === '') {
                             continue;
                         }
 
@@ -696,7 +715,11 @@ class AiAgentsController extends Controller
                             ]);
                         }
 
-                        $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText);
+                        if ($mediaResult !== null && ! ($mediaResult['ok'] ?? false)) {
+                            $result = $this->omnichannelService->recordMediaFallback($conversation, $type, $mediaResult);
+                        } else {
+                            $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText, $clientMetadata);
+                        }
 
                         $outboundDelivery = null;
                         $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
@@ -712,7 +735,10 @@ class AiAgentsController extends Controller
 
                         $processedMessages[] = [
                             'wamid' => $wamid,
+                            'type' => $type,
                             'conversation_id' => $conversation->id,
+                            'transcription_status' => $mediaResult['status'] ?? null,
+                            'transcribed_text' => ($mediaResult['ok'] ?? false) ? $messageText : null,
                             'reply' => $result['bot_message']?->content,
                             'order_created_id' => $result['order_created']?->id,
                             'outbound_delivery' => $outboundDelivery,

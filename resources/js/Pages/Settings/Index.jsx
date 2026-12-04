@@ -830,6 +830,7 @@ function TabIntegracoes({ settings }) {
         store_longitude: settings.store_longitude ?? '',
         meta_ads_radius_km: settings.meta_ads_radius_km ?? 5,
         mercadopago_access_token: settings.mercadopago_access_token || '',
+        mercadopago_public_key: settings.mercadopago_public_key || '',
         google_maps_api_key: settings.google_maps_api_key || '',
         delivery_base_fee: settings.delivery_base_fee ?? 5,
         delivery_fee_per_km: settings.delivery_fee_per_km ?? 2,
@@ -1095,17 +1096,29 @@ function TabIntegracoes({ settings }) {
             id: 'mercadopago',
             key: 'mercadopago_access_token',
             name: 'Mercado Pago PIX & Cartão',
-            desc: 'Aceite pagamentos via Pix dinâmico online com baixa automática no KDS.',
+            desc: 'Aceite pagamentos via PIX dinâmico e Cartão de Crédito/Débito na conta da própria loja com baixa automática no KDS.',
             icon: '💳',
-            label: 'Access Token',
+            label: 'Access Token (Servidor — PIX e Cartão)',
             placeholder: 'Ex: APP_USR-123456789...',
             testProvider: 'mercadopago',
+            extraFields: (
+                <div className="mb-3">
+                    <Label>Public Key (Frontend — Tokenização de Cartão no Cardápio Digital)</Label>
+                    <input
+                        type="text"
+                        value={data.mercadopago_public_key}
+                        onChange={e => setData('mercadopago_public_key', e.target.value)}
+                        placeholder="Ex: APP_USR-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                        className="w-full bg-surface border border-border-subtle rounded-xl px-4 py-2 text-sm text-white font-mono"
+                    />
+                </div>
+            ),
         },
         {
             id: 'google_maps',
             key: 'google_maps_api_key',
             name: 'Google Maps Distance Matrix & Geocoding',
-            desc: 'Calcule distância real em km, tempo no trânsito, frete por km e envie rotas GPS no WhatsApp do entregador.',
+            desc: 'Calcule distância real em km, tempo no trânsito, frete por km e envie link da rota Google Maps no WhatsApp do entregador.',
             icon: '📍',
             label: 'Google Maps API Key',
             placeholder: 'Ex: AIzaSyB...',

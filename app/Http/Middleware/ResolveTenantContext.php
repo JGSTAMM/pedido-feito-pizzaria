@@ -68,7 +68,10 @@ class ResolveTenantContext
 
         // 2b. Fallback on legacy /menu without slug: bind to flagship tenant if present so /menu never mixes stores
         if (! $this->tenantContext->hasTenant() && $isPublicMenuEndpoint && Schema::hasTable('saas_tenants')) {
-            $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])->first();
+            $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
+                ->orderByRaw("CASE WHEN slug = 'sresralucchese' THEN 0 ELSE 1 END")
+                ->orderBy('created_at')
+                ->first();
             if ($flagship) {
                 $this->tenantContext->set($flagship);
             }
@@ -91,7 +94,10 @@ class ResolveTenantContext
                     }
 
                     if (! $this->tenantContext->hasTenant() && ! $request->is('saas-admin*') && Schema::hasTable('saas_tenants')) {
-                        $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])->first();
+                        $flagship = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
+                ->orderByRaw("CASE WHEN slug = 'sresralucchese' THEN 0 ELSE 1 END")
+                ->orderBy('created_at')
+                ->first();
                         if ($flagship) {
                             $this->tenantContext->set($flagship);
                         }

@@ -21,17 +21,17 @@ const INTEGRATION_CARDS = [
         slug: 'cardapio-digital',
     },
     {
-        name: 'iFood & 99Food',
+        name: 'iFood (API Oficial) & 99Food/Rappi (Webhook)',
         category: 'Marketplaces',
         icon: '🍔',
-        desc: 'Receba pedidos de múltiplas vitrines mantendo seu canal próprio com 0% de comissão em destaque.',
+        desc: 'Polling OAuth2 nativo para iFood e endpoint webhook integrável para 99Food/Rappi mantendo seu canal próprio com 0% de comissão em destaque.',
         slug: 'cupons-inteligentes',
     },
     {
-        name: 'Google Maps & WhatsApp GPS',
+        name: 'Google Maps & Despacho WhatsApp',
         category: 'Logística de Motoboys',
         icon: '📍',
-        desc: 'Cálculo de taxa exata por bairro e despacho em 1 clique enviando endereço e mapa para o entregador.',
+        desc: 'Cálculo de taxa por bairro ou km (Google Maps) e despacho em 1 clique enviando resumo + link da rota Google Maps no WhatsApp do entregador.',
         slug: 'gestor-pedidos',
     },
     {
@@ -65,7 +65,7 @@ export default function Integrations({ seo = null }) {
                             <span className="font-editorial italic text-[#7C3AED]">já usa.</span>
                         </h1>
                         <p className="text-base text-black/70 dark:text-slate-300 leading-relaxed">
-                            WhatsApp, pagamentos PIX instantâneos, marketplaces, motoboys GPS, pixel de anúncios e impressoras térmicas falando a mesma língua dentro do Pedido Feito 2.0.
+                            WhatsApp, pagamentos PIX/Cartão, iFood API + webhooks, despacho de motoboys com rota Google Maps, pixel de anúncios e impressoras térmicas não fiscais ESC/POS no Pedido Feito 2.0.
                         </p>
                         <ul className="space-y-2 text-sm text-black/80 dark:text-slate-200">
                             <li>✓ Zero retrabalho digitando pedido de outro app no caixa</li>

@@ -99,6 +99,11 @@ export default function SubscriptionBlocked({
                                 R$ {Number(invoice?.amount || tenant.monthly_fee || 0).toFixed(2).replace('.', ',')}
                             </span>
                         </div>
+                        {invoice?.notes && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                                {invoice.notes}
+                            </p>
+                        )}
                     </div>
 
                     {pixData?.qr_code && (

@@ -114,7 +114,7 @@ export default function Plans({ seo = null }) {
                                 <td className="px-5 py-3">Manual / suscetível a erros</td>
                             </tr>
                             <tr>
-                                <td className="px-5 py-3 font-semibold">Cupons, Cashback &amp; Motoboys GPS</td>
+                                <td className="px-5 py-3 font-semibold">Cupons, Cashback &amp; Despacho Motoboys (Maps)</td>
                                 <td className="px-5 py-3 font-bold text-emerald-600">Tudo integrado no painel</td>
                                 <td className="px-5 py-3">Base de clientes bloqueada</td>
                                 <td className="px-5 py-3">Sem CRM ou rota WhatsApp</td>

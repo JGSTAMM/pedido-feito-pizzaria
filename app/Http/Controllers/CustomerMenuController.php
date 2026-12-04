@@ -6,6 +6,7 @@ use App\Models\AdCampaign;
 use App\Models\Order;
 use App\Models\PartnerRestaurant;
 use App\Models\SaasTenant;
+use App\Models\StoreSetting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
@@ -134,9 +135,12 @@ class CustomerMenuController extends Controller
 
     public function checkout(Request $request): Response
     {
+        $storeSetting = StoreSetting::first();
+
         return Inertia::render('CustomerMenu/Checkout', [
             'checkoutEndpoint' => '/api/online-orders',
             'prefilledTableCode' => $request->query('table') ?: $request->query('mesa'),
+            'mercadoPagoPublicKey' => $storeSetting?->mercadopago_public_key ?: config('services.mercadopago.public_key'),
         ]);
     }
 

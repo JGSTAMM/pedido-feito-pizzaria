@@ -22,10 +22,13 @@ O **Pedido Feito 2.0** é uma plataforma SaaS completa para restaurantes, pizzar
 - Cada estabelecimento possui URL exclusiva em `https://www.pedidofeito.tech/{slug}` (exemplo oficial ao vivo: `https://www.pedidofeito.tech/sresralucchese`).
 - Isolamento total por restaurante (`saas_tenant_id`): cardápio, preços, bairros/taxas de entrega, cupons, pedidos, caixa, canais WebSocket em tempo real e token exclusivo do Agente de Impressão ESC/POS (Windows e Linux, USB ou TCP/IP 58mm/80mm).
 
-## 4. Integrações Nativas
-- **Pagamentos**: Mercado Pago PIX dinâmico instantâneo com confirmação automática via webhook e cartão online.
-- **Mensageria**: WhatsApp Cloud API (Coexy / Meta), Instagram Direct, Facebook Messenger e Google Business Messages.
-- **Marketplaces**: Importação e sincronização de status com iFood Merchant API v1.0 e webhook para marketplaces.
+## 4. Integrações Nativas & Escopo v2.0
+- **Pagamentos**: Mercado Pago PIX dinâmico instantâneo com confirmação automática via webhook e cartão online (com Public Key e Access Token configuráveis por restaurante).
+- **Mensageria & IA**: WhatsApp Cloud API (Coexy / Meta) com suporte a texto, transcrição de áudio e leitura de imagens via Gemini/OpenAI (ou fallback amigável), Instagram Direct, Facebook Messenger e Google Business Messages.
+- **Marketplaces**: Importação e sincronização oficial via OAuth2 + polling com iFood Merchant API v1.0 e endpoint webhook integrável para 99Food e Rappi.
+- **Motoboys & Logística**: Despacho em 1 clique no WhatsApp do entregador com resumo do pedido e link da rota no Google Maps (sem rastreamento GPS ao vivo em tempo real).
+- **Redes Sociais**: Criação e publicação de artes estáticas + legendas para Feed, Stories, Google Meu Negócio e TikTok (Reels em vídeo `.mp4` apenas quando fornecida URL externa de vídeo).
+- **Impressão & Fiscal**: Impressoras térmicas não fiscais ESC/POS 58mm/80mm (USB e TCP/IP). Emissão fiscal NFC-e/SEFAZ fora do escopo da v2.0 (prevista para versões futuras).
 - **Analytics & Tráfego**: Google Analytics 4 (GA4), Google Search Console, Meta Pixel e Meta Conversions API (CAPI).
 
 ## 5. Modelo de Preço (Plano Único)

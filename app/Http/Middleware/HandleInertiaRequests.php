@@ -139,6 +139,7 @@ class HandleInertiaRequests extends Middleware
                 'whatsapp_ai_agent_name' => $storeSetting->whatsapp_ai_agent_name ?? 'Bia',
                 'whatsapp_ai_greeting' => $storeSetting->whatsapp_ai_greeting,
                 'meta_pixel_id' => $storeSetting->meta_pixel_id ?: config('services.meta.pixel_id'),
+                'mercadopago_public_key' => $storeSetting->mercadopago_public_key ?: config('services.mercadopago.public_key'),
             ] : null,
             'referralStats' => $user ? (function () use ($user): array {
                 $prefix = mb_strtoupper(mb_substr((string) ($user->name ?? 'STOR'), 0, 4, 'UTF-8'), 'UTF-8');

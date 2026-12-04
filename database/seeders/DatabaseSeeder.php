@@ -129,29 +129,30 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
-        // ── Link Official Partner as Initial Active SaaS Client ──
-        $flagshipTenant = null;
-        if ($fullPlan) {
-            $flagshipTenant = SaasTenant::firstOrCreate(
-                ['slug' => 'sr-sra-lucchese-pizzaria'],
-                [
-                    'restaurant_name' => 'Sr. & Sra. Lucchese Pizzaria',
-                    'segment' => 'Pizzaria Artesanal',
-                    'city' => 'Torres',
-                    'state' => 'RS',
-                    'menu_url' => '/sresralucchese',
-                    'owner_name' => 'Sr. & Sra. Lucchese',
-                    'owner_email' => 'contato@pedidofeito.tech',
-                    'partner_restaurant_id' => $partner->id,
-                    'saas_plan_id' => $fullPlan->id,
-                    'monthly_fee' => $fullPlan->monthly_price,
-                    'billing_day' => 10,
-                    'grace_period_days' => 5,
-                    'subscription_status' => 'active',
-                    'started_at' => now()->toDateString(),
-                    'next_due_date' => now()->addMonthNoOverflow()->day(10)->toDateString(),
-                ]
-            );
+        // ── Link Official Partner as Initial Active SaaS Client (idempotent across flagship slug aliases) ──
+        $flagshipTenant = SaasTenant::whereIn('slug', ['sresralucchese', 'sr-sra-lucchese-pizzaria', 'sresralucchesepizzaria'])
+            ->orderBy('created_at')
+            ->first();
+
+        if (! $flagshipTenant && $fullPlan) {
+            $flagshipTenant = SaasTenant::create([
+                'slug' => 'sresralucchese',
+                'restaurant_name' => 'Sr. & Sra. Lucchese Pizzaria',
+                'segment' => 'Pizzaria Artesanal',
+                'city' => 'Torres',
+                'state' => 'RS',
+                'menu_url' => '/sresralucchese',
+                'owner_name' => 'Sr. & Sra. Lucchese',
+                'owner_email' => 'contato@pedidofeito.tech',
+                'partner_restaurant_id' => $partner->id,
+                'saas_plan_id' => $fullPlan->id,
+                'monthly_fee' => $fullPlan->monthly_price,
+                'billing_day' => 10,
+                'grace_period_days' => 5,
+                'subscription_status' => 'active',
+                'started_at' => now()->toDateString(),
+                'next_due_date' => now()->addMonthNoOverflow()->day(10)->toDateString(),
+            ]);
         }
 
         if ($flagshipTenant) {

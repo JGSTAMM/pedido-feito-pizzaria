@@ -1,16 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import useI18n from '@/hooks/useI18n';
 
-const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail }) => {
+const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mercadoPagoPublicKey = '' }) => {
     const { t } = useI18n();
     const cardFormRef = useRef(null);
     const mountedRef = useRef(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState(null);
 
+    const resolvedPublicKey = String(mercadoPagoPublicKey || import.meta.env.VITE_MERCADOPAGO_PUBLIC_KEY || '').trim();
+
     useEffect(() => {
         const scriptId = 'mercadopago-sdk-js';
         let isCancelled = false;
+        setError(null);
+        setIsLoading(true);
 
         const initCardForm = () => {
             if (isCancelled) return;
@@ -21,10 +25,9 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail }) =
                 return;
             }
 
-            const publicKey = import.meta.env.VITE_MERCADOPAGO_PUBLIC_KEY;
+            const publicKey = resolvedPublicKey;
             if (!publicKey) {
-                console.error('Mercado Pago Public Key missing in .env');
-                setError(t('digital_menu.checkout.card_form.sdk_error'));
+                setError('Pagamento com cartão online ainda não foi configurado por esta loja. Utilize PIX ou pagamento na entrega.');
                 setIsLoading(false);
                 return;
             }
@@ -161,7 +164,7 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail }) =
             mountedRef.current = false;
             delete window.submitMPCardForm;
         };
-    }, []);
+    }, [resolvedPublicKey]);
 
     // Expose global submit trigger
     useEffect(() => {
