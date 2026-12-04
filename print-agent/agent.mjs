@@ -475,7 +475,13 @@ async function pollOnce(config, installedPrinters) {
     }
 
     if (!response.ok) {
-        log(`Servidor retornou status HTTP ${response.status}`, 'WARN');
+        log(`Servidor retornou status HTTP ${response.status} em ${response.url || pollUrl}`, 'WARN');
+        return;
+    }
+
+    const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+        log(`Resposta inválida do servidor (${contentType || 'sem content-type'}) em ${response.url || pollUrl}. Verifique server_url no config.json.`, 'ERROR');
         return;
     }
 
