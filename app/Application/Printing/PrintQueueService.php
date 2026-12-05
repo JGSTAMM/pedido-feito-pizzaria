@@ -30,9 +30,12 @@ class PrintQueueService
             }
         }
 
-        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table']);
+        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table', 'neighborhood', 'payments']);
 
+        $isOnline = OrderPrintPresenter::isOnlineOrder($order);
         $kitchenItems = [];
+        $beverageItems = [];
+
         foreach ($order->items as $item) {
             if ($onlyItemIds !== null && ! in_array((string) $item->id, $onlyItemIds, true)) {
                 continue;
@@ -47,9 +50,6 @@ class PrintQueueService
             $category = $item->product?->category;
 
             $isBeverage = OrderItemClassifier::isBeverage($isPizza, $category, $productName, $item->description);
-            if ($isBeverage) {
-                continue; // Beverages never go to kitchen
-            }
 
             $displayTitle = $isPizza
                 ? OrderItemClassifier::formatPizzaTitle($sizeName, $flavorsCount, $item->description)
@@ -64,34 +64,75 @@ class PrintQueueService
                 sizeName: $sizeName
             );
 
-            $kitchenItems[] = [
+            $unitPrice = round((float) $item->unit_price, 2);
+            $quantity = (int) $item->quantity;
+            $subtotal = round((float) ($item->subtotal ?: ($unitPrice * $quantity)), 2);
+
+            $formattedItem = [
                 'id' => $item->id,
-                'quantity' => (int) $item->quantity,
+                'quantity' => $quantity,
                 'name' => $displayTitle,
                 'is_pizza' => $isPizza,
+                'is_beverage' => $isBeverage,
                 'size_name' => $sizeName,
                 'flavor_names' => $flavorNames,
+                'unit_price' => $unitPrice,
+                'subtotal' => $subtotal,
                 'notes' => $notes,
             ];
+
+            if ($isBeverage) {
+                if ($isOnline) {
+                    $beverageItems[] = $formattedItem;
+                }
+
+                continue; // Beverages never go to kitchen on table/salon orders
+            }
+
+            $kitchenItems[] = $formattedItem;
         }
 
-        // If order has no kitchen items (e.g. only beverages), skip kitchen printing entirely!
-        if (empty($kitchenItems)) {
+        // Skip printing if no items to print (table/salon beverage-only orders stay silent on kitchen)
+        if (empty($kitchenItems) && (! $isOnline || empty($beverageItems))) {
             return null;
         }
 
-        $tableName = $order->table?->name ? trim((string) $order->table->name) : 'Balcão';
-        $tableLabel = preg_match('/^mesa\b/i', $tableName) ? strtoupper($tableName) : 'MESA '.strtoupper($tableName);
+        $fulfillmentType = OrderPrintPresenter::resolveFulfillmentType($order);
+        $fulfillmentLabel = OrderPrintPresenter::resolveFulfillmentLabel($order);
+        $paymentInfo = OrderPrintPresenter::resolvePaymentInfo($order);
+        $totals = OrderPrintPresenter::resolveFinancialTotals($order);
+        $deliveryBlock = OrderPrintPresenter::resolveDeliveryBlock($order);
 
         $payload = [
             'type' => 'kitchen',
             'order_id' => $order->id,
             'short_code' => $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5)),
-            'table_name' => $tableLabel,
+            'order_type' => $fulfillmentType,
+            'fulfillment_label' => $fulfillmentLabel,
+            'table_name' => $fulfillmentLabel,
+            'is_online' => $isOnline,
             'customer_name' => $order->customer_name ?: null,
+            'customer_phone' => $order->customer_phone ?: null,
+            'is_paid' => $paymentInfo['is_paid'],
+            'payment_status_label' => $paymentInfo['status_label'],
+            'payment_method_label' => $paymentInfo['method_label'],
+            'payments' => $paymentInfo['payments'],
+            'change_amount' => $paymentInfo['change_amount'],
             'created_at' => $order->created_at ? $order->created_at->format('H:i:s') : now()->format('H:i:s'),
             'date' => $order->created_at ? $order->created_at->format('d/m/Y') : now()->format('d/m/Y'),
             'items' => $kitchenItems,
+            'beverages' => $beverageItems,
+            'subtotal' => $totals['subtotal'],
+            'delivery_fee' => $totals['delivery_fee'],
+            'service_fee' => $totals['service_fee'],
+            'discount' => $totals['discount'],
+            'cashback_used' => $totals['cashback_used'],
+            'total' => $totals['total'],
+            'order_notes' => $order->notes ? trim((string) $order->notes) : null,
+            'delivery' => $deliveryBlock,
+            'delivery_address' => $deliveryBlock['address'] ?? null,
+            'delivery_complement' => $deliveryBlock['complement'] ?? null,
+            'neighborhood' => $deliveryBlock['neighborhood'] ?? null,
         ];
 
         return PrintJob::create([
@@ -151,40 +192,44 @@ class PrintQueueService
 
     public function enqueueOrderBill(Order $order, ?float $overrideDiscount = null): PrintJob
     {
-        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table']);
+        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table', 'neighborhood', 'payments']);
 
         $store = StoreSetting::first();
-        $subtotal = (float) $order->total_amount;
-        $deliveryFee = (float) $order->delivery_fee;
-        $serviceFee = round(($order->service_fee_amount ?? 0) / 100, 2);
-        $discount = $overrideDiscount !== null
-            ? max(0.0, round($overrideDiscount, 2))
-            : round(($order->discount_amount ?? 0) / 100, 2);
-        $totalAmount = max(0.0, round($subtotal + $deliveryFee + $serviceFee - $discount, 2));
-
-        $tableName = $order->table?->name
-            ? (preg_match('/^mesa\b/i', trim((string) $order->table->name))
-                ? strtoupper(trim((string) $order->table->name))
-                : 'MESA '.strtoupper(trim((string) $order->table->name)))
-            : ($order->type === 'delivery' ? 'DELIVERY' : 'BALCAO / RETIRADA');
+        $fulfillmentType = OrderPrintPresenter::resolveFulfillmentType($order);
+        $fulfillmentLabel = OrderPrintPresenter::resolveFulfillmentLabel($order);
+        $paymentInfo = OrderPrintPresenter::resolvePaymentInfo($order);
+        $totals = OrderPrintPresenter::resolveFinancialTotals($order, $overrideDiscount);
+        $deliveryBlock = OrderPrintPresenter::resolveDeliveryBlock($order);
 
         $payload = array_merge($this->buildStoreBillHeader($store), [
             'type' => 'bill',
             'order_id' => $order->id,
             'table_id' => $order->table_id,
-            'table_name' => $tableName,
+            'order_type' => $fulfillmentType,
+            'fulfillment_label' => $fulfillmentLabel,
+            'table_name' => $fulfillmentLabel,
+            'is_online' => OrderPrintPresenter::isOnlineOrder($order),
             'customer_name' => $order->customer_name ?: null,
             'customer_phone' => $order->customer_phone ?: null,
-            'delivery_address' => $order->delivery_address ?: null,
+            'is_paid' => $paymentInfo['is_paid'],
+            'payment_status_label' => $paymentInfo['status_label'],
+            'payment_method_label' => $paymentInfo['method_label'],
+            'payments' => $paymentInfo['payments'],
+            'change_amount' => $paymentInfo['change_amount'],
+            'delivery' => $deliveryBlock,
+            'delivery_address' => $deliveryBlock['address'] ?? null,
+            'delivery_complement' => $deliveryBlock['complement'] ?? null,
+            'neighborhood' => $deliveryBlock['neighborhood'] ?? null,
             'short_code' => $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5)),
             'date' => now()->format('d/m/Y'),
             'time' => now()->format('H:i:s'),
             'items' => $this->formatBillItems([$order]),
-            'subtotal' => $subtotal,
-            'delivery_fee' => $deliveryFee,
-            'service_fee' => $serviceFee,
-            'discount' => $discount,
-            'total' => $totalAmount,
+            'subtotal' => $totals['subtotal'],
+            'delivery_fee' => $totals['delivery_fee'],
+            'service_fee' => $totals['service_fee'],
+            'discount' => $totals['discount'],
+            'cashback_used' => $totals['cashback_used'],
+            'total' => $totals['total'],
             'is_order_bill' => true,
             'notes' => $order->notes ? trim((string) $order->notes) : null,
         ]);
@@ -320,32 +365,49 @@ class PrintQueueService
             return null;
         }
 
-        $tableName = $order->table?->name ? trim((string) $order->table->name) : '';
-        $tableLabel = $tableName !== ''
-            ? (preg_match('/^mesa\b/i', $tableName) ? strtoupper($tableName) : 'MESA '.strtoupper($tableName))
-            : ($order->type === 'delivery' ? 'DELIVERY' : 'BALCÃO / RETIRADA');
+        $fulfillmentType = OrderPrintPresenter::resolveFulfillmentType($order);
+        $fulfillmentLabel = OrderPrintPresenter::resolveFulfillmentLabel($order);
+        $paymentInfo = OrderPrintPresenter::resolvePaymentInfo($order);
+        $totals = OrderPrintPresenter::resolveFinancialTotals($order);
+        $deliveryBlock = OrderPrintPresenter::resolveDeliveryBlock($order);
 
         $payload = [
             'type' => 'bill',
+            'order_id' => $order->id,
             'store_name' => $store?->store_name ?: 'PEDIDO FEITO',
             'store_header_1' => $store?->receipt_header_1 ?: $store?->store_name ?: 'PEDIDO FEITO',
             'store_header_2' => $store?->receipt_header_2 ?: null,
             'cnpj' => ($store?->receipt_show_cnpj && $store?->cnpj) ? $store->cnpj : null,
             'footer_msg' => $store?->receipt_footer ?: null,
             'table_id' => $order->table_id,
-            'table_name' => $tableLabel,
+            'order_type' => $fulfillmentType,
+            'fulfillment_label' => $fulfillmentLabel,
+            'table_name' => $fulfillmentLabel,
+            'is_online' => OrderPrintPresenter::isOnlineOrder($order),
             'customer_name' => $order->customer_name ?: null,
             'customer_phone' => $order->customer_phone ?: null,
-            'delivery_address' => $order->delivery_address ?: null,
-            'delivery_complement' => $order->delivery_complement ?: null,
-            'neighborhood' => $order->neighborhood?->name ?? $order->custom_neighborhood ?? null,
-            'delivery_fee' => (float) ($order->delivery_fee ?? 0),
-            'discount_amount' => ((float) ($order->discount_amount ?? 0)) / 100,
+            'is_paid' => $paymentInfo['is_paid'],
+            'payment_status_label' => $paymentInfo['status_label'],
+            'payment_method_label' => $paymentInfo['method_label'],
+            'payments' => $paymentInfo['payments'],
+            'change_amount' => $paymentInfo['change_amount'],
+            'delivery' => $deliveryBlock,
+            'delivery_address' => $deliveryBlock['address'] ?? null,
+            'delivery_complement' => $deliveryBlock['complement'] ?? null,
+            'neighborhood' => $deliveryBlock['neighborhood'] ?? null,
+            'subtotal' => $totals['subtotal'],
+            'delivery_fee' => $totals['delivery_fee'],
+            'service_fee' => $totals['service_fee'],
+            'discount' => $totals['discount'],
+            'discount_amount' => $totals['discount'],
+            'cashback_used' => $totals['cashback_used'],
             'short_code' => $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5)),
             'date' => $order->created_at ? $order->created_at->format('d/m/Y') : now()->format('d/m/Y'),
             'time' => $order->created_at ? $order->created_at->format('H:i:s') : now()->format('H:i:s'),
             'items' => $receiptItems,
-            'total' => (float) $order->total_amount,
+            'total' => $totals['total'],
+            'is_order_bill' => true,
+            'notes' => $order->notes ? trim((string) $order->notes) : null,
         ];
 
         return PrintJob::create([

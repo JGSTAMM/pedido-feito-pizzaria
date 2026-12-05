@@ -367,6 +367,7 @@ class FloorController extends Controller
                 $order = Order::create([
                     'status' => $hasKitchenItems ? 'pending' : 'delivered',
                     'type' => 'dine_in',
+                    'source_channel' => 'salon',
                     'total_amount' => $totalAmount,
                     'customer_name' => $customerTableLabel,
                     'table_id' => $table->id,

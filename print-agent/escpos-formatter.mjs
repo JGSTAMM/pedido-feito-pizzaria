@@ -173,6 +173,133 @@ function shouldShowCustomer(customerName, tableName) {
     return cust !== tbl && cust !== `MESA ${bareTbl}` && cust !== bareTbl;
 }
 
+function formatMoney(value) {
+    return `R$ ${Number(value || 0).toFixed(2).replace('.', ',')}`;
+}
+
+function resolveDeliveryData(payload) {
+    const isDelivery = payload.order_type === 'delivery'
+        || cleanAscii(payload.fulfillment_label || payload.table_name || '').toUpperCase() === 'TELE'
+        || Boolean(payload.delivery?.address || payload.delivery_address);
+
+    if (!isDelivery) return null;
+
+    const address = cleanAscii(payload.delivery?.address || payload.delivery_address || '');
+    const complement = cleanAscii(payload.delivery?.complement || payload.delivery_complement || '');
+    const neighborhood = cleanAscii(payload.delivery?.neighborhood || payload.neighborhood || '');
+
+    if (!address && !complement && !neighborhood) return null;
+
+    return { address, complement, neighborhood };
+}
+
+function appendTotalsSection(chunks, payload, cols, divider, dashDivider, is58, doubleWidthTotal = false) {
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    const beverages = Array.isArray(payload.beverages) ? payload.beverages : [];
+    const computedItemsSum = [...items, ...beverages].reduce((acc, it) => acc + Number(it.subtotal ?? (Number(it.unit_price || 0) * Number(it.quantity || 1))), 0);
+
+    const deliveryFee = Number(payload.delivery_fee || 0);
+    const serviceFee = Number(payload.service_fee || 0);
+    const discount = Number(payload.discount ?? payload.discount_amount ?? 0);
+    const cashbackUsed = Number(payload.cashback_used || 0);
+    const totalVal = payload.total !== undefined && payload.total !== null
+        ? Number(payload.total)
+        : Math.max(0, computedItemsSum + deliveryFee + serviceFee - discount - cashbackUsed);
+    const subtotalVal = payload.subtotal !== undefined && payload.subtotal !== null
+        ? Number(payload.subtotal)
+        : (computedItemsSum > 0 ? computedItemsSum : totalVal);
+
+    if (deliveryFee > 0 || serviceFee > 0 || discount > 0 || cashbackUsed > 0) {
+        chunks.push(CMD.ALIGN_LEFT);
+        pushLine(chunks, padLine('SUBTOTAL', formatMoney(subtotalVal), cols));
+        if (deliveryFee > 0) {
+            pushLine(chunks, padLine('TAXA ENTREGA', formatMoney(deliveryFee), cols));
+        }
+        if (serviceFee > 0) {
+            pushLine(chunks, padLine('TAXA SERVICO', formatMoney(serviceFee), cols));
+        }
+        if (discount > 0) {
+            pushLine(chunks, padLine('DESCONTO', `-${formatMoney(discount)}`, cols));
+        }
+        if (cashbackUsed > 0) {
+            pushLine(chunks, padLine('CASHBACK', `-${formatMoney(cashbackUsed)}`, cols));
+        }
+        pushLine(chunks, dashDivider);
+    }
+
+    chunks.push(CMD.ALIGN_LEFT, doubleWidthTotal ? CMD.MODE_DOUBLE_WH : CMD.MODE_BOLD);
+    pushLine(chunks, padLine('TOTAL', formatMoney(totalVal), doubleWidthTotal ? (is58 ? 16 : 24) : cols));
+    chunks.push(CMD.MODE_NORMAL, CMD.BOLD_OFF);
+    pushLine(chunks, divider);
+}
+
+function appendMotoboyStub(chunks, payload, cols, divider) {
+    const delivery = resolveDeliveryData(payload);
+    if (!delivery) return;
+
+    const shortCode = '#' + cleanAscii(payload.short_code || String(payload.order_id || '').slice(0, 5)).toUpperCase();
+    const totalVal = Number(payload.total || 0);
+    const changeVal = Number(payload.change_amount || 0);
+    const tearLabel = cols <= 32 ? '- - - DESTACAR MOTOBOY - - -' : '- - - - - - DESTACAR MOTOBOY - - - - - -';
+
+    pushText(chunks, '\n');
+    chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON);
+    pushLine(chunks, tearLabel);
+    chunks.push(CMD.ALIGN_LEFT);
+    pushLine(chunks, padLine(`PEDIDO ${shortCode}`, 'TELE', cols));
+    chunks.push(CMD.BOLD_OFF);
+
+    if (payload.customer_name) {
+        for (const line of wrapWithIndent('CLIENTE: ', String(payload.customer_name).toUpperCase(), cols)) {
+            pushLine(chunks, line);
+        }
+    }
+    if (payload.customer_phone) {
+        for (const line of wrapWithIndent('FONE: ', String(payload.customer_phone), cols)) {
+            pushLine(chunks, line);
+        }
+    }
+
+    chunks.push(CMD.BOLD_ON);
+    if (payload.is_paid) {
+        const paidLabel = cleanAscii(payload.payment_status_label || 'PAGO').toUpperCase();
+        for (const line of wrapWithIndent('PGTO: ', paidLabel, cols)) {
+            pushLine(chunks, line);
+        }
+    } else {
+        pushLine(chunks, padLine('COBRAR NA ENTREGA:', formatMoney(totalVal), cols));
+        if (payload.payment_status_label) {
+            for (const line of wrapWithIndent('STATUS: ', String(payload.payment_status_label).toUpperCase(), cols)) {
+                pushLine(chunks, line);
+            }
+        }
+    }
+    chunks.push(CMD.BOLD_OFF);
+
+    if (changeVal > 0) {
+        pushLine(chunks, padLine('TROCO P/:', formatMoney(changeVal), cols));
+    }
+    if (delivery.address) {
+        chunks.push(CMD.BOLD_ON);
+        for (const line of wrapWithIndent('END: ', delivery.address.toUpperCase(), cols)) {
+            pushLine(chunks, line);
+        }
+        chunks.push(CMD.BOLD_OFF);
+    }
+    if (delivery.complement) {
+        for (const line of wrapWithIndent('COMPL: ', delivery.complement.toUpperCase(), cols)) {
+            pushLine(chunks, line);
+        }
+    }
+    if (delivery.neighborhood) {
+        for (const line of wrapWithIndent('BAIRRO: ', delivery.neighborhood.toUpperCase(), cols)) {
+            pushLine(chunks, line);
+        }
+    }
+
+    pushLine(chunks, divider);
+}
+
 /**
  * Format Kitchen Comanda
  */
@@ -190,11 +317,11 @@ export function formatKitchenTicket(payload, paperWidth = '58mm') {
     pushLine(chunks, 'COZINHA');
     chunks.push(CMD.MODE_NORMAL);
 
-    // Short code & Table
+    // Short code & Fulfillment / Table
     const shortCode = '#' + cleanAscii(payload.short_code || String(payload.order_id || '').slice(0, 5)).toUpperCase();
-    const tableName = cleanAscii(payload.table_name || 'BALCAO').toUpperCase();
+    const fulfillmentLabel = cleanAscii(payload.fulfillment_label || payload.table_name || 'BALCAO').toUpperCase();
     chunks.push(CMD.ALIGN_LEFT, CMD.MODE_BOLD);
-    pushLine(chunks, padLine(shortCode, tableName, cols));
+    pushLine(chunks, padLine(shortCode, fulfillmentLabel, cols));
     chunks.push(CMD.MODE_NORMAL);
 
     // Timestamp centered
@@ -204,21 +331,44 @@ export function formatKitchenTicket(payload, paperWidth = '58mm') {
         pushLine(chunks, timeStr);
     }
 
-    // Customer (only if distinct from table name)
-    if (shouldShowCustomer(payload.customer_name, tableName)) {
+    // Customer, Phone, Type & Payment Status block
+    const showCust = shouldShowCustomer(payload.customer_name, fulfillmentLabel);
+    const hasPhone = Boolean(payload.customer_phone);
+    const hasPaymentStatus = Boolean(payload.payment_status_label);
+    const changeVal = Number(payload.change_amount || 0);
+
+    if (payload.is_online || showCust || hasPhone || hasPaymentStatus) {
         chunks.push(CMD.ALIGN_LEFT);
         pushLine(chunks, dashDivider);
         chunks.push(CMD.BOLD_ON);
-        for (const line of wrapWithIndent('CLIENTE: ', String(payload.customer_name).toUpperCase(), cols)) {
-            pushLine(chunks, line);
+        pushLine(chunks, `TIPO: ${fulfillmentLabel}`);
+        if (showCust) {
+            for (const line of wrapWithIndent('CLIENTE: ', String(payload.customer_name).toUpperCase(), cols)) {
+                pushLine(chunks, line);
+            }
         }
         chunks.push(CMD.BOLD_OFF);
+        if (hasPhone) {
+            for (const line of wrapWithIndent('FONE: ', String(payload.customer_phone), cols)) {
+                pushLine(chunks, line);
+            }
+        }
+        if (hasPaymentStatus) {
+            chunks.push(CMD.BOLD_ON);
+            for (const line of wrapWithIndent('STATUS: ', String(payload.payment_status_label).toUpperCase(), cols)) {
+                pushLine(chunks, line);
+            }
+            chunks.push(CMD.BOLD_OFF);
+        }
+        if (changeVal > 0) {
+            pushLine(chunks, padLine('TROCO P/:', formatMoney(changeVal), cols));
+        }
     }
 
     chunks.push(CMD.ALIGN_LEFT);
     pushLine(chunks, divider);
 
-    // Items (Kitchen only)
+    // Items (Kitchen)
     const items = Array.isArray(payload.items) ? payload.items : [];
     for (const item of items) {
         chunks.push(CMD.ALIGN_LEFT, CMD.MODE_DOUBLE_H);
@@ -228,6 +378,13 @@ export function formatKitchenTicket(payload, paperWidth = '58mm') {
             pushLine(chunks, line);
         }
         chunks.push(CMD.MODE_NORMAL, CMD.BOLD_OFF);
+
+        const itemTotal = Number(item.subtotal ?? (Number(item.unit_price || 0) * Number(item.quantity || 1)));
+        if (itemTotal > 0) {
+            chunks.push(CMD.BOLD_ON);
+            pushLine(chunks, padLine('  Valor:', formatMoney(itemTotal), cols));
+            chunks.push(CMD.BOLD_OFF);
+        }
 
         // Flavors
         const flavors = Array.isArray(item.flavor_names) ? item.flavor_names.filter(Boolean) : [];
@@ -274,11 +431,61 @@ export function formatKitchenTicket(payload, paperWidth = '58mm') {
         pushLine(chunks, dashDivider);
     }
 
+    // Online Beverages sub-block (included for Tele / Retirada so expedition & totals match 100%)
+    const beverages = Array.isArray(payload.beverages) ? payload.beverages : [];
+    if (beverages.length > 0) {
+        chunks.push(CMD.ALIGN_LEFT, CMD.BOLD_ON);
+        pushLine(chunks, 'BEBIDAS (CONFERENCIA):');
+        chunks.push(CMD.BOLD_OFF);
+        for (const bev of beverages) {
+            const qtyName = `${bev.quantity || 1}x ${cleanAscii(bev.name || 'BEBIDA').toUpperCase()}`;
+            const bevTotal = formatMoney(bev.subtotal ?? (Number(bev.unit_price || 0) * Number(bev.quantity || 1)));
+            chunks.push(CMD.BOLD_ON);
+            if (qtyName.length + 1 + bevTotal.length <= cols) {
+                pushLine(chunks, padLine(qtyName, bevTotal, cols));
+            } else {
+                for (const line of wrapLines(qtyName, cols)) {
+                    pushLine(chunks, line);
+                }
+                pushLine(chunks, padLine('', bevTotal, cols));
+            }
+            chunks.push(CMD.BOLD_OFF);
+            if (bev.notes) {
+                const cleanNotes = cleanAscii(String(bev.notes).replace(/\|/g, ', '));
+                if (cleanNotes) {
+                    for (const line of wrapWithIndent('  Obs: ', cleanNotes, cols)) {
+                        pushLine(chunks, line);
+                    }
+                }
+            }
+        }
+        pushLine(chunks, dashDivider);
+    }
+
+    // Order-level notes
+    if (payload.order_notes) {
+        const cleanOrderNotes = cleanAscii(String(payload.order_notes).replace(/\|/g, ', '));
+        if (cleanOrderNotes) {
+            chunks.push(CMD.BOLD_ON);
+            for (const line of wrapWithIndent('OBS PEDIDO: ', cleanOrderNotes.toUpperCase(), cols)) {
+                pushLine(chunks, line);
+            }
+            chunks.push(CMD.BOLD_OFF);
+            pushLine(chunks, dashDivider);
+        }
+    }
+
+    // Financial totals on ALL kitchen comandas
+    appendTotalsSection(chunks, payload, cols, divider, dashDivider, is58, false);
+
     // Footer
     chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON);
     pushLine(chunks, 'FIM DO PEDIDO');
     chunks.push(CMD.BOLD_OFF, CMD.ALIGN_LEFT);
     pushLine(chunks, divider);
+
+    // Detachable delivery address stub LAST for motoboy
+    appendMotoboyStub(chunks, payload, cols, divider);
 
     // Paper feed and cut
     pushText(chunks, '\n\n\n\n');
@@ -323,8 +530,8 @@ export function formatBillTicket(payload, paperWidth = '58mm') {
     chunks.push(CMD.ALIGN_LEFT);
     pushLine(chunks, divider);
 
-    // Identification
-    const tableName = cleanAscii(payload.table_name || 'CONFERENCIA').toUpperCase();
+    // Identification (Type, Code, Customer, Phone, Payment Status — Address moved to bottom!)
+    const tableName = cleanAscii(payload.fulfillment_label || payload.table_name || 'CONFERENCIA').toUpperCase();
     const shortCode = '#' + cleanAscii(payload.short_code || '').toUpperCase();
     chunks.push(CMD.BOLD_ON);
     pushLine(chunks, padLine(tableName, shortCode === '#' ? '' : shortCode, cols));
@@ -340,10 +547,15 @@ export function formatBillTicket(payload, paperWidth = '58mm') {
             pushLine(chunks, line);
         }
     }
-    if (payload.delivery_address) {
-        for (const line of wrapWithIndent('End: ', String(payload.delivery_address), cols)) {
+    if (payload.payment_status_label) {
+        chunks.push(CMD.BOLD_ON);
+        for (const line of wrapWithIndent('Status: ', String(payload.payment_status_label).toUpperCase(), cols)) {
             pushLine(chunks, line);
         }
+        chunks.push(CMD.BOLD_OFF);
+    }
+    if (Number(payload.change_amount || 0) > 0) {
+        pushLine(chunks, padLine('Troco p/:', formatMoney(payload.change_amount), cols));
     }
     pushLine(chunks, dashDivider);
 
@@ -358,7 +570,7 @@ export function formatBillTicket(payload, paperWidth = '58mm') {
     for (const item of items) {
         chunks.push(CMD.ALIGN_LEFT);
         const qtyName = `${item.quantity || 1}x ${cleanAscii(item.name || 'ITEM').toUpperCase()}`.replace(/\s+/g, ' ');
-        const total = `R$ ${Number(item.subtotal || 0).toFixed(2).replace('.', ',')}`;
+        const total = formatMoney(item.subtotal ?? (Number(item.unit_price || 0) * Number(item.quantity || 1)));
 
         chunks.push(CMD.BOLD_ON);
         if (qtyName.length + 1 + total.length <= cols) {
@@ -405,34 +617,8 @@ export function formatBillTicket(payload, paperWidth = '58mm') {
 
     pushLine(chunks, divider);
 
-    const deliveryFee = Number(payload.delivery_fee || 0);
-    const serviceFee = Number(payload.service_fee || 0);
-    const discount = Number(payload.discount || 0);
-    const subtotalVal = payload.subtotal !== undefined && payload.subtotal !== null
-        ? Number(payload.subtotal)
-        : Number(payload.total || 0);
-
-    if (deliveryFee > 0 || serviceFee > 0 || discount > 0) {
-        chunks.push(CMD.ALIGN_LEFT);
-        pushLine(chunks, padLine('SUBTOTAL', `R$ ${subtotalVal.toFixed(2).replace('.', ',')}`, cols));
-        if (deliveryFee > 0) {
-            pushLine(chunks, padLine('TAXA ENTREGA', `R$ ${deliveryFee.toFixed(2).replace('.', ',')}`, cols));
-        }
-        if (serviceFee > 0) {
-            pushLine(chunks, padLine('TAXA SERVICO', `R$ ${serviceFee.toFixed(2).replace('.', ',')}`, cols));
-        }
-        if (discount > 0) {
-            pushLine(chunks, padLine('DESCONTO', `-R$ ${discount.toFixed(2).replace('.', ',')}`, cols));
-        }
-        pushLine(chunks, dashDivider);
-    }
-
-    // Grand Total (double width halves line columns)
-    chunks.push(CMD.ALIGN_LEFT, CMD.MODE_DOUBLE_WH);
-    const totalFormatted = `R$ ${Number(payload.total || 0).toFixed(2).replace('.', ',')}`;
-    pushLine(chunks, padLine('TOTAL', totalFormatted, is58 ? 16 : 24));
-    chunks.push(CMD.MODE_NORMAL, CMD.BOLD_OFF);
-    pushLine(chunks, divider);
+    // Totals (double width grand total)
+    appendTotalsSection(chunks, payload, cols, divider, dashDivider, is58, true);
 
     // Footer
     chunks.push(CMD.ALIGN_CENTER, CMD.BOLD_ON);
@@ -446,6 +632,9 @@ export function formatBillTicket(payload, paperWidth = '58mm') {
             pushLine(chunks, line);
         }
     }
+
+    // Detachable delivery address stub LAST for motoboy
+    appendMotoboyStub(chunks, payload, cols, divider);
 
     chunks.push(CMD.ALIGN_LEFT);
     pushText(chunks, '\n\n\n\n');

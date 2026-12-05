@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePage } from '@inertiajs/react';
 import useI18n from '@/hooks/useI18n';
+import { getOrderFulfillmentInfo, getOrderPaymentDisplay } from '@/utils/orderFormatting';
 
 /**
  * Pizza Symbol SVG Component
@@ -47,14 +48,25 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
     const datePart = new Intl.DateTimeFormat(locale).format(new Date());
     const timePart = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date());
 
-    const rawTableName = order.table_name ? String(order.table_name).trim() : '';
-    const tableHeading = rawTableName
-        ? (/^mesa\b/i.test(rawTableName) ? rawTableName.toUpperCase() : `MESA: ${rawTableName.toUpperCase()}`)
-        : (order.type === 'delivery' ? 'PEDIDO DELIVERY' : 'PEDIDO BALCÃO');
-    const resolvedTotal = Number(order.total_amount ?? order.total ?? 0);
+    const fulfillment = getOrderFulfillmentInfo(order);
+    const paymentDisplay = getOrderPaymentDisplay(order);
+    const shortCode = order.short_code || String(order.id).substring(0, 5).toUpperCase();
+    const tableHeading = fulfillment.key === 'salon'
+        ? fulfillment.label
+        : `PEDIDO ${fulfillment.label}`;
+    const isDelivery = fulfillment.key === 'delivery';
+    const hasDeliveryAddress = isDelivery && Boolean(order.delivery_address || order.delivery_complement || order.neighborhood);
+
     const deliveryFee = Number(order.delivery_fee || 0);
     const discountAmount = Number(order.discount_amount || 0);
     const serviceFee = Number(order.service_fee_amount || 0);
+    const cashbackUsed = Number(order.cashback_used || 0);
+    const computedItemsSubtotal = (order.items || []).reduce(
+        (acc, it) => acc + Number(it.total_price ?? it.subtotal ?? (Number(it.unit_price ?? it.price ?? 0) * Number(it.quantity || 1))),
+        0
+    );
+    const subtotalAmount = Number(order.subtotal_amount ?? order.items_subtotal ?? computedItemsSubtotal);
+    const resolvedTotal = Number(order.total_amount ?? order.total ?? Math.max(0, subtotalAmount + deliveryFee + serviceFee - discountAmount - cashbackUsed));
 
     const content = (
         <div
@@ -73,26 +85,25 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
                 <p className="text-[9px] mt-1">{datePart} {timePart}</p>
             </div>
 
-            {/* Order Ident */}
+            {/* Order Ident (Address moved to detachable motoboy footer) */}
             <div className="text-center mb-2">
                 <h3 className={`font-black ${is58mm ? 'text-sm' : 'text-base'}`}>
                     {tableHeading}
                 </h3>
                 <p className="border border-black inline-block px-3 py-0.5 font-black text-sm mt-1">
-                    #{order.short_code || String(order.id).substring(0, 5).toUpperCase()}
+                    #{shortCode}
                 </p>
                 {order.customer_name && (
                     <p className="mt-1 font-bold text-[10px] uppercase break-words">{order.customer_name}</p>
                 )}
                 {order.customer_phone && (
-                    <p className="text-[9px] font-bold">{order.customer_phone}</p>
+                    <p className="text-[9px] font-bold">FONE: {order.customer_phone}</p>
                 )}
-                {order.type === 'delivery' && order.delivery_address && (
-                    <p className="mt-1 text-[9px] font-bold uppercase break-words">
-                        {order.delivery_address}
-                        {order.delivery_complement ? ` (${order.delivery_complement})` : ''}
-                        {order.neighborhood ? ` - ${order.neighborhood}` : ''}
-                    </p>
+                <p className="mt-1 text-[9px] font-black uppercase border border-black px-1.5 py-0.5 inline-block">
+                    {paymentDisplay.label}
+                </p>
+                {paymentDisplay.changeAmount > 0 && (
+                    <p className="text-[9px] font-bold mt-0.5">TROCO P/: {formatCurrency(paymentDisplay.changeAmount)}</p>
                 )}
             </div>
 
@@ -181,6 +192,12 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
 
             {/* Totals */}
             <div className="space-y-1 mb-3">
+                {(deliveryFee > 0 || serviceFee > 0 || discountAmount > 0 || cashbackUsed > 0) && (
+                    <div className="flex justify-between text-[10px] font-bold uppercase">
+                        <span>SUBTOTAL</span>
+                        <span>{formatCurrency(subtotalAmount)}</span>
+                    </div>
+                )}
                 {deliveryFee > 0 && (
                     <div className="flex justify-between text-[10px] font-bold uppercase">
                         <span>TAXA ENTREGA</span>
@@ -199,6 +216,12 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
                         <span>-{formatCurrency(discountAmount)}</span>
                     </div>
                 )}
+                {cashbackUsed > 0 && (
+                    <div className="flex justify-between text-[10px] font-bold uppercase">
+                        <span>CASHBACK</span>
+                        <span>-{formatCurrency(cashbackUsed)}</span>
+                    </div>
+                )}
                 <div className="flex justify-between font-black text-xs uppercase">
                     <span>TOTAL</span>
                     <span>{formatCurrency(resolvedTotal)}</span>
@@ -207,10 +230,46 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
 
             {/* Footer */}
             <div className="text-center text-[9px] mt-3 border-t border-black border-dashed pt-2 pb-1 space-y-1">
-                <p className="font-bold uppercase tracking-wider italic">Conferência de Mesa</p>
+                <p className="font-bold uppercase tracking-wider italic">
+                    {fulfillment.key === 'salon' ? 'Conferência de Mesa' : 'Conferência de Pedido'}
+                </p>
                 <p className="font-bold text-black italic">*** NÃO É DOCUMENTO FISCAL ***</p>
                 {footerMsg && <p className="mt-2 whitespace-pre-wrap leading-tight">{footerMsg}</p>}
             </div>
+
+            {/* Detachable Motoboy Delivery Address Block LAST */}
+            {hasDeliveryAddress && (
+                <div data-testid="motoboy-delivery-stub" className="mt-3 pt-2 border-t-2 border-dashed border-black space-y-0.5 text-left">
+                    <p className="text-center font-black uppercase text-[9px] tracking-wider">
+                        - - - DESTACAR MOTOBOY - - -
+                    </p>
+                    <div className="flex justify-between font-black uppercase text-[10px]">
+                        <span>PEDIDO #{shortCode}</span>
+                        <span>TELE</span>
+                    </div>
+                    {order.customer_name && (
+                        <p className="font-bold uppercase text-[10px] break-words">CLIENTE: {order.customer_name}</p>
+                    )}
+                    {order.customer_phone && (
+                        <p className="font-bold text-[10px]">FONE: {order.customer_phone}</p>
+                    )}
+                    <p className="font-black uppercase text-[10px]">
+                        {paymentDisplay.isPaid ? `PGTO: ${paymentDisplay.label}` : `COBRAR: ${formatCurrency(resolvedTotal)} (${paymentDisplay.label})`}
+                    </p>
+                    {paymentDisplay.changeAmount > 0 && (
+                        <p className="font-bold text-[10px]">TROCO P/: {formatCurrency(paymentDisplay.changeAmount)}</p>
+                    )}
+                    {order.delivery_address && (
+                        <p className="font-black uppercase text-[11px] break-words">END: {order.delivery_address}</p>
+                    )}
+                    {order.delivery_complement && (
+                        <p className="font-bold uppercase text-[10px] break-words">COMPL: {order.delivery_complement}</p>
+                    )}
+                    {order.neighborhood && (
+                        <p className="font-bold uppercase text-[10px] break-words">BAIRRO: {order.neighborhood}</p>
+                    )}
+                </div>
+            )}
 
             <style>
                 {`

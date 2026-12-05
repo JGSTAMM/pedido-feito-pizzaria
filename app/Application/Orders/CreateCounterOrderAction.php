@@ -92,6 +92,7 @@ class CreateCounterOrderAction
                 $order = Order::create([
                     'status' => 'pending',
                     'type' => 'pickup',
+                    'source_channel' => 'pos',
                     'total_amount' => $totalAmount,
                     'discount_amount' => $effectiveDiscountCents,
                     'discount_approved_by' => $effectiveDiscountCents > 0 ? ($validated['discount_approved_by'] ?? null) : null,

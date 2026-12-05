@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application\Orders\CreateCounterOrderAction;
 use App\Application\Orders\OrderActionException;
 use App\Application\Printing\OrderItemClassifier;
+use App\Application\Printing\OrderPrintPresenter;
 use App\Models\CashRegister;
 use App\Models\Order;
 use App\Models\PizzaFlavor;
@@ -190,7 +191,7 @@ class WaiterController extends Controller
                     'total' => max(0.0, round($gross + $serviceFee - $discount, 2)),
                     'discount_amount' => $discount,
                     'table_id' => $o->table_id,
-                    'table_name' => $o->table?->name ?? 'Balcão',
+                    'table_name' => OrderPrintPresenter::resolveUiLabel($o),
                     'created_at' => $o->created_at->format('H:i'),
                     'elapsed_minutes' => (int) $o->created_at->diffInMinutes(now()),
                     'items_count' => $o->items->sum('quantity'),

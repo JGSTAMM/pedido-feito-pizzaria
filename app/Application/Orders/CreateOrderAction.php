@@ -46,6 +46,7 @@ class CreateOrderAction
                 'user_id' => $user->id,
                 'status' => 'preparing',
                 'type' => 'salon',
+                'source_channel' => 'salon',
                 'total_amount' => 0,
             ]);
 

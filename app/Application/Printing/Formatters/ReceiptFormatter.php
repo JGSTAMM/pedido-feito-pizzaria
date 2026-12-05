@@ -2,6 +2,8 @@
 
 namespace App\Application\Printing\Formatters;
 
+use App\Application\Printing\OrderItemClassifier;
+use App\Application\Printing\OrderPrintPresenter;
 use App\Models\Order;
 use Mike42\Escpos\Printer;
 
@@ -33,114 +35,113 @@ class ReceiptFormatter
 
     public function formatKitchenTicket(Printer $printer, Order $order): void
     {
+        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table', 'neighborhood', 'payments']);
+
+        $fulfillmentLabel = OrderPrintPresenter::resolveFulfillmentLabel($order);
+        $paymentInfo = OrderPrintPresenter::resolvePaymentInfo($order);
+        $totals = OrderPrintPresenter::resolveFinancialTotals($order);
+        $deliveryBlock = OrderPrintPresenter::resolveDeliveryBlock($order);
+        $isOnline = OrderPrintPresenter::isOnlineOrder($order);
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+
         // Header
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->setEmphasis(true);
         $printer->setTextSize(2, 2);
-        $printer->text("COMANDA #{$order->id}\n");
+        $printer->text("COMANDA #{$shortCode}\n");
         $printer->setTextSize(1, 1);
         $printer->setEmphasis(false);
         $printer->text(str_repeat('=', $this->paperWidth)."\n");
 
-        // Table/Time info
+        // Fulfillment / Time info
         $printer->setJustification(Printer::JUSTIFY_LEFT);
-        $tableName = $order->table?->name ?? 'Balcão';
         $time = $order->created_at->format('H:i');
-        $printer->text("Mesa: {$tableName}");
-        $printer->text(str_pad($time, $this->paperWidth - strlen("Mesa: {$tableName}"), ' ', STR_PAD_LEFT)."\n");
+        $leftHeader = "Tipo: {$fulfillmentLabel}";
+        $printer->setEmphasis(true);
+        $printer->text($leftHeader.str_pad($time, max(1, $this->paperWidth - mb_strlen($leftHeader)), ' ', STR_PAD_LEFT)."\n");
+        $printer->setEmphasis(false);
 
-        // Delivery info block
-        if ($order->type === 'delivery') {
-            $printer->text(str_repeat('=', $this->paperWidth)."\n");
-            $printer->setJustification(Printer::JUSTIFY_CENTER);
-            $printer->setEmphasis(true);
-            $printer->text("*** DELIVERY ***\n");
-            $printer->setEmphasis(false);
-            $printer->setJustification(Printer::JUSTIFY_LEFT);
+        if ($order->customer_name) {
+            $printer->text('Cliente: '.$this->sanitizeSingleLine($order->customer_name, 80)."\n");
+        }
+        if ($order->customer_phone) {
+            $printer->text('Fone: '.$this->sanitizeSingleLine($order->customer_phone, 40)."\n");
+        }
 
-            if ($order->customer_name) {
-                $printer->text('Cliente: '.$this->sanitizeSingleLine($order->customer_name, 80)."\n");
-            }
-            if ($order->customer_phone) {
-                $printer->text('Fone: '.$this->sanitizeSingleLine($order->customer_phone, 40)."\n");
-            }
-            if ($order->delivery_address) {
-                $printer->text('End: '.$this->sanitizeSingleLine($order->delivery_address, 140)."\n");
-            }
-            if ($order->delivery_complement) {
-                $printer->text('Compl: '.$this->sanitizeSingleLine($order->delivery_complement, 100)."\n");
-            }
-            $order->load('neighborhood');
-            if ($order->neighborhood) {
-                $printer->text('Bairro: '.$this->sanitizeSingleLine($order->neighborhood->name, 80)."\n");
-            }
+        $printer->setEmphasis(true);
+        $printer->text('Status: '.$this->sanitizeSingleLine($paymentInfo['status_label'], 80)."\n");
+        $printer->setEmphasis(false);
 
-            $printer->feed(1);
-
-            // Payment Info on Kitchen Ticket
-            $printer->setEmphasis(true);
-            $printer->text("PAGAMENTO:\n");
-            $printer->setEmphasis(false);
-
-            foreach ($order->payments as $payment) {
-                $method = $this->translatePaymentMethod($payment->method);
-                $amount = number_format($payment->amount, 2, ',', '.');
-                $printer->text("  {$method}: R$ {$amount}\n");
-            }
-            if ($order->change_amount > 0) {
-                $change = number_format($order->change_amount, 2, ',', '.');
-                $printer->text("  Troco p/: R$ {$change}\n");
-            }
-
-            if ($order->delivery_fee > 0) {
-                $fee = number_format($order->delivery_fee, 2, ',', '.');
-                $printer->text("Taxa Entrega: R$ {$fee}\n");
-            }
-
-            $total = number_format($order->total_amount, 2, ',', '.');
-            $printer->setEmphasis(true);
-            $printer->text("TOTAL: R$ {$total}\n");
-            $printer->setEmphasis(false);
+        if ($paymentInfo['change_amount'] > 0) {
+            $change = number_format($paymentInfo['change_amount'], 2, ',', '.');
+            $printer->text("Troco p/: R$ {$change}\n");
         }
 
         $printer->text(str_repeat('-', $this->paperWidth)."\n");
 
-        // Order items
-        $order->load(['items.product', 'items.pizzaSize', 'items.flavors']);
-
+        // Order items (kitchen + online beverages sub-block)
+        $beverageItems = [];
         foreach ($order->items as $item) {
-            $printer->setEmphasis(true);
+            $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true) || $item->pizzaSize !== null;
+            $isBeverage = OrderItemClassifier::isBeverage(
+                $isPizza,
+                $item->product?->category,
+                $item->product?->name,
+                $item->description
+            );
 
-            if ($item->pizzaSize) {
-                $printer->text("{$item->quantity}x Pizza {$item->pizzaSize->name}\n");
-                $printer->setEmphasis(false);
-
-                $flavors = $item->flavors->pluck('name')->join(' / ');
-                if ($flavors) {
-                    $printer->text("   {$flavors}\n");
+            if ($isBeverage) {
+                if ($isOnline) {
+                    $beverageItems[] = $item;
                 }
-            } else {
-                $productName = $item->product?->name ?? 'Item';
-                $printer->text("{$item->quantity}x {$productName}\n");
-                $printer->setEmphasis(false);
+
+                continue;
             }
 
-            if (! empty($item->notes)) {
-                $printer->setEmphasis(true);
-                $printer->text('   OBS: '.$this->sanitizeSingleLine($item->notes, 200)."\n");
-                $printer->setEmphasis(false);
+            $this->printItemLineWithPrice($printer, $item);
+        }
+
+        if ($isOnline && ! empty($beverageItems)) {
+            $printer->text(str_repeat('-', $this->paperWidth)."\n");
+            $printer->setEmphasis(true);
+            $printer->text("BEBIDAS (CONFERENCIA):\n");
+            $printer->setEmphasis(false);
+            foreach ($beverageItems as $bev) {
+                $this->printItemLineWithPrice($printer, $bev);
             }
         }
+
+        if (! empty($order->notes)) {
+            $printer->text(str_repeat('-', $this->paperWidth)."\n");
+            $printer->setEmphasis(true);
+            $printer->text('OBS PEDIDO: '.$this->sanitizeSingleLine($order->notes, 200)."\n");
+            $printer->setEmphasis(false);
+        }
+
+        // Totals on ALL tickets
+        $this->printTotalsBlock($printer, $totals);
 
         // Footer
-        $printer->text(str_repeat('-', $this->paperWidth)."\n");
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->text(now()->format('d/m/Y H:i:s')."\n");
         $printer->text(str_repeat('=', $this->paperWidth)."\n");
+
+        // Detachable delivery stub LAST for motoboy
+        if ($deliveryBlock !== null) {
+            $this->printMotoboyStub($printer, $shortCode, $order, $paymentInfo, $totals, $deliveryBlock);
+        }
     }
 
     public function formatCustomerReceipt(Printer $printer, Order $order): void
     {
+        $order->loadMissing(['items.product', 'items.pizzaSize', 'items.flavors', 'table', 'neighborhood', 'payments']);
+
+        $fulfillmentLabel = OrderPrintPresenter::resolveFulfillmentLabel($order);
+        $paymentInfo = OrderPrintPresenter::resolvePaymentInfo($order);
+        $totals = OrderPrintPresenter::resolveFinancialTotals($order);
+        $deliveryBlock = OrderPrintPresenter::resolveDeliveryBlock($order);
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+
         // Header
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->setEmphasis(true);
@@ -153,97 +154,44 @@ class ReceiptFormatter
 
         // Order info
         $printer->setJustification(Printer::JUSTIFY_LEFT);
-        $printer->text("Pedido: #{$order->id}\n");
+        $printer->text("Pedido: #{$shortCode}\n");
         $printer->text('Data: '.$order->created_at->format('d/m/Y H:i')."\n");
+        $printer->setEmphasis(true);
+        $printer->text("Tipo: {$fulfillmentLabel}\n");
+        $printer->setEmphasis(false);
 
         if ($order->customer_name) {
             $printer->text('Cliente: '.$this->sanitizeSingleLine($order->customer_name, 80)."\n");
         }
-
-        $tableName = $order->table?->name ?? 'Balcão';
-        $printer->text("Mesa: {$tableName}\n");
-
-        if ($order->type === 'delivery') {
-            $printer->text("Tipo: DELIVERY\n");
-            if ($order->customer_phone) {
-                $printer->text('Fone: '.$this->sanitizeSingleLine($order->customer_phone, 40)."\n");
-            }
-            if ($order->delivery_address) {
-                $printer->text('End: '.$this->sanitizeSingleLine($order->delivery_address, 140)."\n");
-            }
-            if ($order->delivery_complement) {
-                $printer->text('Compl: '.$this->sanitizeSingleLine($order->delivery_complement, 100)."\n");
-            }
-            $order->load('neighborhood');
-            if ($order->neighborhood) {
-                $printer->text('Bairro: '.$this->sanitizeSingleLine($order->neighborhood->name, 80)."\n");
-            }
+        if ($order->customer_phone) {
+            $printer->text('Fone: '.$this->sanitizeSingleLine($order->customer_phone, 40)."\n");
         }
+
+        $printer->setEmphasis(true);
+        $printer->text('Status: '.$this->sanitizeSingleLine($paymentInfo['status_label'], 80)."\n");
+        $printer->setEmphasis(false);
 
         $printer->text(str_repeat('-', $this->paperWidth)."\n");
 
         // Items
-        $order->load(['items.product', 'items.pizzaSize', 'items.flavors']);
-
         foreach ($order->items as $item) {
-            if ($item->pizzaSize) {
-                $name = "Pizza {$item->pizzaSize->name}";
-                $flavors = $item->flavors->pluck('name')->join('/');
-                if ($flavors) {
-                    $name .= " ({$flavors})";
-                }
-            } else {
-                $name = $item->product?->name ?? 'Item';
-            }
-
-            $qty = $item->quantity;
-            $price = number_format($item->subtotal, 2, ',', '.');
-
-            $line = "{$qty}x {$name}";
-            $priceStr = "R$ {$price}";
-
-            if (strlen($line) + strlen($priceStr) > $this->paperWidth) {
-                $line = substr($line, 0, $this->paperWidth - strlen($priceStr) - 2).'..';
-            }
-
-            $printer->text($line.str_pad($priceStr, $this->paperWidth - strlen($line), ' ', STR_PAD_LEFT)."\n");
-
-            if (! empty($item->notes)) {
-                $printer->setEmphasis(true);
-                $printer->text('   OBS: '.$this->sanitizeSingleLine($item->notes, 200)."\n");
-                $printer->setEmphasis(false);
-            }
+            $this->printItemLineWithPrice($printer, $item);
         }
 
-        if ($order->type === 'delivery' && $order->delivery_fee > 0) {
-            $feeLine = 'Taxa Entrega:';
-            $feePrice = 'R$ '.number_format($order->delivery_fee, 2, ',', '.');
-            $printer->text($feeLine.str_pad($feePrice, $this->paperWidth - strlen($feeLine), ' ', STR_PAD_LEFT)."\n");
-        }
+        // Totals
+        $this->printTotalsBlock($printer, $totals);
 
-        // Total
-        $printer->text(str_repeat('-', $this->paperWidth)."\n");
-        $printer->setEmphasis(true);
-        $total = number_format($order->total_amount, 2, ',', '.');
-        $totalLine = 'TOTAL:';
-        $totalPrice = "R$ {$total}";
-        $printer->text($totalLine.str_pad($totalPrice, $this->paperWidth - strlen($totalLine), ' ', STR_PAD_LEFT)."\n");
-        $printer->setEmphasis(false);
-
-        // Payment
-        if ($order->payments->count() > 0) {
-            $printer->text(str_repeat('-', $this->paperWidth)."\n");
+        // Payment breakdown
+        if (! empty($paymentInfo['payments'])) {
             $printer->text("Pagamento:\n");
-            foreach ($order->payments as $payment) {
-                $method = $this->translatePaymentMethod($payment->method);
-                $amount = number_format($payment->amount, 2, ',', '.');
-                $printer->text("  {$method}: R$ {$amount}\n");
+            foreach ($paymentInfo['payments'] as $payment) {
+                $amount = number_format($payment['amount'], 2, ',', '.');
+                $printer->text("  {$payment['label']}: R$ {$amount}\n");
             }
-
-            if ($order->change_amount > 0) {
-                $change = number_format($order->change_amount, 2, ',', '.');
-                $printer->text("  Troco: R$ {$change}\n");
-            }
+        }
+        if ($paymentInfo['change_amount'] > 0) {
+            $change = number_format($paymentInfo['change_amount'], 2, ',', '.');
+            $printer->text("  Troco p/: R$ {$change}\n");
         }
 
         // Footer
@@ -251,7 +199,131 @@ class ReceiptFormatter
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->text("Obrigado pela preferencia!\n");
         $printer->text("Volte sempre!\n");
+
+        // Detachable delivery stub LAST for motoboy
+        if ($deliveryBlock !== null) {
+            $this->printMotoboyStub($printer, $shortCode, $order, $paymentInfo, $totals, $deliveryBlock);
+        }
+
         $printer->feed(3);
+    }
+
+    private function printItemLineWithPrice(Printer $printer, $item): void
+    {
+        if ($item->pizzaSize) {
+            $title = "Pizza {$item->pizzaSize->name}";
+        } else {
+            $title = $item->product?->name ?? ($item->description ?: 'Item');
+        }
+
+        $price = number_format((float) ($item->subtotal ?: ((float) $item->unit_price * (int) $item->quantity)), 2, ',', '.');
+        $line = "{$item->quantity}x ".$this->sanitizeSingleLine($title, 80);
+        $priceStr = "R$ {$price}";
+
+        if (mb_strlen($line) + mb_strlen($priceStr) + 1 > $this->paperWidth) {
+            $line = mb_substr($line, 0, max(8, $this->paperWidth - mb_strlen($priceStr) - 3)).'..';
+        }
+
+        $printer->setEmphasis(true);
+        $printer->text($line.str_pad($priceStr, max(1, $this->paperWidth - mb_strlen($line)), ' ', STR_PAD_LEFT)."\n");
+        $printer->setEmphasis(false);
+
+        if ($item->pizzaSize) {
+            $flavors = $item->flavors->pluck('name')->join(' / ');
+            if ($flavors) {
+                $printer->text('   '.$this->sanitizeSingleLine($flavors, 140)."\n");
+            }
+        }
+
+        if (! empty($item->notes)) {
+            $printer->setEmphasis(true);
+            $printer->text('   OBS: '.$this->sanitizeSingleLine($item->notes, 200)."\n");
+            $printer->setEmphasis(false);
+        }
+    }
+
+    /**
+     * @param  array{subtotal: float, delivery_fee: float, service_fee: float, discount: float, cashback_used: float, total: float}  $totals
+     */
+    private function printTotalsBlock(Printer $printer, array $totals): void
+    {
+        $printer->text(str_repeat('-', $this->paperWidth)."\n");
+
+        if ($totals['delivery_fee'] > 0 || $totals['service_fee'] > 0 || $totals['discount'] > 0 || $totals['cashback_used'] > 0) {
+            $this->printKeyValueLine($printer, 'SUBTOTAL:', 'R$ '.number_format($totals['subtotal'], 2, ',', '.'));
+            if ($totals['delivery_fee'] > 0) {
+                $this->printKeyValueLine($printer, 'TAXA ENTREGA:', 'R$ '.number_format($totals['delivery_fee'], 2, ',', '.'));
+            }
+            if ($totals['service_fee'] > 0) {
+                $this->printKeyValueLine($printer, 'TAXA SERVICO:', 'R$ '.number_format($totals['service_fee'], 2, ',', '.'));
+            }
+            if ($totals['discount'] > 0) {
+                $this->printKeyValueLine($printer, 'DESCONTO:', '-R$ '.number_format($totals['discount'], 2, ',', '.'));
+            }
+            if ($totals['cashback_used'] > 0) {
+                $this->printKeyValueLine($printer, 'CASHBACK:', '-R$ '.number_format($totals['cashback_used'], 2, ',', '.'));
+            }
+        }
+
+        $printer->setEmphasis(true);
+        $this->printKeyValueLine($printer, 'TOTAL:', 'R$ '.number_format($totals['total'], 2, ',', '.'));
+        $printer->setEmphasis(false);
+        $printer->text(str_repeat('-', $this->paperWidth)."\n");
+    }
+
+    private function printKeyValueLine(Printer $printer, string $label, string $value): void
+    {
+        $pad = max(1, $this->paperWidth - mb_strlen($label) - mb_strlen($value));
+        $printer->text($label.str_repeat(' ', $pad).$value."\n");
+    }
+
+    /**
+     * @param  array{is_paid: bool, status_label: string, change_amount: float}  $paymentInfo
+     * @param  array{total: float}  $totals
+     * @param  array{address: string|null, complement: string|null, neighborhood: string|null}  $deliveryBlock
+     */
+    private function printMotoboyStub(Printer $printer, string $shortCode, Order $order, array $paymentInfo, array $totals, array $deliveryBlock): void
+    {
+        $printer->feed(1);
+        $printer->setJustification(Printer::JUSTIFY_CENTER);
+        $printer->text("- - - DESTACAR MOTOBOY - - -\n");
+        $printer->setJustification(Printer::JUSTIFY_LEFT);
+        $printer->setEmphasis(true);
+        $printer->text("PEDIDO #{$shortCode} | TELE\n");
+        $printer->setEmphasis(false);
+
+        if ($order->customer_name) {
+            $printer->text('CLIENTE: '.$this->sanitizeSingleLine($order->customer_name, 80)."\n");
+        }
+        if ($order->customer_phone) {
+            $printer->text('FONE: '.$this->sanitizeSingleLine($order->customer_phone, 40)."\n");
+        }
+
+        $printer->setEmphasis(true);
+        if ($paymentInfo['is_paid']) {
+            $printer->text('PGTO: '.$this->sanitizeSingleLine($paymentInfo['status_label'], 80)."\n");
+        } else {
+            $totalFormatted = number_format($totals['total'], 2, ',', '.');
+            $printer->text("COBRAR: R$ {$totalFormatted}\n");
+            $printer->text('STATUS: '.$this->sanitizeSingleLine($paymentInfo['status_label'], 80)."\n");
+        }
+        $printer->setEmphasis(false);
+
+        if ($paymentInfo['change_amount'] > 0) {
+            $change = number_format($paymentInfo['change_amount'], 2, ',', '.');
+            $printer->text("TROCO P/: R$ {$change}\n");
+        }
+        if (! empty($deliveryBlock['address'])) {
+            $printer->text('END: '.$this->sanitizeSingleLine($deliveryBlock['address'], 140)."\n");
+        }
+        if (! empty($deliveryBlock['complement'])) {
+            $printer->text('COMPL: '.$this->sanitizeSingleLine($deliveryBlock['complement'], 100)."\n");
+        }
+        if (! empty($deliveryBlock['neighborhood'])) {
+            $printer->text('BAIRRO: '.$this->sanitizeSingleLine($deliveryBlock['neighborhood'], 80)."\n");
+        }
+
+        $printer->text(str_repeat('=', $this->paperWidth)."\n");
     }
 
     public function formatTestReceipt(Printer $printer, string $printerType): void

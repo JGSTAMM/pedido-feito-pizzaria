@@ -9,6 +9,7 @@ import KitchenReceiptPrint from '@/Components/KitchenReceiptPrint';
 import ReceiptPrint from '@/Components/ReceiptPrint';
 import { useOrderChannel } from '@/hooks/useOrderChannel';
 import useI18n from '@/hooks/useI18n';
+import { getOrderFulfillmentInfo } from '@/utils/orderFormatting';
 
 const getStatusConfig = (t) => ({
     pending: { label: t('orders.status.pending'), color: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25', icon: 'schedule' },
@@ -27,6 +28,7 @@ const getStatusConfig = (t) => ({
 const getTypeConfig = (t) => ({
     pickup: { label: t('orders.types.pickup'), icon: 'storefront' },
     delivery: { label: t('orders.types.delivery'), icon: 'delivery_dining' },
+    counter: { label: t('orders.types.counter') || 'Balcão', icon: 'point_of_sale' },
     salon: { label: t('orders.types.salon'), icon: 'table_bar' },
     dine_in: { label: t('orders.types.dine_in'), icon: 'table_bar' },
 });
@@ -180,7 +182,8 @@ function OrderDetailsModal({
     }, [order]);
     if (!order) return null;
 
-    const typeInfo = typeConfig[order.type] || { label: order.type, icon: 'help' };
+    const fulfillmentInfo = getOrderFulfillmentInfo(order);
+    const typeInfo = typeConfig[fulfillmentInfo.key] || typeConfig[order.type] || { label: fulfillmentInfo.uiLabel, icon: fulfillmentInfo.icon };
     const channelInfo = SOURCE_CHANNEL_LABELS[order.source_channel] || {
         label: String(order.source_channel || 'Canal Próprio').toUpperCase(),
         cls: 'bg-surface-hover text-text-muted border-border-subtle',
@@ -387,9 +390,11 @@ function OrderDetailsModal({
                                 <p className="text-lg font-black text-text-main italic">
                                     {String(order.table_name || '').toUpperCase().startsWith('MESA') ? String(order.table_name).toUpperCase() : `MESA ${order.table_name || ''}`}
                                 </p>
-                            ) : (
-                                <p className="text-base font-black text-text-main uppercase tracking-wide">RETIRADA NO BALCÃO</p>
-                            )}
+                                ) : fulfillmentInfo.key === 'pickup' ? (
+                                    <p className="text-base font-black text-text-main uppercase tracking-wide">RETIRADA</p>
+                                ) : (
+                                    <p className="text-base font-black text-text-main uppercase tracking-wide">BALCÃO</p>
+                                )}
                         </div>
                         {order.notes && (
                             <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-start gap-2">
@@ -1041,7 +1046,7 @@ export default function Index({
                                                                         <span className="material-symbols-outlined text-[15px]">print</span>
                                                                     </button>
                                                                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-muted font-medium">
-                                                                        {order.type === 'delivery' ? 'Delivery' : order.table_name ? `Mesa ${order.table_name}` : 'Retirada'}
+                                                                        {order.ui_type_label || getOrderFulfillmentInfo(order).uiLabel}
                                                                     </span>
                                                                 </div>
                                                             </div>
@@ -1049,7 +1054,7 @@ export default function Index({
                                                             <div>
                                                                 <p className="text-xs font-semibold text-text-main truncate">{order.customer_name}</p>
                                                                 <p className="text-[11px] text-text-muted truncate">
-                                                                    {order.delivery_address || (order.table_name ? `Mesa ${order.table_name}` : 'Retirada no local')}
+                                                                    {order.delivery_address || (order.table_name ? `Mesa ${order.table_name}` : (getOrderFulfillmentInfo(order).key === 'pickup' ? 'Retirada no local' : 'Balcão'))}
                                                                 </p>
                                                                 {previewItems.length > 0 && (
                                                                     <div className="mt-1.5 space-y-0.5 border-t border-border-subtle/60 pt-1.5">
@@ -1167,7 +1172,7 @@ export default function Index({
                                         >
                                             <td className="px-4 py-2.5 text-xs font-bold text-primary font-mono">#{order.short_code}</td>
                                             <td className="px-4 py-2.5 text-xs text-text-main font-medium">{order.customer_name}</td>
-                                            <td className="px-4 py-2.5 text-xs text-text-muted">{order.type}</td>
+                                            <td className="px-4 py-2.5 text-xs text-text-muted font-semibold">{order.ui_type_label || getOrderFulfillmentInfo(order).uiLabel}</td>
                                             <td className="px-4 py-2.5"><StatusBadge status={order.status} statusConfig={statusConfig} /></td>
                                             <td className="px-4 py-2.5 text-xs font-bold text-emerald-500 font-mono">{money(order.total_amount)}</td>
                                             <td className="px-4 py-2.5 text-right text-xs text-purple-600 dark:text-purple-400 font-semibold">Detalhes</td>

@@ -6,6 +6,7 @@ use App\Application\CashRegister\CashRegisterLockService;
 use App\Application\Orders\CancelOrDeleteOrderAction;
 use App\Application\Orders\OrderActionException;
 use App\Application\Printing\OrderItemClassifier;
+use App\Application\Printing\OrderPrintPresenter;
 use App\Application\Printing\PrintQueueService;
 use App\Events\OrderStatusUpdated;
 use App\Models\CashRegister;
@@ -86,11 +87,17 @@ class OrderController extends Controller
                 } else {
                     $isCurrentShift = $finishedAt !== null && $finishedAt->greaterThanOrEqualTo($shiftStart);
                 }
-                $grossTotal = (float) $order->total_amount;
-                $deliveryFee = (float) ($order->delivery_fee ?? 0);
-                $serviceFee = round(($order->service_fee_amount ?? 0) / 100, 2);
-                $discountAmount = round(($order->discount_amount ?? 0) / 100, 2);
-                $netTotal = max(0.0, round($grossTotal + $deliveryFee + $serviceFee - $discountAmount, 2));
+                $totals = OrderPrintPresenter::resolveFinancialTotals($order);
+                $paymentInfo = OrderPrintPresenter::resolvePaymentInfo($order);
+                $fulfillmentType = OrderPrintPresenter::resolveFulfillmentType($order);
+                $fulfillmentLabel = OrderPrintPresenter::resolveFulfillmentLabel($order);
+                $uiTypeLabel = OrderPrintPresenter::resolveUiLabel($order);
+                $isOnlineOrder = OrderPrintPresenter::isOnlineOrder($order);
+                $grossTotal = $totals['subtotal'];
+                $deliveryFee = $totals['delivery_fee'];
+                $serviceFee = $totals['service_fee'];
+                $discountAmount = $totals['discount'];
+                $netTotal = $totals['total'];
 
                 $items = $order->items->map(function ($item) {
                     $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true) || $item->pizzaSize !== null || $item->flavors->isNotEmpty();
@@ -164,7 +171,12 @@ class OrderController extends Controller
                     'short_code' => $order->short_code,
                     'status' => $order->status,
                     'type' => $order->type,
-                    'is_paid' => $order->paid_at !== null || $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED,
+                    'fulfillment_type' => $fulfillmentType,
+                    'fulfillment_label' => $fulfillmentLabel,
+                    'ui_type_label' => $uiTypeLabel,
+                    'is_online' => $isOnlineOrder,
+                    'is_paid' => $paymentInfo['is_paid'],
+                    'payment_status_label' => $paymentInfo['status_label'],
                     'customer_name' => $order->customer_name ?? 'Cliente',
                     'customer_phone' => $order->customer_phone,
                     'payer_email' => $order->payer_email,
@@ -185,7 +197,7 @@ class OrderController extends Controller
                     'courier_name' => $order->courier?->name,
                     'courier_phone' => $order->courier?->phone,
                     'whatsapp_route_url' => $order->courier ? $order->courier->buildWhatsAppRouteUrl($order) : null,
-                    'source_channel' => $order->source_channel ?? ($order->type === 'salon' ? 'salon' : 'digital_menu'),
+                    'source_channel' => $order->source_channel ?? ($order->type === 'salon' ? 'salon' : ($isOnlineOrder ? 'digital_menu' : 'pos')),
                     'utm_campaign' => $order->utm_campaign,
                     'external_order_id' => $order->external_order_id,
                     'scheduled_for' => $order->scheduled_for?->format('d/m H:i'),

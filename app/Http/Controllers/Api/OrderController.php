@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Application\Orders\CreateOrderAction;
 use App\Application\Orders\OrderActionException;
 use App\Application\Orders\PayAndCloseTableAction;
+use App\Application\Printing\OrderPrintPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Table;
@@ -116,7 +117,7 @@ class OrderController extends Controller
             return [
                 'id' => $order->id,
                 'short_code' => $order->short_code,
-                'table_name' => $order->table?->name ?? 'Balcão',
+                'table_name' => OrderPrintPresenter::resolveUiLabel($order),
                 'table_id' => $order->table_id,
                 'status' => $order->status,
                 'total_amount' => $order->total_amount,
@@ -169,7 +170,7 @@ class OrderController extends Controller
                 return [
                     'id' => $order->id,
                     'short_code' => $order->short_code,
-                    'table' => $order->table?->name ?? 'Balcão',
+                    'table' => OrderPrintPresenter::resolveUiLabel($order),
                     'table_id' => $order->table_id,
                     'type' => $order->type,
                     'customer_name' => $order->customer_name,

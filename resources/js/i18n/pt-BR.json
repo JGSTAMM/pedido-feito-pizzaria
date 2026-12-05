@@ -939,7 +939,8 @@
         },
         "types": {
             "pickup": "Retirada",
-            "delivery": "Entrega",
+            "delivery": "Tele",
+            "counter": "Balcão",
             "salon": "Salão",
             "dine_in": "Mesa"
         },
