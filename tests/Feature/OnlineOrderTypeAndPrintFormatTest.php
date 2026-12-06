@@ -273,4 +273,51 @@ class OnlineOrderTypeAndPrintFormatTest extends TestCase
         $this->assertEquals(190.0, (float) $tableJob->payload['items'][0]['subtotal']);
         $this->assertEquals(210.0, (float) $tableJob->payload['total']);
     }
+
+    public function test_online_checkout_supports_multiple_beverage_variations_with_custom_prices_and_observations(): void
+    {
+        $sodaCan = Product::factory()->create([
+            'name' => 'Refrigerante Lata',
+            'category' => 'Bebidas',
+            'price' => 6.00,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+            'variations' => [
+                ['name' => 'Coca cola', 'price' => 6.00],
+                ['name' => 'Sprite', 'price' => 7.50],
+            ],
+        ]);
+
+        $response = $this->postJson('/api/online-orders', [
+            'customer_name' => 'Maria',
+            'customer_phone' => '51999887766',
+            'type' => 'pickup',
+            'payment_method' => 'cash',
+            'items' => [
+                [
+                    'type' => 'product',
+                    'product_id' => $sodaCan->id,
+                    'quantity' => 2,
+                    'notes' => 'Coca cola | Obs: Com gelo e limão',
+                    'description' => 'Refrigerante Lata (Coca cola)',
+                ],
+                [
+                    'type' => 'product',
+                    'product_id' => $sodaCan->id,
+                    'quantity' => 1,
+                    'notes' => 'Sprite | Obs: Com gelo e limão',
+                    'description' => 'Refrigerante Lata (Sprite)',
+                ],
+            ],
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('success', true);
+
+        $order = Order::with('items')->findOrFail($response->json('order_id'));
+        $this->assertCount(2, $order->items);
+        $this->assertEquals(19.50, (float) $order->total_amount); // 2*6.00 + 1*7.50
+        $this->assertEquals(12.00, (float) $order->items[0]->subtotal);
+        $this->assertEquals(7.50, (float) $order->items[1]->subtotal);
+    }
 }

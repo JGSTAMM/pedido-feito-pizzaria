@@ -51,8 +51,10 @@ export default function CartSheet({
                                 {t('digital_menu.cart.empty')}
                             </p>
                         ) : (
-                            items.map((item) => (
-                                <article key={item.id} className="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
+                            items.map((item) => {
+                                const itemKey = item.cartKey || item.id;
+                                return (
+                                <article key={itemKey} className="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
                                     <div className="flex items-start justify-between gap-3">
                                         <div>
                                             <h3 className="text-sm font-semibold text-white sm:text-base">{item.name}</h3>
@@ -69,7 +71,7 @@ export default function CartSheet({
                                         </div>
                                         <button
                                             type="button"
-                                            onClick={() => removeItem(item.id)}
+                                            onClick={() => removeItem(itemKey)}
                                             className="text-xs font-semibold uppercase tracking-wide text-red-300 transition-colors hover:text-red-200"
                                         >
                                             {t('digital_menu.cart.remove_item')}
@@ -79,7 +81,7 @@ export default function CartSheet({
                                     <div className="mt-4 flex items-center gap-2">
                                         <button
                                             type="button"
-                                            onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                                            onClick={() => updateQuantity(itemKey, item.quantity - 1)}
                                             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-base font-bold text-white transition-colors hover:bg-white/[0.1]"
                                         >
                                             {t('digital_menu.cart.decrease_quantity')}
@@ -87,14 +89,15 @@ export default function CartSheet({
                                         <span className="min-w-8 text-center text-sm font-bold text-white">{item.quantity}</span>
                                         <button
                                             type="button"
-                                            onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                                            onClick={() => updateQuantity(itemKey, item.quantity + 1)}
                                             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-base font-bold text-white transition-colors hover:bg-white/[0.1]"
                                         >
                                             {t('digital_menu.cart.increase_quantity')}
                                         </button>
                                     </div>
                                 </article>
-                            ))
+                                );
+                            })
                         )}
                     </div>
 

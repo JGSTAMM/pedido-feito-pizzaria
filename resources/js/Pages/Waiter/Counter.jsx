@@ -39,6 +39,7 @@ export default function Counter({
     const [productToVariate, setProductToVariate] = useState(null);
     const [selectedQuickItem, setSelectedQuickItem] = useState(null);
     const [quickObservation, setQuickObservation] = useState('');
+    const [quickQuantity, setQuickQuantity] = useState(1);
 
     // Checkout sheet state
     const [customerName, setCustomerName] = useState('');
@@ -116,17 +117,19 @@ export default function Counter({
 
         setSelectedQuickItem(item);
         setQuickObservation('');
+        setQuickQuantity(1);
     };
 
     const confirmQuickItem = () => {
         if (!selectedQuickItem) return;
         const obs = quickObservation.trim();
+        const qtyToAdd = Math.max(1, Number(quickQuantity || 1));
         const key = `${selectedQuickItem.type}_${selectedQuickItem.id}_${obs || 'plain'}`;
 
         setCart((prev) => {
             const existing = prev.find((c) => c.key === key);
             if (existing) {
-                return prev.map((c) => (c.key === key ? { ...c, quantity: c.quantity + 1 } : c));
+                return prev.map((c) => (c.key === key ? { ...c, quantity: c.quantity + qtyToAdd } : c));
             }
             return [
                 ...prev,
@@ -136,7 +139,7 @@ export default function Counter({
                     type: selectedQuickItem.type,
                     name: selectedQuickItem.name,
                     price: Number(selectedQuickItem.price),
-                    quantity: 1,
+                    quantity: qtyToAdd,
                     category: selectedQuickItem.category,
                     observation: obs || null,
                 },
@@ -145,31 +148,48 @@ export default function Counter({
 
         setSelectedQuickItem(null);
         setQuickObservation('');
+        setQuickQuantity(1);
     };
 
-    const handleVariationConfirm = (product, variation, extraObs = '') => {
-        const variationNote = variation.name;
-        const key = `${product.type}_${product.id}_var_${variation.name}`;
+    const handleVariationConfirm = (product, selections, extraObs = '') => {
+        const normalizedSelections = Array.isArray(selections)
+            ? selections
+            : [{ variation: selections, quantity: 1 }];
+        const cleanObs = extraObs && extraObs.trim() ? extraObs.trim() : '';
 
         setCart((prev) => {
-            const existing = prev.find((c) => c.key === key);
-            if (existing) {
-                return prev.map((c) => (c.key === key ? { ...c, quantity: c.quantity + 1 } : c));
-            }
-            return [
-                ...prev,
-                {
-                    key,
-                    id: product.id,
-                    type: product.type,
-                    name: `${product.name} (${variation.name})`,
-                    price: Number(variation.price),
-                    quantity: 1,
-                    category: product.category,
-                    observation: variationNote,
-                    extraObs: extraObs || null,
-                },
-            ];
+            let nextCart = [...prev];
+
+            normalizedSelections.forEach(({ variation, quantity = 1 }) => {
+                if (!variation) return;
+                const qty = Math.max(1, Number(quantity || 1));
+                const variationNote = cleanObs
+                    ? `${variation.name} | Obs: ${cleanObs}`
+                    : variation.name;
+                const key = `${product.type}_${product.id}_var_${variationNote}`;
+                const existingIndex = nextCart.findIndex((c) => c.key === key);
+
+                if (existingIndex >= 0) {
+                    nextCart[existingIndex] = {
+                        ...nextCart[existingIndex],
+                        quantity: nextCart[existingIndex].quantity + qty,
+                    };
+                } else {
+                    nextCart.push({
+                        key,
+                        id: product.id,
+                        type: product.type,
+                        name: `${product.name} (${variation.name})`,
+                        price: Number(variation.price),
+                        quantity: qty,
+                        category: product.category,
+                        observation: variationNote,
+                        extraObs: cleanObs || null,
+                    });
+                }
+            });
+
+            return nextCart;
         });
 
         setShowVariationModal(false);
@@ -813,9 +833,34 @@ export default function Counter({
                         onClick={(e) => e.stopPropagation()}
                         className="pf-app-shell w-full max-w-md bg-surface-card border border-border-subtle rounded-3xl p-5 space-y-4 shadow-2xl"
                     >
-                        <div>
-                            <h3 className="text-lg font-black text-white">{selectedQuickItem.name}</h3>
-                            <p className="text-emerald-700 dark:text-emerald-400 font-bold text-sm font-mono">{formatBRL(selectedQuickItem.price)}</p>
+                        <div className="flex items-center justify-between gap-3">
+                            <div>
+                                <h3 className="text-lg font-black text-white">{selectedQuickItem.name}</h3>
+                                <p className="text-emerald-700 dark:text-emerald-400 font-bold text-sm font-mono">
+                                    {formatBRL(Number(selectedQuickItem.price || 0) * quickQuantity)}
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 bg-surface border border-border-subtle rounded-xl p-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setQuickQuantity((q) => Math.max(1, q - 1))}
+                                    aria-label="Diminuir quantidade"
+                                    className="size-8 rounded-lg bg-white/5 hover:bg-white/10 text-white font-black flex items-center justify-center cursor-pointer"
+                                >
+                                    <span className="material-symbols-outlined text-[18px]">remove</span>
+                                </button>
+                                <span className="min-w-[24px] text-center text-sm font-black font-mono text-white">
+                                    {quickQuantity}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setQuickQuantity((q) => Math.min(50, q + 1))}
+                                    aria-label="Aumentar quantidade"
+                                    className="pf-keep-white size-8 rounded-lg bg-primary text-white font-black flex items-center justify-center cursor-pointer"
+                                >
+                                    <span className="material-symbols-outlined text-[18px]">add</span>
+                                </button>
+                            </div>
                         </div>
                         <div>
                             <label className="text-xs font-bold text-text-muted block mb-1.5">Observação (Opcional)</label>
@@ -841,7 +886,7 @@ export default function Counter({
                                 onClick={confirmQuickItem}
                                 className="pf-keep-white flex-[2] py-3 rounded-xl bg-primary text-white font-black text-sm"
                             >
-                                Adicionar ao Balcão
+                                {quickQuantity > 1 ? `Adicionar ${quickQuantity}x ao Balcão` : 'Adicionar ao Balcão'}
                             </button>
                         </div>
                     </div>

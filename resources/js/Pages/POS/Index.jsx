@@ -175,30 +175,47 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
         }
     };
 
-    const handleVariationConfirm = (product, variation) => {
-        setCart(prev => {
-            const variationNote = variation.name;
-            const key = `${product.type}_${product.id}_var_${variation.name}`;
-            const existing = prev.find(c => c.key === key);
+    const handleVariationConfirm = (product, selections, observationText = '') => {
+        const normalizedSelections = Array.isArray(selections)
+            ? selections
+            : [{ variation: selections, quantity: 1 }];
+        const cleanObs = observationText && observationText.trim() ? observationText.trim() : '';
 
-            if (existing) {
-                return prev.map(c =>
-                    c.key === key ? { ...c, quantity: c.quantity + 1 } : c
-                );
-            }
+        setCart((prev) => {
+            let nextCart = [...prev];
 
-            return [...prev, {
-                key,
-                id: product.id,
-                type: product.type,
-                name: `${product.name} (${variation.name})`,
-                price: Number(variation.price),
-                quantity: 1,
-                image_url: product.image_url,
-                category: product.category,
-                observation: variationNote,
-            }];
+            normalizedSelections.forEach(({ variation, quantity = 1 }) => {
+                if (!variation) return;
+                const qty = Math.max(1, Number(quantity || 1));
+                const variationNote = cleanObs
+                    ? `${variation.name} | Obs: ${cleanObs}`
+                    : variation.name;
+                const key = `${product.type}_${product.id}_var_${variationNote}`;
+                const existingIndex = nextCart.findIndex((c) => c.key === key);
+
+                if (existingIndex >= 0) {
+                    nextCart[existingIndex] = {
+                        ...nextCart[existingIndex],
+                        quantity: nextCart[existingIndex].quantity + qty,
+                    };
+                } else {
+                    nextCart.push({
+                        key,
+                        id: product.id,
+                        type: product.type,
+                        name: `${product.name} (${variation.name})`,
+                        price: Number(variation.price),
+                        quantity: qty,
+                        image_url: product.image_url,
+                        category: product.category,
+                        observation: variationNote,
+                    });
+                }
+            });
+
+            return nextCart;
         });
+
         setShowVariationModal(false);
         setProductToVariate(null);
     };

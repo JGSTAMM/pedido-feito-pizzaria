@@ -66,9 +66,11 @@ export default function CartDrawer({
                             <p className="text-sm text-gray-400">{t('digital_menu.cart.empty')}</p>
                         ) : (
                             <div className="space-y-4">
-                                {items.map((item) => (
+                                {items.map((item) => {
+                                    const itemKey = item.cartKey || item.id;
+                                    return (
                                     <article
-                                        key={item.id}
+                                        key={itemKey}
                                         className="rounded-xl border border-gray-700 bg-gray-800/80 p-4"
                                     >
                                         <div className="flex items-start justify-between gap-3">
@@ -80,7 +82,7 @@ export default function CartDrawer({
                                             </div>
                                             <button
                                                 type="button"
-                                                onClick={() => removeItem(item.id)}
+                                                onClick={() => removeItem(itemKey)}
                                                 className="text-xs text-red-300 hover:text-red-200 transition-colors"
                                             >
                                                 {t('digital_menu.cart.remove_item')}
@@ -90,7 +92,7 @@ export default function CartDrawer({
                                         <div className="mt-3 flex items-center gap-2">
                                             <button
                                                 type="button"
-                                                onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                                                onClick={() => updateQuantity(itemKey, item.quantity - 1)}
                                                 className="rounded-lg border border-gray-600 px-2.5 py-1.5 text-sm text-gray-200 hover:bg-gray-700 transition-colors"
                                             >
                                                 {t('digital_menu.cart.decrease_quantity')}
@@ -100,14 +102,15 @@ export default function CartDrawer({
                                             </span>
                                             <button
                                                 type="button"
-                                                onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                                                onClick={() => updateQuantity(itemKey, item.quantity + 1)}
                                                 className="rounded-lg border border-gray-600 px-2.5 py-1.5 text-sm text-gray-200 hover:bg-gray-700 transition-colors"
                                             >
                                                 {t('digital_menu.cart.increase_quantity')}
                                             </button>
                                         </div>
                                     </article>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

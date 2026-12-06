@@ -371,6 +371,23 @@ class ProcessOnlineCheckoutAction
             ? (float) $product->promotional_price
             : (float) $product->price;
 
+        $notes = isset($item['notes']) ? trim((string) $item['notes']) : null;
+        $description = isset($item['description']) && trim((string) $item['description']) !== ''
+            ? trim((string) $item['description'])
+            : null;
+
+        if ($notes && ! empty($product->variations)) {
+            $primaryNote = trim(explode('|', $notes)[0]);
+            foreach ($product->variations as $variation) {
+                $varName = trim((string) ($variation['name'] ?? ''));
+                if ($varName !== '' && ($varName === $notes || $varName === $primaryNote)) {
+                    $unitPrice = (float) ($variation['price'] ?? $unitPrice);
+                    $description = $description ?: "{$product->name} ({$varName})";
+                    break;
+                }
+            }
+        }
+
         $subtotal = $unitPrice * $item['quantity'];
 
         OrderItem::create([
@@ -380,8 +397,8 @@ class ProcessOnlineCheckoutAction
             'unit_price' => $unitPrice,
             'subtotal' => $subtotal,
             'type' => 'product',
-            'notes' => $item['notes'] ?? null,
-            'description' => $item['description'] ?? null,
+            'notes' => $notes,
+            'description' => $description,
         ]);
 
         return $subtotal;

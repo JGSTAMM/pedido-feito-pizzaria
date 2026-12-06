@@ -97,9 +97,11 @@ export default function CartPage() {
                 ) : (
                     <div className="space-y-6">
                         <div className="space-y-4">
-                            {items.map((item, index) => (
+                            {items.map((item, index) => {
+                                const itemKey = item.cartKey || item.id;
+                                return (
                                 <div
-                                    key={item.id}
+                                    key={itemKey}
                                     className={`${luccheseMenuTheme.glass} rounded-3xl p-4 flex gap-4 animate-in slide-in-from-bottom-4 duration-300`}
                                     style={{ animationDelay: `${index * 50}ms`, animationFillMode: 'both' }}
                                 >
@@ -115,7 +117,7 @@ export default function CartPage() {
                                         <div className="flex justify-between items-start gap-2">
                                             <h3 className="font-bold text-white leading-tight">{item.name}</h3>
                                             <button
-                                                onClick={() => removeItem(item.id)}
+                                                onClick={() => removeItem(itemKey)}
                                                 className="text-text-muted hover:text-red-400 p-1"
                                                 aria-label={t('digital_menu.cart.remove_item')}
                                             >
@@ -131,7 +133,7 @@ export default function CartPage() {
                                             <div className="flex items-center rounded-full border border-white/10 bg-white/[0.02]">
                                                 <button
                                                     className="flex h-8 w-8 items-center justify-center text-white/70 hover:text-white"
-                                                    onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                                                    onClick={() => updateQuantity(itemKey, item.quantity - 1)}
                                                     aria-label={t('digital_menu.cart.decrease_quantity')}
                                                 >
                                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -139,7 +141,7 @@ export default function CartPage() {
                                                 <span className="w-6 text-center text-xs font-black">{item.quantity}</span>
                                                 <button
                                                     className="flex h-8 w-8 items-center justify-center text-white/70 hover:text-white"
-                                                    onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                                                    onClick={() => updateQuantity(itemKey, item.quantity + 1)}
                                                     aria-label={t('digital_menu.cart.increase_quantity')}
                                                 >
                                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -148,7 +150,8 @@ export default function CartPage() {
                                         </div>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
 
                         <div className={`${luccheseMenuTheme.glass} rounded-3xl p-6 mt-8 space-y-4`}>

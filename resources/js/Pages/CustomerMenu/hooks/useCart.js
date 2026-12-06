@@ -79,22 +79,33 @@ export function useCart() {
         };
     }, []);
 
+    const getCartItemKey = (item) => {
+        if (item.cartKey) return item.cartKey;
+        const baseId = item.product_id ?? item.id;
+        const obs = item.observation ? String(item.observation).trim() : '';
+        return obs ? `${baseId}::${obs}` : String(baseId);
+    };
+
     const addItem = useCallback((product, quantity = 1) => {
         const parsedQuantity = Math.max(1, Math.floor(toNumber(quantity)));
 
         setItems((currentItems) => {
-            const productId = product.id;
+            const productId = product.product_id ?? product.id;
             const isPizza = product.type === 'pizza';
+            const normalizedObs = product.observation ? String(product.observation).trim() : null;
+            const targetKey = isPizza
+                ? (product.cartKey || `pizza::${product.id}::${Date.now()}::${Math.random().toString(36).slice(2, 6)}`)
+                : (product.cartKey || (normalizedObs ? `${productId}::${normalizedObs}` : String(productId)));
 
-            // Regular products merge by id AND observation (for variations)
+            // Regular products merge strictly by product_id AND exact observation (variation)
             const existingItem = !isPizza
-                ? currentItems.find((item) => item.id === productId && item.observation === product.observation)
+                ? currentItems.find((item) => getCartItemKey(item) === targetKey)
                 : null;
 
             if (existingItem) {
                 return currentItems.map((item) =>
-                    item.id === productId
-                        ? { ...item, quantity: item.quantity + parsedQuantity }
+                    getCartItemKey(item) === targetKey
+                        ? { ...item, cartKey: targetKey, product_id: productId, quantity: item.quantity + parsedQuantity }
                         : item
                 );
             }
@@ -103,31 +114,37 @@ export function useCart() {
                 ...currentItems,
                 {
                     ...product,
-                    id: productId,
+                    id: product.id,
+                    product_id: productId,
+                    cartKey: targetKey,
                     name: product.name,
                     price: toNumber(product.price),
                     imageUrl: product.image_url ?? product.imageUrl ?? null,
-                    observation: product.observation ?? null,
+                    observation: normalizedObs,
                     quantity: parsedQuantity,
                 },
             ];
         });
     }, []);
 
-    const removeItem = useCallback((itemId) => {
-        setItems((currentItems) => currentItems.filter((item) => item.id !== itemId));
+    const removeItem = useCallback((itemKeyOrId) => {
+        setItems((currentItems) =>
+            currentItems.filter((item) => getCartItemKey(item) !== itemKeyOrId && item.id !== itemKeyOrId)
+        );
     }, []);
 
-    const updateQuantity = useCallback((itemId, nextQuantity) => {
+    const updateQuantity = useCallback((itemKeyOrId, nextQuantity) => {
         const parsedQuantity = Math.floor(toNumber(nextQuantity));
 
         setItems((currentItems) => {
+            const matches = (item) => getCartItemKey(item) === itemKeyOrId || item.id === itemKeyOrId;
+
             if (parsedQuantity <= 0) {
-                return currentItems.filter((item) => item.id !== itemId);
+                return currentItems.filter((item) => !matches(item));
             }
 
             return currentItems.map((item) =>
-                item.id === itemId ? { ...item, quantity: parsedQuantity } : item
+                matches(item) ? { ...item, quantity: parsedQuantity } : item
             );
         });
     }, []);

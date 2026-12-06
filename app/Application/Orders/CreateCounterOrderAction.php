@@ -214,10 +214,12 @@ class CreateCounterOrderAction
             $observation = $item['observation'] ?? null;
 
             if ($observation && ! empty($product->variations)) {
+                $primaryObs = trim(explode('|', (string) $observation)[0]);
                 foreach ($product->variations as $variation) {
-                    if ($variation['name'] === $observation) {
+                    $varName = trim((string) ($variation['name'] ?? ''));
+                    if ($varName !== '' && ($varName === $observation || $varName === $primaryObs)) {
                         $unitPrice = (float) $variation['price'];
-                        $description = "{$product->name} ({$variation['name']})";
+                        $description = "{$product->name} ({$varName})";
                         break;
                     }
                 }

@@ -89,17 +89,30 @@ export default function CustomerMenu() {
         });
     };
 
-    const handleVariationConfirm = (product, variation, observationText) => {
-        let finalNotes = variation.name;
-        if (observationText && observationText.trim()) {
-            finalNotes = `${finalNotes} | 📝 Obs: ${observationText.trim()}`;
-        }
-        addItem({
-            ...product,
-            name: `${product.name} (${variation.name})`,
-            price: variation.price,
-            observation: finalNotes,
-        }, 1);
+    const handleVariationConfirm = (product, selections, observationText) => {
+        const normalizedSelections = Array.isArray(selections)
+            ? selections
+            : [{ variation: selections, quantity: 1 }];
+
+        const cleanObs = observationText && observationText.trim() ? observationText.trim() : '';
+
+        normalizedSelections.forEach(({ variation, quantity = 1 }) => {
+            if (!variation) return;
+            const qty = Math.max(1, Number(quantity || 1));
+            const finalNotes = cleanObs
+                ? `${variation.name} | 📝 Obs: ${cleanObs}`
+                : variation.name;
+
+            addItem({
+                ...product,
+                product_id: product.id,
+                name: `${product.name} (${variation.name})`,
+                price: Number(variation.price),
+                observation: finalNotes,
+                description: `${product.name} (${variation.name})`,
+            }, qty);
+        });
+
         setVariationProduct(null);
     };
 

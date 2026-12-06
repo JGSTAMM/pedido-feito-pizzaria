@@ -42,7 +42,7 @@ function mapCartItemsToPayload(items) {
 
         return {
             type: isPizza ? 'pizza' : 'product',
-            product_id: isPizza ? undefined : item.id,
+            product_id: isPizza ? undefined : (item.product_id ?? item.id),
             pizza_size_id: isPizza ? (item.pizza_size_id ?? item.pizzaSizeId ?? null) : undefined,
             flavor_ids: isPizza ? flavorIds : undefined,
             border_id: isPizza && item.border_id && item.border_id !== 'none'
