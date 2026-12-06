@@ -14,6 +14,7 @@ use App\Models\Courier;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
+use App\Models\Table;
 use App\Services\IfoodIntegrationService;
 use App\Services\OrderNotificationService;
 use App\Support\TenantContext;
@@ -439,9 +440,8 @@ class OrderController extends Controller
                     throw new OrderActionException('Não é possível receber pagamento manual para pedido cancelado, rejeitado ou aguardando confirmação de gateway online.', 422);
                 }
 
-                $grossTotal = (float) $lockedOrder->total_amount
-                    + (float) $lockedOrder->delivery_fee
-                    + round(($lockedOrder->service_fee_amount ?? 0) / 100, 2);
+                $totals = OrderPrintPresenter::resolveFinancialTotals($lockedOrder);
+                $grossTotal = round($totals['total'] + $totals['discount'], 2);
                 $discountValue = min($grossTotal, round($discountCents / 100, 2));
                 $effectiveDiscountCents = (int) round($discountValue * 100);
                 $payableTotal = max(0.0, round($grossTotal - $discountValue, 2));
@@ -468,7 +468,7 @@ class OrderController extends Controller
 
                 $changeAmount = max(0.0, round($totalPaid - $payableTotal, 2));
                 $previousStatus = (string) $lockedOrder->status;
-                $newStatus = $lockedOrder->status === Order::STATUS_DELIVERED
+                $newStatus = ($lockedOrder->status === Order::STATUS_DELIVERED || $lockedOrder->table_id !== null)
                     ? Order::STATUS_COMPLETED
                     : $previousStatus;
 
@@ -485,6 +485,23 @@ class OrderController extends Controller
                 }
 
                 $lockedOrder->update($updatePayload);
+
+                if ($lockedOrder->table_id !== null) {
+                    $hasOtherActiveOrders = Order::where('table_id', $lockedOrder->table_id)
+                        ->where('id', '!=', $lockedOrder->id)
+                        ->whereNotIn('status', [
+                            Order::STATUS_COMPLETED,
+                            Order::STATUS_PAID,
+                            Order::STATUS_CANCELLED,
+                            Order::STATUS_REJECTED,
+                            Order::STATUS_AWAITING_PAYMENT,
+                        ])
+                        ->exists();
+
+                    if (! $hasOtherActiveOrders) {
+                        Table::where('id', $lockedOrder->table_id)->update(['status' => 'available']);
+                    }
+                }
 
                 Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
 

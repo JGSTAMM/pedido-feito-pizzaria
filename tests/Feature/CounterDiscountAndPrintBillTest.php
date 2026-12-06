@@ -10,6 +10,7 @@ use App\Models\PizzaSize;
 use App\Models\PrintJob;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Models\Table;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -275,5 +276,47 @@ class CounterDiscountAndPrintBillTest extends TestCase
                 ->where('orders.data.0.items.0.flavors_detail.0.fraction', '1/2')
                 ->where('orders.data.0.items.0.flavors_detail.0.name', 'Marguerita')
             );
+    }
+
+    public function test_receive_payment_settles_delivered_table_order_and_frees_table(): void
+    {
+        $table = Table::create([
+            'name' => 'Mesa 2',
+            'status' => 'occupied',
+        ]);
+
+        $order = Order::create([
+            'status' => Order::STATUS_DELIVERED,
+            'type' => 'dine_in',
+            'table_id' => $table->id,
+            'short_code' => '6JUQH',
+            'customer_name' => 'Mesa 2',
+            'total_amount' => 96.00,
+            'paid_at' => null,
+            'cash_register_id' => $this->register->id,
+            'user_id' => $this->cashier->id,
+        ]);
+
+        $response = $this->actingAs($this->cashier)
+            ->postJson("/orders/{$order->id}/pay", [
+                'payments' => [
+                    ['method' => 'pix_balcao', 'amount' => 96.00],
+                ],
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true);
+
+        $order->refresh();
+        $this->assertNotNull($order->paid_at);
+        $this->assertSame(Order::STATUS_COMPLETED, $order->status);
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $order->id,
+            'method' => 'pix_balcao',
+            'amount' => 9600,
+        ]);
+
+        $table->refresh();
+        $this->assertSame('available', $table->status);
     }
 }

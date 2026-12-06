@@ -189,7 +189,7 @@ function OrderDetailsModal({
         cls: 'bg-surface-hover text-text-muted border-border-subtle',
     };
     const canDelete = !['cancelled', 'rejected'].includes(order.status);
-    const canReceivePayment = !order.is_paid && !order.table_name && canDelete;
+    const canReceivePayment = !order.is_paid && canDelete && order.status !== 'awaiting_payment';
 
     const allItems = Array.isArray(order.items) ? order.items : [];
     const beverages = allItems.filter((i) => Boolean(i.is_beverage));

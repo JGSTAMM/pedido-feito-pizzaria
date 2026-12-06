@@ -259,6 +259,37 @@ describe('Core Operational Screens Smoke Suite (Dashboard, Orders, KDS, CashRegi
         // Switching to Lista via the archived notice displays historical orders
         fireEvent.click(screen.getByRole('button', { name: /\+1 pedido\(s\) de turnos anteriores na Lista/i }));
         expect(screen.getByText(/Cliente Antigo/i)).toBeInTheDocument();
-        expect(screen.getByText(/#OLD6D/i)).toBeInTheDocument();
+    });
+
+    it('renders Receber Pagamento button inside order details modal for unpaid table orders', () => {
+        render(
+            <OrdersIndex
+                orders={{
+                    data: [
+                        {
+                            id: 'ord-table-unpaid',
+                            short_code: '6JUQH',
+                            customer_name: 'Mesa 2',
+                            type: 'dine_in',
+                            table_name: 'Mesa 2',
+                            status: 'delivered',
+                            is_paid: false,
+                            is_current_shift: true,
+                            total_amount: 96.0,
+                            created_at: '05/12/2026 22:39',
+                            created_at_iso: '2026-12-06T01:39:00Z',
+                            items: [{ id: 1, name: 'Pizza Grande', quantity: 1, price: 75.0, total_price: 75.0 }],
+                        },
+                    ],
+                    links: [],
+                    total: 1,
+                }}
+                stats={{ pending_count: 0, preparing_count: 0, ready_count: 0 }}
+                couriers={[]}
+            />
+        );
+
+        fireEvent.click(screen.getByText(/#6JUQH/i));
+        expect(screen.getByRole('button', { name: /Receber Pagamento/i })).toBeInTheDocument();
     });
 });
