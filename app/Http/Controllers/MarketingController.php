@@ -821,10 +821,14 @@ class MarketingController extends Controller
             $dispatched = $rulesService->runSmartBroadcastsForCurrentTenant($settings->fresh(), true);
         }
 
+        $runMessage = $dispatched > 0
+            ? "Disparos inteligentes salvos e executados ({$dispatched} envio(s) disparados)."
+            : 'Regras salvas! 0 envios agora (verifique se há clientes elegíveis com Opt-in WhatsApp ativo em Atendimento → Contatos).';
+
         return redirect()->back()->with(
             'success',
             $request->boolean('run_now')
-                ? "Disparos inteligentes salvos e executados ({$dispatched} envio(s))."
+                ? $runMessage
                 : 'Regras dos Disparos Inteligentes salvas com sucesso!'
         );
     }

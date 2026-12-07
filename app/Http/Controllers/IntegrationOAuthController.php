@@ -33,6 +33,9 @@ class IntegrationOAuthController extends Controller
         }
 
         $tenantId = app(TenantContext::class)->id() ?: (string) ($request->user()?->saas_tenant_id ?? '');
+        if ($tenantId === '' && (bool) ($request->user()?->is_super_admin ?? false)) {
+            $tenantId = 'hq';
+        }
         if ($tenantId === '') {
             return redirect('/settings?tab=conexoes')->with(
                 'error',
@@ -81,10 +84,15 @@ class IntegrationOAuthController extends Controller
         $baseUrl = rtrim((string) (config('app.url') ?: $request->getSchemeAndHttpHost()), '/');
 
         try {
-            app(TenantContext::class)->runForTenant($stateData['tenant_id'], function () use ($normalized, $code, $baseUrl): void {
+            if ($stateData['tenant_id'] === 'hq') {
                 $settings = StoreSetting::current();
                 $this->oauthService->handleCallbackExchange($normalized, $code, $settings, $baseUrl);
-            });
+            } else {
+                app(TenantContext::class)->runForTenant($stateData['tenant_id'], function () use ($normalized, $code, $baseUrl): void {
+                    $settings = StoreSetting::current();
+                    $this->oauthService->handleCallbackExchange($normalized, $code, $settings, $baseUrl);
+                });
+            }
         } catch (\Throwable $e) {
             return redirect('/settings?tab=conexoes')->with(
                 'error',

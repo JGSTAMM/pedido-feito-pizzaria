@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Card } from './Shared';
+import WhatsAppQrConnectCard from '@/Components/WhatsAppQrConnectCard';
 
 export default function TabConexoesRapidas({
     settings = {},
     platformConnections = {},
     whatsappBridge = null,
     isSaasHqMode = false,
-    onOpenManualIntegrations = null,
+    defaultShowAdvanced = false,
     children = null,
 }) {
     const aiUsage = platformConnections?.ai_usage || {
@@ -44,7 +45,22 @@ export default function TabConexoesRapidas({
     });
 
     const [savingAssets, setSavingAssets] = useState(null);
-    const [showAdvanced, setShowAdvanced] = useState(false);
+    const [showAdvanced, setShowAdvanced] = useState(Boolean(defaultShowAdvanced));
+    const [showWhatsAppQr, setShowWhatsAppQr] = useState(false);
+    const advancedRef = useRef(null);
+
+    useEffect(() => {
+        if (defaultShowAdvanced) {
+            setShowAdvanced(true);
+        }
+    }, [defaultShowAdvanced]);
+
+    const openAdvancedAndScroll = () => {
+        setShowAdvanced(true);
+        setTimeout(() => {
+            advancedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+    };
 
     const checklistItems = [
         { label: 'IA (11 Agentes & Maya)', ready: true },
@@ -234,7 +250,7 @@ export default function TabConexoesRapidas({
                                     ) : (
                                         <button
                                             type="button"
-                                            onClick={() => setShowAdvanced(true)}
+                                            onClick={openAdvancedAndScroll}
                                             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-sky-600/80 text-white hover:bg-sky-600 transition-colors cursor-pointer"
                                         >
                                             <span className="material-symbols-outlined text-[16px]">vpn_key</span>
@@ -289,7 +305,7 @@ export default function TabConexoesRapidas({
                                 ) : (
                                     <button
                                         type="button"
-                                        onClick={() => setShowAdvanced(true)}
+                                        onClick={openAdvancedAndScroll}
                                         className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-fuchsia-600/80 text-white hover:bg-fuchsia-600 transition-colors cursor-pointer"
                                     >
                                         <span className="material-symbols-outlined text-[16px]">vpn_key</span>
@@ -424,7 +440,7 @@ export default function TabConexoesRapidas({
                                 ) : (
                                     <button
                                         type="button"
-                                        onClick={() => setShowAdvanced(true)}
+                                        onClick={openAdvancedAndScroll}
                                         className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-600/80 text-white hover:bg-rose-600 transition-colors cursor-pointer"
                                     >
                                         <span className="material-symbols-outlined text-[16px]">vpn_key</span>
@@ -470,8 +486,8 @@ export default function TabConexoesRapidas({
                         )}
                     </div>
 
-                    {/* 6. WhatsApp Shortcut Card */}
-                    <div className="p-5 rounded-2xl border border-border-subtle bg-background-dark/40">
+                    {/* 6. WhatsApp Direct QR & Cloud API Card */}
+                    <div className="p-5 rounded-2xl border border-border-subtle bg-background-dark/40 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div className="flex items-start gap-3">
                                 <div className="size-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
@@ -489,28 +505,32 @@ export default function TabConexoesRapidas({
                                         </span>
                                     </div>
                                     <p className="text-xs text-text-muted mt-1">
-                                        Pareie seu WhatsApp por QR Code em segundos ou configure a API Oficial para atendimento e disparos automáticos.
+                                        Pareie seu WhatsApp por QR Code em segundos ou configure a API Oficial no Modo Avançado.
                                     </p>
                                 </div>
                             </div>
 
-                            {onOpenManualIntegrations && (
-                                <button
-                                    type="button"
-                                    onClick={onOpenManualIntegrations}
-                                    className="px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors cursor-pointer shrink-0"
-                                >
-                                    Abrir Pareamento QR / API
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                onClick={() => setShowWhatsAppQr((prev) => !prev)}
+                                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors cursor-pointer shrink-0"
+                            >
+                                {showWhatsAppQr ? 'Ocultar QR Code' : 'Parear WhatsApp (QR Code)'}
+                            </button>
                         </div>
+
+                        {showWhatsAppQr && (
+                            <div className="pt-2 border-t border-border-subtle">
+                                <WhatsAppQrConnectCard initialBridge={whatsappBridge} />
+                            </div>
+                        )}
                     </div>
                 </div>
             </Card>
 
             {/* Collapsed Advanced Accordion for Manual Keys/Tokens */}
             {children && (
-                <div className="rounded-2xl border border-border-subtle bg-surface overflow-hidden">
+                <div ref={advancedRef} className="rounded-2xl border border-border-subtle bg-surface overflow-hidden">
                     <button
                         type="button"
                         onClick={() => setShowAdvanced((prev) => !prev)}

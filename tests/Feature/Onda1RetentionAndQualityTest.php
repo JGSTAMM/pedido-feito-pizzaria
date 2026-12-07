@@ -424,4 +424,22 @@ class Onda1RetentionAndQualityTest extends TestCase
         $this->assertNotNull($stalledConv->fresh()->recovery_sent_at);
         $this->assertSame('VOLTACHAT15', $stalledConv->fresh()->recovery_coupon_code);
     }
+
+    public function test_send_test_review_survey_creates_pending_review_and_returns_status(): void
+    {
+        $res = $this->actingAs($this->adminA)->postJson('/reports/quality/test-send', [
+            'phone' => '51999112233',
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('review.customer_phone', '5551999112233')
+            ->assertJsonPath('review.customer_name', 'Teste Manual');
+
+        $this->assertDatabaseHas('order_reviews', [
+            'saas_tenant_id' => $this->tenantA->id,
+            'customer_phone' => '5551999112233',
+            'source' => 'whatsapp',
+        ]);
+    }
 }

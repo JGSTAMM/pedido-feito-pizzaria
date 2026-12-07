@@ -6,6 +6,9 @@ export default function TabQualidade({ qualityStats = {} }) {
     const [reviews, setReviews] = useState(qualityStats.reviews || []);
     const [generatingStory, setGeneratingStory] = useState(false);
     const [storyPreview, setStoryPreview] = useState(null);
+    const [testPhone, setTestPhone] = useState('');
+    const [sendingTest, setSendingTest] = useState(false);
+    const [testFeedback, setTestFeedback] = useState(null);
 
     const avgRating = Number(qualityStats.avg_rating || 0).toFixed(1);
     const totalAnswered = Number(qualityStats.total_answered || 0);
@@ -33,6 +36,26 @@ export default function TabQualidade({ qualityStats = {} }) {
         }
     };
 
+    const handleSendTestSurvey = async (e) => {
+        e.preventDefault();
+        setSendingTest(true);
+        setTestFeedback(null);
+        try {
+            const res = await axios.post('/reports/quality/test-send', { phone: testPhone });
+            setTestFeedback({ ok: true, text: res.data?.message || 'Pesquisa de teste disparada!' });
+            if (res.data?.review) {
+                setReviews((prev) => [res.data.review, ...prev]);
+            }
+        } catch (err) {
+            setTestFeedback({
+                ok: false,
+                text: err?.response?.data?.message || 'Não foi possível enviar a pesquisa teste agora.',
+            });
+        } finally {
+            setSendingTest(false);
+        }
+    };
+
     const handleResolveAttention = async (id) => {
         try {
             const res = await axios.post(`/reports/quality/${id}/resolve`);
@@ -57,16 +80,46 @@ export default function TabQualidade({ qualityStats = {} }) {
                     </p>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={handleGenerateStory}
-                    disabled={generatingStory}
-                    className="h-9 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                    <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
-                    {generatingStory ? 'Gerando Arte...' : 'Gerar Compilado de Feedbacks (Stories)'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <form onSubmit={handleSendTestSurvey} className="flex items-center gap-1.5">
+                        <input
+                            type="text"
+                            value={testPhone}
+                            onChange={(e) => setTestPhone(e.target.value)}
+                            placeholder="WhatsApp teste (DDD+num)"
+                            className="h-9 w-44 px-3 rounded-xl bg-surface border border-border-subtle text-xs text-white placeholder:text-text-muted outline-none focus:border-emerald-500/50"
+                        />
+                        <button
+                            type="submit"
+                            disabled={sendingTest}
+                            className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                            <span className="material-symbols-outlined text-[15px]">send</span>
+                            {sendingTest ? 'Enviando...' : 'Enviar Pesquisa Teste'}
+                        </button>
+                    </form>
+
+                    <button
+                        type="button"
+                        onClick={handleGenerateStory}
+                        disabled={generatingStory}
+                        className="h-9 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                        <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
+                        {generatingStory ? 'Gerando Arte...' : 'Gerar Compilado de Feedbacks (Stories)'}
+                    </button>
+                </div>
             </div>
+
+            {testFeedback && (
+                <div className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+                    testFeedback.ok
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-red-500/10 border-red-500/30 text-red-300'
+                }`}>
+                    {testFeedback.text}
+                </div>
+            )}
 
             {storyPreview?.url && (
                 <div className="rounded-2xl border border-purple-500/30 bg-purple-500/10 p-4 flex flex-col sm:flex-row items-center gap-4">

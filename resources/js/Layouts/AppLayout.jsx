@@ -41,6 +41,21 @@ export default function AppLayout({ children, topBar = null }) {
     const isSaasHqMode = Boolean(props.isSaasHqMode);
     const demoTenants = props.demoTenants || [];
     const [copiedPlanLink, setCopiedPlanLink] = useState(false);
+    const [globalFlash, setGlobalFlash] = useState(null);
+
+    useEffect(() => {
+        if (props.flash?.success) {
+            setGlobalFlash({ type: 'success', text: props.flash.success });
+        } else if (props.flash?.error) {
+            setGlobalFlash({ type: 'error', text: props.flash.error });
+        }
+    }, [props.flash?.success, props.flash?.error]);
+
+    useEffect(() => {
+        if (!globalFlash) return undefined;
+        const timer = setTimeout(() => setGlobalFlash(null), 4500);
+        return () => clearTimeout(timer);
+    }, [globalFlash]);
 
     const handleImpersonateTenant = (tenantId) => {
         setShowStoreSwitcher(false);
@@ -430,8 +445,7 @@ export default function AppLayout({ children, topBar = null }) {
                                 'Configurações HQ',
                                 url.startsWith('/settings') || url.startsWith('/users'),
                                 [
-                                    { href: '/settings?tab=conexoes', label: 'Conexões Rápidas (1-Clique)', active: url.includes('tab=conexoes') },
-                                    { href: '/settings?tab=integracoes', label: 'Integrações Oficiais', active: url.includes('tab=integracoes') },
+                                    { href: '/settings?tab=conexoes', label: 'Conexões & Integrações', active: url.includes('tab=conexoes') || url.includes('tab=integracoes') },
                                     { href: '/settings', label: 'Identidade do HQ', active: url === '/settings' || url.includes('tab=perfil') },
                                     { href: '/users', label: 'Acessos da Equipe HQ', active: url.startsWith('/users') },
                                 ]
@@ -626,13 +640,12 @@ export default function AppLayout({ children, topBar = null }) {
                         'Administrar loja',
                         url.startsWith('/settings') || url === '/neighborhoods' || url.startsWith('/users') || url.startsWith('/couriers'),
                         [
-                            { href: '/settings?tab=conexoes', label: 'Conexões Rápidas (1-Clique)', active: url.includes('tab=conexoes') },
+                            { href: '/settings?tab=conexoes', label: 'Conexões & Integrações', active: url.includes('tab=conexoes') || url.includes('tab=integracoes') },
                             { href: '/settings', label: 'Perfil & Horários', active: url === '/settings' || url.includes('tab=perfil') },
                             { href: '/neighborhoods', label: 'Bairros e Taxas', active: url.startsWith('/neighborhoods') },
                             { href: '/settings?tab=impressoras', label: 'Impressoras Térmicas', active: url.includes('tab=impressoras') || url.includes('tab=printers') },
                             { href: '/couriers', label: 'Motoboys', active: url.startsWith('/couriers') },
                             ...(isAdmin ? [{ href: '/users', label: 'Logins & Equipe', active: url.startsWith('/users') }] : []),
-                            { href: '/settings?tab=integracoes', label: 'Integrações', active: url.includes('tab=integracoes') },
                         ]
                     )}
 
@@ -735,6 +748,30 @@ export default function AppLayout({ children, topBar = null }) {
 
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col h-full min-w-0 bg-background-dark relative">
+                {globalFlash && (
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className={`fixed top-4 right-4 z-[999] max-w-md px-4 py-3 rounded-xl shadow-2xl border text-xs font-bold flex items-center gap-2.5 backdrop-blur-md ${
+                            globalFlash.type === 'error'
+                                ? 'bg-red-600/95 border-red-400/50 text-white'
+                                : 'bg-emerald-600/95 border-emerald-400/50 text-white'
+                        }`}
+                    >
+                        <span className="material-symbols-outlined text-[18px] shrink-0">
+                            {globalFlash.type === 'error' ? 'error' : 'check_circle'}
+                        </span>
+                        <span className="flex-1 leading-snug">{globalFlash.text}</span>
+                        <button
+                            type="button"
+                            onClick={() => setGlobalFlash(null)}
+                            className="text-white/80 hover:text-white cursor-pointer shrink-0"
+                            aria-label="Fechar aviso"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                    </div>
+                )}
                 {props.impersonatingTenant && (
                     <div className="px-4 py-1.5 bg-purple-600/20 border-b border-purple-500/40 text-purple-200 text-xs font-semibold flex items-center justify-between gap-2 shrink-0">
                         <div className="flex items-center gap-2 min-w-0">

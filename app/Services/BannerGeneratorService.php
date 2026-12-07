@@ -46,9 +46,11 @@ class BannerGeneratorService
 
         try {
             if ($provider === 'gemini') {
-                $res = Http::timeout(25)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key={$apiKey}",
-                    [
+                $res = Http::timeout(25)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post(
+                        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
+                        [
                         'contents' => [
                             ['parts' => [['text' => $prompt]]],
                         ],

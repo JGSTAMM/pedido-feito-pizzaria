@@ -115,6 +115,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/reports/cmv', [ReportController::class, 'saveCmv'])->name('reports.cmv.save');
         Route::get('/reports/export', [ReportController::class, 'export']);
         Route::post('/reports/quality/story', [ReportController::class, 'generateReviewsStory'])->name('reports.quality.story');
+        Route::post('/reports/quality/test-send', [ReportController::class, 'sendTestReviewSurvey'])->name('reports.quality.test-send');
         Route::post('/reports/quality/{review}/resolve', [ReportController::class, 'markReviewResolved'])->name('reports.quality.resolve');
         Route::get('/reports/customers/csv-template', [ReportController::class, 'downloadCustomersCsvTemplate'])->name('reports.customers.csv-template');
         Route::get('/reports/customers/csv-export', [ReportController::class, 'exportCustomersCsv'])->name('reports.customers.csv-export');

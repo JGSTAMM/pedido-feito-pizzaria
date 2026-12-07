@@ -282,9 +282,12 @@ class WhatsAppMediaTranscriptionService
     {
         try {
             if ($provider === 'gemini') {
-                $res = Http::timeout(20)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}",
-                    [
+                $model = (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
+                $res = Http::timeout(20)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                        [
                         'contents' => [[
                             'parts' => [
                                 [
@@ -343,9 +346,12 @@ class WhatsAppMediaTranscriptionService
 
         try {
             if ($provider === 'gemini') {
-                $res = Http::timeout(20)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}",
-                    [
+                $model = (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
+                $res = Http::timeout(20)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                        [
                         'contents' => [[
                             'parts' => [
                                 ['text' => $prompt],

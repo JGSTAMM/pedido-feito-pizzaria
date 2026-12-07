@@ -241,7 +241,7 @@ class PreMergeFullSystemSmokeTest extends TestCase
         ]);
 
         Http::fake([
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent*' => Http::response([
+            'https://generativelanguage.googleapis.com/v1beta/models/*:generateContent*' => Http::response([
                 'candidates' => [[
                     'content' => [
                         'parts' => [['text' => 'Análise estratégica gerada via Gemini 2.5 Flash com os dados reais da loja!']],

@@ -33,7 +33,7 @@ class PlatformAiGateway
                 'ok' => true,
                 'provider' => $tenantProvider,
                 'model' => $tenantProvider === 'gemini'
-                    ? (string) config('services.ai.gemini_model', 'gemini-2.5-flash')
+                    ? (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite')
                     : (string) config('services.ai.openai_model', 'gpt-4o-mini'),
                 'api_key' => $tenantKey,
                 'is_byok' => true,
@@ -86,7 +86,7 @@ class PlatformAiGateway
             'ok' => true,
             'provider' => $resolvedProvider,
             'model' => $resolvedProvider === 'gemini'
-                ? (string) config('services.ai.gemini_model', 'gemini-2.5-flash')
+                ? (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite')
                 : (string) config('services.ai.openai_model', 'gpt-4o-mini'),
             'api_key' => $resolvedKey,
             'is_byok' => false,
@@ -123,7 +123,7 @@ class PlatformAiGateway
         $masterProvider = strtolower(trim((string) config('services.ai.master_provider', 'gemini')));
         $model = $masterProvider === 'openai' && trim((string) config('services.ai.openai_key', '')) !== ''
             ? (string) config('services.ai.openai_model', 'gpt-4o-mini')
-            : (string) config('services.ai.gemini_model', 'gemini-2.5-flash');
+            : (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
 
         return [
             'year_month' => $usage->year_month,

@@ -77,8 +77,7 @@ const TABS = [
     { key: 'entregas', label: 'Taxas de Tele-Entrega', icon: 'two_wheeler' },
     { key: 'recibos', label: 'Impressão e Recibos', icon: 'receipt_long' },
     { key: 'impressoras', label: 'Impressoras', icon: 'print' },
-    { key: 'conexoes', label: 'Conexões Rápidas', icon: 'bolt' },
-    { key: 'integracoes', label: 'Integrações', icon: 'integration_instructions' },
+    { key: 'conexoes', label: 'Conexões & Integrações', icon: 'bolt' },
 ];
 
 const SETTINGS_TAB_ALIASES = {
@@ -92,11 +91,19 @@ const SETTINGS_TAB_ALIASES = {
     printers: 'impressoras',
     conexoes: 'conexoes',
     connections: 'conexoes',
-    integracoes: 'integracoes',
-    integrations: 'integracoes',
+    integracoes: 'conexoes',
+    integrations: 'conexoes',
     seguranca: 'seguranca',
     security: 'seguranca',
 };
+
+function wantsAdvancedConnections(urlStr = '') {
+    const queryStr = urlStr.includes('?')
+        ? urlStr.split('?')[1]
+        : (typeof window !== 'undefined' ? window.location.search.slice(1) : '');
+    const raw = (new URLSearchParams(queryStr).get('tab') || '').toLowerCase().trim();
+    return raw === 'integracoes' || raw === 'integrations';
+}
 
 function resolveSettingsTab(urlStr = '') {
     const queryStr = urlStr.includes('?')
@@ -121,7 +128,7 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
     }, [url]);
 
     const filteredTabs = isSaasHqMode
-        ? TABS.filter(tab => ['perfil', 'conexoes', 'integracoes'].includes(tab.key))
+        ? TABS.filter(tab => ['perfil', 'conexoes'].includes(tab.key))
         : TABS;
 
     const visibleTabs = supervisorSecurity?.can_manage
@@ -188,17 +195,17 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
                                 platformConnections={platformConnections}
                                 whatsappBridge={whatsappBridge}
                                 isSaasHqMode={isSaasHqMode}
-                                onOpenManualIntegrations={() => setActiveTab('integracoes')}
+                                defaultShowAdvanced={wantsAdvancedConnections(url)}
                             >
                                 <TabIntegracoes
                                     settings={settings}
                                     isSaasHqMode={isSaasHqMode}
                                     activeTenant={activeTenant}
                                     whatsappBridge={whatsappBridge}
+                                    hideWhatsAppQr
                                 />
                             </TabConexoesRapidas>
                         )}
-                        {activeTab === 'integracoes' && <TabIntegracoes settings={settings} isSaasHqMode={isSaasHqMode} activeTenant={activeTenant} whatsappBridge={whatsappBridge} />}
                         {activeTab === 'seguranca' && supervisorSecurity?.can_manage && (
                             <TabSeguranca supervisorSecurity={supervisorSecurity} />
                         )}
@@ -828,7 +835,7 @@ function TabRecibos({ settings }) {
 /* ═══════════════════════════════════════════════════════════════════
    TAB: INTEGRAÇÕES
    ═══════════════════════════════════════════════════════════════════ */
-function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null, whatsappBridge = null }) {
+function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null, whatsappBridge = null, hideWhatsAppQr = false }) {
     const tenantSlug = activeTenant?.slug || 'pedido-feito-hq';
     const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://www.pedidofeito.tech';
     const coexyWebhookUrl = `${originUrl}/api/webhooks/coexy/${tenantSlug}`;
@@ -1452,14 +1459,16 @@ function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null, w
                 </div>
             )}
 
-            <WhatsAppQrConnectCard
-                initialBridge={whatsappBridge}
-                onConnected={(phone) => {
-                    if (phone && !data.whatsapp_phone_number) {
-                        setData('whatsapp_phone_number', phone);
-                    }
-                }}
-            />
+            {!hideWhatsAppQr && (
+                <WhatsAppQrConnectCard
+                    initialBridge={whatsappBridge}
+                    onConnected={(phone) => {
+                        if (phone && !data.whatsapp_phone_number) {
+                            setData('whatsapp_phone_number', phone);
+                        }
+                    }}
+                />
+            )}
 
             <div className="mb-5 p-4 rounded-xl bg-purple-500/10 border border-purple-500/25 space-y-2 text-xs">
                 <p className="font-bold text-white flex items-center gap-1.5">

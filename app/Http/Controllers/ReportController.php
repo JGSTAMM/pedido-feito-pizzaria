@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\StoreSetting;
 use App\Services\CustomerCsvImportService;
 use App\Services\ReviewStoriesGeneratorService;
+use App\Services\WhatsAppDispatchService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -281,6 +282,55 @@ class ReportController extends Controller
         $story = $generator->generateCompiledStory();
 
         return response()->json(array_merge(['success' => true], $story));
+    }
+
+    public function sendTestReviewSurvey(Request $request, WhatsAppDispatchService $dispatchService): JsonResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $settings = StoreSetting::current();
+        $rawPhone = trim((string) ($validated['phone'] ?? '')) ?: trim((string) ($settings->whatsapp_phone_number ?? $settings->phone ?? ''));
+        $phone = $dispatchService->normalizePhone($rawPhone);
+
+        if (strlen($phone) < 10) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Informe um número de WhatsApp válido com DDD (ex: 51999999999).',
+            ], 422);
+        }
+
+        $storeName = $settings->store_name ?: 'Pedido Feito';
+        $message = "Olá! Teste real da Pesquisa de Satisfação da *{$storeName}* ⭐\n\nDe *1 a 5*, qual nota você dá para o pedido de hoje? (Responda com um número de 1 a 5 e um comentário para ver aparecer em Relatórios → Qualidade.)";
+
+        $result = $dispatchService->sendMessage(
+            $phone,
+            $message,
+            $settings,
+            'order-review-test-'.now()->timestamp
+        );
+
+        $review = OrderReview::create([
+            'order_id' => null,
+            'customer_id' => null,
+            'customer_name' => 'Teste Manual',
+            'customer_phone' => $phone,
+            'source' => 'whatsapp',
+            'sent_at' => now(),
+        ]);
+
+        $deliveryStatus = (string) ($result['status'] ?? 'simulated');
+        $statusHint = $deliveryStatus === 'sent'
+            ? "Pesquisa enviada no WhatsApp ({$phone})! Responda de 1 a 5 para testar a nota."
+            : "Pesquisa registrada para {$phone} (canal WhatsApp em modo {$deliveryStatus} — pareie o QR Code em Configurações → Conexões para envio real).";
+
+        return response()->json([
+            'success' => true,
+            'status' => $deliveryStatus,
+            'message' => $statusHint,
+            'review' => $review,
+        ]);
     }
 
     public function markReviewResolved(OrderReview $review): JsonResponse
