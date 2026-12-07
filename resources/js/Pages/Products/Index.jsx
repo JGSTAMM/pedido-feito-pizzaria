@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useForm, router, usePage } from '@inertiajs/react';
 import { norm } from '@/utils/normalize';
 import AppLayout from '@/Layouts/AppLayout';
@@ -31,6 +31,16 @@ function Modal({ isOpen, onClose, title, children }) {
     );
 }
 
+const VALID_PRODUCT_TABS = new Set(['products', 'complements', 'stock', 'ingredients', 'consumption']);
+
+function resolveProductsTab(urlStr = '') {
+    const queryStr = urlStr.includes('?')
+        ? urlStr.split('?')[1]
+        : (typeof window !== 'undefined' ? window.location.search.slice(1) : '');
+    const tab = (new URLSearchParams(queryStr).get('tab') || '').toLowerCase().trim();
+    return VALID_PRODUCT_TABS.has(tab) ? tab : 'products';
+}
+
 export default function Index({
     products = [],
     categoryStatuses = {},
@@ -42,8 +52,20 @@ export default function Index({
     nfeImports = [],
 }) {
     const { t } = useI18n();
-    const { storeSetting } = usePage().props;
-    const [activeTab, setActiveTab] = useState('products'); // products | complements | stock
+    const { url = '', props: pageProps = {} } = usePage();
+    const { storeSetting } = pageProps;
+    const [activeTab, setActiveTab] = useState(() => resolveProductsTab(url));
+
+    useEffect(() => {
+        setActiveTab(resolveProductsTab(url));
+    }, [url]);
+
+    const handleTabChange = (nextTab) => {
+        setActiveTab(nextTab);
+        if (typeof window !== 'undefined' && window.history?.replaceState) {
+            window.history.replaceState(null, '', nextTab === 'products' ? '/products' : `/products?tab=${nextTab}`);
+        }
+    };
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('all');
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -219,7 +241,7 @@ export default function Index({
                         <div className="flex items-center gap-1 border-l border-border-subtle pl-4 flex-wrap">
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('products')}
+                                onClick={() => handleTabChange('products')}
                                 className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center cursor-pointer ${
                                     activeTab === 'products'
                                         ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
@@ -230,7 +252,7 @@ export default function Index({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('complements')}
+                                onClick={() => handleTabChange('complements')}
                                 className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                                     activeTab === 'complements'
                                         ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
@@ -241,7 +263,7 @@ export default function Index({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('stock')}
+                                onClick={() => handleTabChange('stock')}
                                 className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                                     activeTab === 'stock'
                                         ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
@@ -252,7 +274,7 @@ export default function Index({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('ingredients')}
+                                onClick={() => handleTabChange('ingredients')}
                                 className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                                     activeTab === 'ingredients'
                                         ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
@@ -263,7 +285,7 @@ export default function Index({
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab('consumption')}
+                                onClick={() => handleTabChange('consumption')}
                                 className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                                     activeTab === 'consumption'
                                         ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'

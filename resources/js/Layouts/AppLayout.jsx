@@ -430,6 +430,7 @@ export default function AppLayout({ children, topBar = null }) {
                                 'Configurações HQ',
                                 url.startsWith('/settings') || url.startsWith('/users'),
                                 [
+                                    { href: '/settings?tab=conexoes', label: 'Conexões Rápidas (1-Clique)', active: url.includes('tab=conexoes') },
                                     { href: '/settings?tab=integracoes', label: 'Integrações Oficiais', active: url.includes('tab=integracoes') },
                                     { href: '/settings', label: 'Identidade do HQ', active: url === '/settings' || url.includes('tab=perfil') },
                                     { href: '/users', label: 'Acessos da Equipe HQ', active: url.startsWith('/users') },
@@ -558,8 +559,11 @@ export default function AppLayout({ children, topBar = null }) {
                         'Editor de cardápio',
                         url.startsWith('/products') || url === '/flavors' || url === '/sizes',
                         [
-                            { href: '/products?tab=categorias', label: 'Categorias', active: url.includes('tab=categorias') },
-                            { href: '/products', label: 'Produtos', active: url === '/products' || url.includes('tab=produtos') },
+                            { href: '/products', label: 'Produtos & Categorias', active: url === '/products' || url.includes('tab=products') || url.includes('tab=categorias') },
+                            { href: '/products?tab=complements', label: 'Complementos', active: url.includes('tab=complements') },
+                            { href: '/products?tab=stock', label: 'Estoque do Cardápio', active: url.includes('tab=stock') },
+                            { href: '/products?tab=ingredients', label: 'Insumos & NF-e (XML)', active: url.includes('tab=ingredients') },
+                            { href: '/products?tab=consumption', label: 'Consumo Teórico', active: url.includes('tab=consumption') },
                             { href: '/flavors', label: 'Sabores de Pizza', active: url === '/flavors' },
                             { href: '/sizes', label: 'Tamanhos', active: url === '/sizes' },
                             { href: '/products/banners', label: 'Banners com IA', active: url.startsWith('/products/banners') },
@@ -577,6 +581,8 @@ export default function AppLayout({ children, topBar = null }) {
                             { href: '/attendance?tab=conexoes', label: 'Conexões', active: url.includes('tab=conexoes') },
                             { href: '/attendance?tab=informacoes', label: 'Informações', active: url.includes('tab=informacoes') },
                             { href: '/attendance?tab=recuperador', label: 'Recuperador', active: url.includes('tab=recuperador') },
+                            { href: '/attendance?tab=contatos', label: 'Contatos (Opt-in)', active: url.includes('tab=contatos') },
+                            { href: '/attendance?tab=automacoes', label: 'Automações & Pesquisa', active: url.includes('tab=automacoes') },
                             { href: '/attendance?tab=bloqueio', label: 'Lista de bloqueio', active: url.includes('tab=bloqueio') },
                             { href: '/attendance?tab=notificacoes', label: 'Notificações', active: url.includes('tab=notificacoes') },
                         ]
@@ -591,8 +597,9 @@ export default function AppLayout({ children, topBar = null }) {
                         [
                             { href: '/dashboard', label: 'Visão Geral', active: url === '/dashboard' },
                             { href: '/reports?tab=vendas', label: 'Vendas & Lucro', active: url.includes('tab=vendas') || url === '/reports' },
+                            { href: '/reports?tab=qualidade', label: 'Qualidade (1–5 ★)', active: url.includes('tab=qualidade') },
                             { href: '/reports?tab=cmv', label: 'CMV', active: url.includes('tab=cmv') },
-                            { href: '/reports?tab=clientes', label: 'Clientes', active: url.includes('tab=clientes') },
+                            { href: '/reports?tab=clientes', label: 'Clientes & CSV', active: url.includes('tab=clientes') },
                             { href: '/reports?tab=produtos', label: 'Produtos', active: url.includes('tab=produtos') },
                         ]
                     )}
@@ -619,6 +626,7 @@ export default function AppLayout({ children, topBar = null }) {
                         'Administrar loja',
                         url.startsWith('/settings') || url === '/neighborhoods' || url.startsWith('/users') || url.startsWith('/couriers'),
                         [
+                            { href: '/settings?tab=conexoes', label: 'Conexões Rápidas (1-Clique)', active: url.includes('tab=conexoes') },
                             { href: '/settings', label: 'Perfil & Horários', active: url === '/settings' || url.includes('tab=perfil') },
                             { href: '/neighborhoods', label: 'Bairros e Taxas', active: url.startsWith('/neighborhoods') },
                             { href: '/settings?tab=impressoras', label: 'Impressoras Térmicas', active: url.includes('tab=impressoras') || url.includes('tab=printers') },
