@@ -4,6 +4,9 @@ import { norm } from '@/utils/normalize';
 import AppLayout from '@/Layouts/AppLayout';
 import useI18n from '@/hooks/useI18n';
 import CustomNumberInput from '@/Components/CustomNumberInput';
+import TabComplementos from './Components/TabComplementos';
+import TabEstoque from './Components/TabEstoque';
+import ScheduleEditor from './Components/ScheduleEditor';
 
 function Modal({ isOpen, onClose, title, children }) {
     if (!isOpen) return null;
@@ -25,13 +28,16 @@ function Modal({ isOpen, onClose, title, children }) {
     );
 }
 
-export default function Index({ products = [], categoryStatuses = {} }) {
+export default function Index({ products = [], categoryStatuses = {}, complementGroups = [], categorySchedules = {} }) {
     const { t } = useI18n();
     const { storeSetting } = usePage().props;
+    const [activeTab, setActiveTab] = useState('products'); // products | complements | stock
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('all');
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
+    const [scheduleModalCategory, setScheduleModalCategory] = useState(null);
+    const [scheduleDraft, setScheduleDraft] = useState([]);
 
     const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
         name: '',
@@ -42,6 +48,13 @@ export default function Index({ products = [], categoryStatuses = {} }) {
         is_active_delivery: true,
         is_active_pos: true,
         allow_promotion: true,
+        pdv_code: '',
+        track_stock: false,
+        stock_quantity: 0,
+        stock_alert_threshold: 5,
+        is_out_of_stock: false,
+        availability_schedule: [],
+        complement_group_ids: [],
         variations: [],
         image: null,
         clear_image: false,
@@ -81,6 +94,13 @@ export default function Index({ products = [], categoryStatuses = {} }) {
             is_active_delivery: Boolean(product.is_active_delivery ?? true),
             is_active_pos: Boolean(product.is_active_pos ?? true),
             allow_promotion: Boolean(product.allow_promotion ?? true),
+            pdv_code: product.pdv_code || '',
+            track_stock: Boolean(product.track_stock ?? false),
+            stock_quantity: product.stock_quantity ?? 0,
+            stock_alert_threshold: product.stock_alert_threshold ?? 5,
+            is_out_of_stock: Boolean(product.is_out_of_stock ?? false),
+            availability_schedule: Array.isArray(product.availability_schedule) ? product.availability_schedule : [],
+            complement_group_ids: Array.isArray(product.complement_group_ids) ? product.complement_group_ids : [],
             variations: Array.isArray(product.variations) ? product.variations : [],
             image: null,
             clear_image: false,
@@ -142,6 +162,13 @@ export default function Index({ products = [], categoryStatuses = {} }) {
             is_active_delivery: data.is_active_delivery,
             is_active_pos: data.is_active_pos,
             allow_promotion: Boolean(data.allow_promotion ?? true),
+            pdv_code: data.pdv_code || null,
+            track_stock: Boolean(data.track_stock),
+            stock_quantity: data.track_stock ? Number(data.stock_quantity ?? 0) : null,
+            stock_alert_threshold: Number(data.stock_alert_threshold ?? 5),
+            is_out_of_stock: Boolean(data.is_out_of_stock),
+            availability_schedule: JSON.stringify(data.availability_schedule || []),
+            complement_group_ids: JSON.stringify(data.complement_group_ids || []),
             variations: data.variations,
             image: data.image,
             clear_image: data.clear_image,
@@ -157,7 +184,7 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                 }
             );
         } else {
-            post('/products', {
+            router.post('/products', payload, {
                 forceFormData: true,
                 onSuccess: () => setIsFormOpen(false),
             });
@@ -177,10 +204,43 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                             <span className="material-symbols-outlined text-[18px] text-purple-600">edit_note</span>
                             {t('products.header.title')}
                         </h2>
-                        <div className="flex items-center gap-1 border-l border-border-subtle pl-4">
-                            <span className="h-7 px-2.5 rounded-md bg-purple-500/10 text-purple-600 dark:text-purple-400 text-xs font-semibold inline-flex items-center">
+                        <div className="flex items-center gap-1 border-l border-border-subtle pl-4 flex-wrap">
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('products')}
+                                className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center cursor-pointer ${
+                                    activeTab === 'products'
+                                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                                        : 'text-text-muted hover:text-text-main hover:bg-surface-hover'
+                                }`}
+                            >
                                 Produtos
-                            </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('complements')}
+                                className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                    activeTab === 'complements'
+                                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                                        : 'text-text-muted hover:text-text-main hover:bg-surface-hover'
+                                }`}
+                            >
+                                Complementos ({complementGroups.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('stock')}
+                                className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                    activeTab === 'stock'
+                                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                                        : 'text-text-muted hover:text-text-main hover:bg-surface-hover'
+                                }`}
+                            >
+                                Estoque
+                            </button>
+                            <Link href="/products/banners" className="h-7 px-2.5 rounded-md text-xs font-medium text-text-muted hover:text-text-main hover:bg-surface-hover inline-flex items-center">
+                                Banners
+                            </Link>
                             <Link href="/flavors" className="h-7 px-2.5 rounded-md text-xs font-medium text-text-muted hover:text-text-main hover:bg-surface-hover inline-flex items-center">
                                 Sabores de Pizza
                             </Link>
@@ -214,7 +274,20 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                     </div>
                 </header>
 
-                {/* 3-Column Workspace */}
+                {activeTab === 'complements' && (
+                    <div className="flex-1 overflow-y-auto p-5 max-w-[1440px] w-full mx-auto">
+                        <TabComplementos complementGroups={complementGroups} products={products} />
+                    </div>
+                )}
+
+                {activeTab === 'stock' && (
+                    <div className="flex-1 overflow-y-auto p-5 max-w-[1440px] w-full mx-auto">
+                        <TabEstoque products={products} />
+                    </div>
+                )}
+
+                {activeTab === 'products' && (
+                /* 3-Column Workspace */
                 <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-[240px_1fr_290px] gap-4 p-5 max-w-[1440px] w-full mx-auto">
                     {/* Column 1: Categories */}
                     <aside className="bg-surface border border-border-subtle rounded-xl p-3 flex flex-col gap-1.5 overflow-y-auto">
@@ -267,6 +340,19 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                                     </button>
 
                                     <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setScheduleModalCategory(cat);
+                                                setScheduleDraft(Array.isArray(categorySchedules[cat]) ? categorySchedules[cat] : []);
+                                            }}
+                                            className={`text-[10px] hover:text-purple-600 cursor-pointer p-0.5 ${
+                                                categorySchedules[cat]?.length > 0 ? 'text-purple-600' : 'opacity-0 group-hover:opacity-100 text-text-muted'
+                                            }`}
+                                            title="Horário desta categoria"
+                                        >
+                                            <span className="material-symbols-outlined text-[14px]">schedule</span>
+                                        </button>
                                         <button
                                             type="button"
                                             onClick={() => toggleCategory(cat)}
@@ -344,6 +430,15 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                                                     {product.variations?.length > 0 && (
                                                         <span className="text-[10px] text-purple-600 font-semibold">• {product.variations.length} variações</span>
                                                     )}
+                                                    {product.complement_group_ids?.length > 0 && (
+                                                        <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold">• {product.complement_group_ids.length} grupo(s)</span>
+                                                    )}
+                                                    {product.is_out_of_stock && (
+                                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-500/15 text-red-600">Em falta</span>
+                                                    )}
+                                                    {product.schedule_summary && (
+                                                        <span className="text-[10px] text-amber-600 font-semibold">• {product.schedule_summary}</span>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -418,6 +513,7 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                         </div>
                     </aside>
                 </div>
+                )}
             </div>
 
             {/* Form Modal */}
@@ -542,6 +638,84 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                         </label>
                     </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl border border-border-subtle bg-surface">
+                        <div>
+                            <label className="block text-[10px] font-bold text-text-muted uppercase mb-1">Cód. PDV (opcional)</label>
+                            <input
+                                type="text"
+                                value={data.pdv_code}
+                                onChange={(e) => setData('pdv_code', e.target.value)}
+                                placeholder="Ex: ACAI-500"
+                                className="w-full h-8 px-2.5 rounded-lg bg-surface-card border border-border-subtle text-xs text-text-main"
+                            />
+                        </div>
+                        <div>
+                            <label className="flex items-center gap-2 text-xs font-bold text-text-main mb-1 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(data.track_stock)}
+                                    onChange={(e) => setData('track_stock', e.target.checked)}
+                                    className="rounded text-purple-600 focus:ring-purple-500"
+                                />
+                                Controlar estoque
+                            </label>
+                            <input
+                                type="number"
+                                min={0}
+                                disabled={!data.track_stock}
+                                value={data.stock_quantity}
+                                onChange={(e) => setData('stock_quantity', Number(e.target.value))}
+                                placeholder="Qtd atual"
+                                className="w-full h-8 px-2.5 rounded-lg bg-surface-card border border-border-subtle text-xs text-text-main disabled:opacity-40"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-[10px] font-bold text-text-muted uppercase mb-1">Alerta estoque mínimo</label>
+                            <input
+                                type="number"
+                                min={0}
+                                disabled={!data.track_stock}
+                                value={data.stock_alert_threshold}
+                                onChange={(e) => setData('stock_alert_threshold', Number(e.target.value))}
+                                className="w-full h-8 px-2.5 rounded-lg bg-surface-card border border-border-subtle text-xs text-text-main disabled:opacity-40"
+                            />
+                        </div>
+                    </div>
+
+                    {complementGroups.length > 0 && (
+                        <div className="p-3 rounded-xl border border-border-subtle bg-surface space-y-2">
+                            <p className="text-xs font-bold text-text-main">Grupos de Complementos Vinculados</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-28 overflow-y-auto">
+                                {complementGroups.map((g) => {
+                                    const checked = Array.isArray(data.complement_group_ids) && data.complement_group_ids.includes(g.id);
+                                    return (
+                                        <label key={g.id} className="flex items-center gap-2 text-xs text-text-main cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={() => {
+                                                    const curr = Array.isArray(data.complement_group_ids) ? data.complement_group_ids : [];
+                                                    setData(
+                                                        'complement_group_ids',
+                                                        checked ? curr.filter((id) => id !== g.id) : [...curr, g.id]
+                                                    );
+                                                }}
+                                                className="rounded text-purple-600 focus:ring-purple-500"
+                                            />
+                                            <span className="truncate">{g.title}</span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    <ScheduleEditor
+                        windows={data.availability_schedule}
+                        onChange={(val) => setData('availability_schedule', val)}
+                        title="Horários do Produto (Cardápio Digital)"
+                    />
+
                     <div>
                         <div className="flex items-center justify-between mb-1.5">
                             <label className="text-xs font-bold text-text-muted uppercase tracking-wider">{t('products.form.variationsLabel')}</label>
@@ -580,6 +754,43 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                         </button>
                     </div>
                 </form>
+            </Modal>
+
+            {/* Modal Horário da Categoria */}
+            <Modal
+                isOpen={Boolean(scheduleModalCategory)}
+                onClose={() => setScheduleModalCategory(null)}
+                title={`Horários da Categoria: ${scheduleModalCategory || ''}`}
+            >
+                <div className="space-y-4">
+                    <ScheduleEditor
+                        windows={scheduleDraft}
+                        onChange={setScheduleDraft}
+                        title={`Quando exibir '${scheduleModalCategory || ''}' no Cardápio Digital`}
+                    />
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setScheduleModalCategory(null)}
+                            className="h-8 px-3 rounded-lg text-xs font-semibold text-text-muted hover:text-text-main cursor-pointer"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                router.post(
+                                    '/products/category-schedules',
+                                    { category: scheduleModalCategory, schedule: scheduleDraft },
+                                    { preserveScroll: true, onSuccess: () => setScheduleModalCategory(null) }
+                                );
+                            }}
+                            className="h-8 px-4 rounded-lg bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-bold cursor-pointer"
+                        >
+                            Salvar Horário da Categoria
+                        </button>
+                    </div>
+                </div>
             </Modal>
         </AppLayout>
     );

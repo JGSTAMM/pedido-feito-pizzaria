@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\PrintJob;
 use App\Models\Table;
 use App\Models\User;
+use App\Services\ProductStockService;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -457,6 +458,8 @@ class CancelOrDeleteOrderAction
 
     private function cancelLockedOrder(Order $order, User $supervisor, User $actor, ?string $reason): void
     {
+        app(ProductStockService::class)->restoreForOrder($order);
+
         // Cancel queued thermal kitchen jobs that have not yet been claimed/printed
         PrintJob::where('order_id', $order->id)
             ->where('status', 'pending')

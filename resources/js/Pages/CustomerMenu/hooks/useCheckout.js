@@ -51,6 +51,9 @@ function mapCartItemsToPayload(items) {
             quantity: item.quantity,
             notes: (item.notes || item.observation || '').trim() || undefined,
             description: item.description || undefined,
+            selected_complements: !isPizza && Array.isArray(item.selected_complements) && item.selected_complements.length > 0
+                ? item.selected_complements
+                : undefined,
         };
     });
 }

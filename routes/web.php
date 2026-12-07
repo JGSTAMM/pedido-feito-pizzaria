@@ -3,6 +3,7 @@
 use App\Http\Controllers\AiAgentsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CashRegisterController;
+use App\Http\Controllers\ComplementGroupController;
 use App\Http\Controllers\CourierController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMenuController;
@@ -188,12 +189,19 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/products', [ProductController::class, 'index'])->name('products');
         Route::get('/products/banners', [ProductController::class, 'banners'])->name('products.banners');
         Route::post('/products/banners/generate', [ProductController::class, 'generateBanner'])->name('products.banners.generate');
+        Route::post('/products/banners/reorder', [ProductController::class, 'reorderBanners'])->name('products.banners.reorder');
         Route::post('/products/banners/{banner}/toggle', [ProductController::class, 'toggleBanner'])->name('products.banners.toggle');
         Route::delete('/products/banners/{banner}', [ProductController::class, 'destroyBanner'])->name('products.banners.destroy');
+        Route::post('/products/complement-groups', [ComplementGroupController::class, 'store'])->name('products.complement-groups.store');
+        Route::put('/products/complement-groups/{complementGroup}', [ComplementGroupController::class, 'update'])->name('products.complement-groups.update');
+        Route::patch('/products/complement-groups/{complementGroup}/status', [ComplementGroupController::class, 'toggleStatus'])->name('products.complement-groups.status');
+        Route::delete('/products/complement-groups/{complementGroup}', [ComplementGroupController::class, 'destroy'])->name('products.complement-groups.destroy');
+        Route::post('/products/category-schedules', [ProductController::class, 'updateCategorySchedules'])->name('products.category-schedules');
         Route::post('/products', [ProductController::class, 'store']);
         Route::post('/products/toggle-category', [ProductController::class, 'toggleCategoryStatus'])->name('products.toggle-category');
         Route::post('/products/remove-category-discounts', [ProductController::class, 'removeCategoryDiscounts'])->name('products.remove-category-discounts');
         Route::put('/products/{product}', [ProductController::class, 'update']);
+        Route::patch('/products/{product}/stock', [ProductController::class, 'updateStock'])->name('products.stock');
         Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus']);
         Route::patch('/products/{product}/toggle-promotion', [ProductController::class, 'togglePromotion'])->name('products.toggle-promotion');
         Route::delete('/products/{product}', [ProductController::class, 'destroy']);

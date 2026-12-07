@@ -16,10 +16,13 @@ use App\Models\PizzaSize;
 use App\Models\Product;
 use App\Models\StoreSetting;
 use App\Models\Table;
+use App\Services\AvailabilityScheduleService;
+use App\Services\ComplementSelectionService;
 use App\Services\LoyaltyService;
 use App\Services\MetaConversionsService;
 use App\Services\PaymentGatewayService;
 use App\Services\PizzaPriceService;
+use App\Services\ProductStockService;
 use App\Services\StoreAvailabilityService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -33,6 +36,9 @@ class ProcessOnlineCheckoutAction
         private readonly PizzaPriceService $pizzaPriceService,
         private readonly PrintQueueService $printQueueService,
         private readonly StoreAvailabilityService $storeAvailabilityService,
+        private readonly ?AvailabilityScheduleService $availabilityScheduleService = null,
+        private readonly ?ComplementSelectionService $complementSelectionService = null,
+        private readonly ?ProductStockService $productStockService = null,
     ) {}
 
     public function execute(array $validated): array
@@ -367,6 +373,14 @@ class ProcessOnlineCheckoutAction
             throw new \InvalidArgumentException("O item '{$product->name}' não está disponível para pedidos no cardápio digital.");
         }
 
+        $scheduleSvc = $this->availabilityScheduleService ?? app(AvailabilityScheduleService::class);
+        if (! $scheduleSvc->isProductAvailableNow($product)) {
+            throw new \InvalidArgumentException("O item '{$product->name}' não está disponível neste horário ou está esgotado.");
+        }
+
+        $stockSvc = $this->productStockService ?? app(ProductStockService::class);
+        $stockSvc->consume($product, (int) $item['quantity']);
+
         $unitPrice = ($product->promotional_price !== null && (float) $product->promotional_price > 0 && (float) $product->promotional_price < (float) $product->price)
             ? (float) $product->promotional_price
             : (float) $product->price;
@@ -388,6 +402,17 @@ class ProcessOnlineCheckoutAction
             }
         }
 
+        $complementSvc = $this->complementSelectionService ?? app(ComplementSelectionService::class);
+        $complementData = $complementSvc->resolveAndValidateForProduct(
+            $product,
+            is_array($item['selected_complements'] ?? null) ? $item['selected_complements'] : []
+        );
+
+        $unitPrice = round($unitPrice + $complementData['extra_unit_price'], 2);
+        if ($complementData['summary'] !== '') {
+            $notes = $notes ? "{$complementData['summary']} | {$notes}" : $complementData['summary'];
+        }
+
         $subtotal = $unitPrice * $item['quantity'];
 
         OrderItem::create([
@@ -398,6 +423,7 @@ class ProcessOnlineCheckoutAction
             'subtotal' => $subtotal,
             'type' => 'product',
             'notes' => $notes,
+            'selected_complements' => $complementData['snapshots'] !== [] ? $complementData['snapshots'] : null,
             'description' => $description,
         ]);
 

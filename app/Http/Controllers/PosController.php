@@ -47,15 +47,35 @@ class PosController extends Controller
     {
         return Product::where('is_active_pos', true)
             ->whereNotIn('category', ['Arquivo', 'arquivo', 'Extras', 'extras'])
+            ->with(['complementGroups' => fn ($q) => $q->where('status', 'active')->with(['options' => fn ($oq) => $oq->where('is_active', true)])])
             ->orderBy('name')
             ->get()
             ->map(fn ($p) => [
                 'id' => $p->id,
                 'name' => $p->name,
-                'price' => (float) $p->price,
+                'price' => (float) ($p->promotional_price > 0 && $p->promotional_price < $p->price ? $p->promotional_price : $p->price),
                 'category' => $p->category,
                 'image_url' => $p->image_url,
                 'variations' => $p->variations,
+                'track_stock' => (bool) ($p->track_stock ?? false),
+                'stock_quantity' => $p->stock_quantity !== null ? (int) $p->stock_quantity : null,
+                'is_out_of_stock' => (bool) ($p->is_out_of_stock ?? false),
+                'complement_groups' => $p->complementGroups->map(fn ($g) => [
+                    'id' => $g->id,
+                    'title' => $g->title,
+                    'selection_type' => $g->selection_type,
+                    'min_qty' => (int) $g->min_qty,
+                    'max_qty' => (int) $g->max_qty,
+                    'options' => $g->options->map(fn ($o) => [
+                        'id' => $o->id,
+                        'name' => $o->name,
+                        'description' => $o->description,
+                        'price' => (float) $o->price,
+                        'image_url' => $o->image_url,
+                        'pdv_code' => $o->pdv_code,
+                        'max_qty_per_option' => $o->max_qty_per_option,
+                    ])->values()->all(),
+                ])->values()->all(),
                 'type' => 'product',
             ])->toArray();
     }
@@ -158,6 +178,7 @@ class PosController extends Controller
                 'items.*.flavor_ids.*' => 'uuid|exists:pizza_flavors,id',
                 'items.*.border_id' => 'nullable|uuid|exists:products,id',
                 'items.*.observation' => 'nullable|string',
+                'items.*.selected_complements' => 'nullable|array|max:50',
                 // Customer fields
                 'customer_name' => 'required|string|max:255',
                 'customer_phone' => 'nullable|string|max:20',

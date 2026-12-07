@@ -6,6 +6,7 @@ import CheckoutModal from './components/Checkout/CheckoutModal';
 import { norm } from '@/utils/normalize';
 import PizzaBuilderModal from '@/Pages/POS/PizzaBuilderModal';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
+import ProductComplementModal from '@/Components/ProductComplementModal';
 import ReceiptPrint from '@/Components/ReceiptPrint';
 import PinDeleteConfirmModal from '@/Components/PinDeleteConfirmModal';
 import ThemeToggle from '@/Components/ThemeToggle';
@@ -139,6 +140,7 @@ export default function TableOrderDrawer({
     const [initialPizzaFlavor, setInitialPizzaFlavor] = useState(null);
     const [showVariationModal, setShowVariationModal] = useState(false);
     const [productToVariate, setProductToVariate] = useState(null);
+    const [complementProduct, setComplementProduct] = useState(null);
     const [sending, setSending] = useState(false);
     const [pageError, setPageError] = useState('');
     const [isCartOpen, setIsCartOpen] = useState(false);
@@ -388,6 +390,12 @@ export default function TableOrderDrawer({
             try { variations = JSON.parse(variations); } catch { variations = []; }
         }
         const hasVariations = Array.isArray(variations) && variations.length > 0;
+        const hasComplements = Array.isArray(item.complement_groups) && item.complement_groups.length > 0;
+
+        if (hasComplements) {
+            setComplementProduct({ ...item, variations: hasVariations ? variations : [] });
+            return;
+        }
 
         if (hasVariations) {
             // Normalise the item so ProductVariationModal always receives an Array
@@ -442,6 +450,23 @@ export default function TableOrderDrawer({
 
         setShowVariationModal(false);
         setProductToVariate(null);
+    };
+
+    const handleComplementConfirm = ({ product, quantity, unitPrice, observation, displayName, complementSummary, selectedComplements }) => {
+        const compKey = (selectedComplements || []).map((c) => `${c.option_id}x${c.quantity}`).sort().join(',');
+        setCart((prev) => [
+            ...prev,
+            {
+                ...product,
+                name: complementSummary ? `${displayName} (${complementSummary})` : displayName,
+                price: unitPrice,
+                quantity,
+                observation: observation || null,
+                selected_complements: selectedComplements,
+                key: `${product.type}_${product.id}_comp_${compKey}_${Date.now()}`,
+            },
+        ]);
+        setComplementProduct(null);
     };
 
     const confirmQuickItem = () => {
@@ -514,6 +539,7 @@ export default function TableOrderDrawer({
                     quantity: item.quantity,
                     price: item.price,
                     observation: item.observation || null,
+                    selected_complements: Array.isArray(item.selected_complements) ? item.selected_complements : null,
                 };
             }),
         };
@@ -1149,6 +1175,13 @@ export default function TableOrderDrawer({
                     product={productToVariate}
                 />
             )}
+
+            <ProductComplementModal
+                isOpen={!!complementProduct}
+                onClose={() => setComplementProduct(null)}
+                onConfirm={handleComplementConfirm}
+                product={complementProduct}
+            />
 
             {showCheckoutModal && activeOrder && (
                 <CheckoutModal

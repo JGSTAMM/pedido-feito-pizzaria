@@ -14,9 +14,11 @@ use App\Models\PizzaFlavor;
 use App\Models\PizzaSize;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\ComplementSelectionService;
 use App\Services\LoyaltyService;
 use App\Services\PaymentGatewayService;
 use App\Services\PizzaPriceService;
+use App\Services\ProductStockService;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +33,8 @@ class CreateCounterOrderAction
         private readonly CashRegisterLockService $cashRegisterLockService,
         private readonly PrintQueueService $printQueueService,
         private readonly ?PaymentGatewayService $paymentGatewayService = null,
+        private readonly ?ComplementSelectionService $complementSelectionService = null,
+        private readonly ?ProductStockService $productStockService = null,
     ) {}
 
     /**
@@ -116,6 +120,7 @@ class CreateCounterOrderAction
                         'type' => $data['type'],
                         'description' => $data['description'] ?? null,
                         'notes' => $data['notes'],
+                        'selected_complements' => $data['selected_complements'] ?? null,
                     ]);
 
                     if (! empty($data['flavor_ids'])) {
@@ -189,6 +194,9 @@ class CreateCounterOrderAction
             if ($exception instanceof OrderActionException) {
                 throw $exception;
             }
+            if ($exception instanceof \InvalidArgumentException) {
+                throw new OrderActionException($exception->getMessage(), 422, [], $exception);
+            }
 
             Log::error('Error creating counter order', [
                 'exception' => $exception,
@@ -207,11 +215,16 @@ class CreateCounterOrderAction
     {
         if ($item['type'] === 'product') {
             $product = Product::findOrFail($item['id']);
+            $stockSvc = $this->productStockService ?? app(ProductStockService::class);
+            $stockSvc->consume($product, (int) $item['quantity']);
+
             $unitPrice = ($product->promotional_price !== null && (float) $product->promotional_price > 0 && (float) $product->promotional_price < (float) $product->price)
                 ? (float) $product->promotional_price
                 : (float) $product->price;
             $description = $product->name;
-            $observation = $item['observation'] ?? null;
+            $observation = isset($item['observation']) && trim((string) $item['observation']) !== ''
+                ? trim((string) $item['observation'])
+                : null;
 
             if ($observation && ! empty($product->variations)) {
                 $primaryObs = trim(explode('|', (string) $observation)[0]);
@@ -223,6 +236,17 @@ class CreateCounterOrderAction
                         break;
                     }
                 }
+            }
+
+            $complementSvc = $this->complementSelectionService ?? app(ComplementSelectionService::class);
+            $complementData = $complementSvc->resolveAndValidateForProduct(
+                $product,
+                is_array($item['selected_complements'] ?? null) ? $item['selected_complements'] : []
+            );
+
+            $unitPrice = round($unitPrice + $complementData['extra_unit_price'], 2);
+            if ($complementData['summary'] !== '') {
+                $observation = $observation ? "{$complementData['summary']} | {$observation}" : $complementData['summary'];
             }
 
             $subtotal = $unitPrice * $item['quantity'];
@@ -238,6 +262,7 @@ class CreateCounterOrderAction
                 'subtotal' => $subtotal,
                 'description' => $description,
                 'notes' => $observation,
+                'selected_complements' => $complementData['snapshots'] !== [] ? $complementData['snapshots'] : null,
             ];
         }
 

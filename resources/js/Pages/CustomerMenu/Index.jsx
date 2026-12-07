@@ -5,6 +5,7 @@ import { useCart } from './hooks/useCart';
 import { useDigitalMenuQuery } from './hooks/useDigitalMenuQuery';
 import { useStoreHours } from './hooks/useStoreHours';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
+import ProductComplementModal from '@/Components/ProductComplementModal';
 import { buildCatalogCategories, buildFeaturedProducts } from './utils/menuHelpers';
 import { initMetaPixel, trackPixelEvent } from '@/utils/metaPixel';
 
@@ -40,6 +41,7 @@ export default function CustomerMenu() {
     const [isPizzaBuilderOpen, setIsPizzaBuilderOpen] = useState(false);
     const [flavorDetailProduct, setFlavorDetailProduct] = useState(null);
     const [variationProduct, setVariationProduct] = useState(null);
+    const [complementProduct, setComplementProduct] = useState(null);
     const [preSelectedPizzaInstance, setPreSelectedPizzaInstance] = useState(null);
     const [scrolled, setScrolled] = useState(false);
 
@@ -116,6 +118,41 @@ export default function CustomerMenu() {
         setVariationProduct(null);
     };
 
+    const handleProductTrigger = (p) => {
+        if (!p) return;
+        let variations = p.variations;
+        if (typeof variations === 'string') {
+            try { variations = JSON.parse(variations); } catch { variations = []; }
+        }
+        const hasComplements = Array.isArray(p.complement_groups) && p.complement_groups.length > 0;
+        if (hasComplements) {
+            setComplementProduct({ ...p, variations: Array.isArray(variations) ? variations : [] });
+        } else if (Array.isArray(variations) && variations.length > 0) {
+            setVariationProduct({ ...p, variations });
+        } else {
+            addItem(p, 1);
+        }
+    };
+
+    const handleComplementConfirm = ({ product, quantity, unitPrice, observation, displayName, complementSummary, selectedComplements }) => {
+        const compKey = (selectedComplements || []).map((c) => `${c.option_id}x${c.quantity}`).sort().join(',');
+        const finalNotes = observation || undefined;
+        const desc = complementSummary ? `${displayName} • ${complementSummary}` : displayName;
+
+        addItem({
+            ...product,
+            product_id: product.id,
+            name: displayName,
+            price: unitPrice,
+            observation: finalNotes,
+            description: desc,
+            selected_complements: selectedComplements,
+            cartKey: `${product.id}::comp:${compKey}::${finalNotes || ''}`,
+        }, quantity);
+
+        setComplementProduct(null);
+    };
+
     return (
         <main
             className="h-[100dvh] overflow-y-auto custom-scrollbar bg-[#0D0D12] text-slate-100 pb-24 font-sans overflow-x-clip"
@@ -147,7 +184,15 @@ export default function CustomerMenu() {
                 <StoreClosedBanner storeAvailability={effectiveAvailability} />
             </div>
 
-            <MenuBannerCarousel banners={data?.banners} />
+            <MenuBannerCarousel
+                banners={data?.banners}
+                onSelectBanner={(banner) => {
+                    const target = (data?.products ?? []).find((p) => p.id === banner.product_id);
+                    if (target) {
+                        handleProductTrigger(target);
+                    }
+                }}
+            />
 
             <CategoryTabs
                 catalogCategories={catalogCategories}
@@ -162,17 +207,7 @@ export default function CustomerMenu() {
                 featuredProducts={featuredProducts}
                 t={t}
                 formatCurrency={formatCurrency}
-                onAddItem={(p) => {
-                    let variations = p.variations;
-                    if (typeof variations === 'string') {
-                        try { variations = JSON.parse(variations); } catch { variations = []; }
-                    }
-                    if (Array.isArray(variations) && variations.length > 0) {
-                        setVariationProduct({ ...p, variations });
-                    } else {
-                        addItem(p, 1);
-                    }
-                }}
+                onAddItem={(p) => handleProductTrigger(p)}
                 onRepeatLastOrder={repeatLastOrder}
                 activeCategory={activeCategory}
             />
@@ -182,18 +217,7 @@ export default function CustomerMenu() {
                     filteredCategories={filteredCategories}
                     t={t}
                     formatCurrency={formatCurrency}
-                    onAddItem={(p) => {
-                        // Robust parse: backend may send variations as JSON string
-                        let variations = p.variations;
-                        if (typeof variations === 'string') {
-                            try { variations = JSON.parse(variations); } catch { variations = []; }
-                        }
-                        if (Array.isArray(variations) && variations.length > 0) {
-                            setVariationProduct({ ...p, variations });
-                        } else {
-                            addItem(p, 1);
-                        }
-                    }}
+                    onAddItem={(p) => handleProductTrigger(p)}
                     onOpenFlavorDetail={setFlavorDetailProduct}
                     onOpenPizzaBuilder={() => setIsPizzaBuilderOpen(true)}
                 />
@@ -258,6 +282,13 @@ export default function CustomerMenu() {
                 onClose={() => setVariationProduct(null)}
                 product={variationProduct}
                 onConfirm={handleVariationConfirm}
+            />
+
+            <ProductComplementModal
+                isOpen={!!complementProduct}
+                onClose={() => setComplementProduct(null)}
+                product={complementProduct}
+                onConfirm={handleComplementConfirm}
             />
 
 

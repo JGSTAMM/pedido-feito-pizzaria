@@ -7,13 +7,14 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Product extends Model
 {
     use BelongsToTenant, HasFactory, HasUuids;
 
     protected $fillable = ['saas_tenant_id',
-        'name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'allow_promotion', 'variations', 'show_on_digital_menu', 'image'];
+        'name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'allow_promotion', 'variations', 'availability_schedule', 'track_stock', 'stock_quantity', 'stock_alert_threshold', 'is_out_of_stock', 'pdv_code', 'show_on_digital_menu', 'image'];
 
     protected $casts = [
         'is_active' => 'boolean',
@@ -21,8 +22,22 @@ class Product extends Model
         'is_active_pos' => 'boolean',
         'allow_promotion' => 'boolean',
         'variations' => 'array',
+        'availability_schedule' => 'array',
+        'track_stock' => 'boolean',
+        'stock_quantity' => 'integer',
+        'stock_alert_threshold' => 'integer',
+        'is_out_of_stock' => 'boolean',
         'show_on_digital_menu' => 'boolean',
     ];
+
+    public function complementGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(ComplementGroup::class, 'complement_group_product')
+            ->withPivot(['sort_order', 'saas_tenant_id'])
+            ->withTimestamps()
+            ->orderBy('complement_group_product.sort_order')
+            ->orderBy('complement_groups.sort_order');
+    }
 
     protected $appends = ['image_url'];
 

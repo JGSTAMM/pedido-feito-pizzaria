@@ -3,28 +3,53 @@
 namespace App\Http\Controllers;
 
 use App\Models\CategoryStatus;
+use App\Models\ComplementGroup;
 use App\Models\MenuBanner;
 use App\Models\Product;
+use App\Models\StoreSetting;
+use App\Services\AvailabilityScheduleService;
 use App\Services\BannerGeneratorService;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 
 class ProductController extends Controller
 {
-    public function index()
+    public function index(AvailabilityScheduleService $scheduleService)
     {
-        $products = Product::orderBy('category')->orderBy('name')->get();
+        $products = Product::with('complementGroups:id,title')
+            ->orderBy('category')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Product $p) use ($scheduleService) {
+                $arr = $p->toArray();
+                $arr['complement_group_ids'] = $p->complementGroups->pluck('id')->values()->all();
+                $arr['schedule_summary'] = $scheduleService->formatScheduleSummary($p->availability_schedule);
+
+                return $arr;
+            });
+
         $categoryStatuses = CategoryStatus::pluck('is_active', 'category_name')->toArray();
+        $complementGroups = ComplementGroup::with(['options', 'products:id,name'])
+            ->orderBy('sort_order')
+            ->orderBy('title')
+            ->get();
+
+        $settings = StoreSetting::current();
 
         return Inertia::render('Products/Index', [
             'products' => $products,
             'categoryStatuses' => $categoryStatuses,
+            'complementGroups' => $complementGroups,
+            'categorySchedules' => is_array($settings?->category_schedules) ? $settings->category_schedules : [],
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, AvailabilityScheduleService $scheduleService)
     {
+        $this->decodeJsonFields($request);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'category' => 'required|string|max:255',
@@ -38,21 +63,40 @@ class ProductController extends Controller
             'variations' => 'nullable|array',
             'variations.*.name' => 'required|string|max:255',
             'variations.*.price' => 'required|numeric|min:0',
+            'availability_schedule' => 'nullable|array',
+            'track_stock' => 'nullable|boolean',
+            'stock_quantity' => 'nullable|integer|min:0|max:999999',
+            'stock_alert_threshold' => 'nullable|integer|min:0|max:9999',
+            'is_out_of_stock' => 'nullable|boolean',
+            'pdv_code' => 'nullable|string|max:60',
+            'complement_group_ids' => 'nullable|array',
+            'complement_group_ids.*' => 'uuid',
             'image' => 'nullable|image|max:5120',
         ]);
 
         if ($request->hasFile('image')) {
-            $path = $request->file('image')->store('products', 'public');
-            $validated['image'] = $path;
+            $validated['image'] = $request->file('image')->store('products', 'public');
         }
 
-        Product::create($validated);
+        $validated['availability_schedule'] = $scheduleService->normalizeSchedule($validated['availability_schedule'] ?? null) ?: null;
+        $validated['track_stock'] = (bool) ($validated['track_stock'] ?? false);
+        if ($validated['track_stock'] && isset($validated['stock_quantity'])) {
+            $validated['is_out_of_stock'] = (int) $validated['stock_quantity'] <= 0;
+        }
+
+        $groupIds = $validated['complement_group_ids'] ?? [];
+        unset($validated['complement_group_ids']);
+
+        $product = Product::create($validated);
+        $this->syncComplementGroups($product, $groupIds);
 
         return redirect()->back()->with('success', 'Produto criado com sucesso.');
     }
 
-    public function update(Request $request, Product $product)
+    public function update(Request $request, Product $product, AvailabilityScheduleService $scheduleService)
     {
+        $this->decodeJsonFields($request);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'category' => 'required|string|max:255',
@@ -66,6 +110,14 @@ class ProductController extends Controller
             'variations' => 'nullable|array',
             'variations.*.name' => 'required|string|max:255',
             'variations.*.price' => 'required|numeric|min:0',
+            'availability_schedule' => 'nullable|array',
+            'track_stock' => 'nullable|boolean',
+            'stock_quantity' => 'nullable|integer|min:0|max:999999',
+            'stock_alert_threshold' => 'nullable|integer|min:0|max:9999',
+            'is_out_of_stock' => 'nullable|boolean',
+            'pdv_code' => 'nullable|string|max:60',
+            'complement_group_ids' => 'nullable|array',
+            'complement_group_ids.*' => 'uuid',
             'image' => 'nullable|image|max:5120',
         ]);
 
@@ -73,8 +125,7 @@ class ProductController extends Controller
             if ($product->image) {
                 Storage::disk('public')->delete($product->image);
             }
-            $path = $request->file('image')->store('products', 'public');
-            $validated['image'] = $path;
+            $validated['image'] = $request->file('image')->store('products', 'public');
         } elseif ($request->boolean('clear_image')) {
             if ($product->image) {
                 Storage::disk('public')->delete($product->image);
@@ -84,14 +135,98 @@ class ProductController extends Controller
             unset($validated['image']);
         }
 
-        // Allow setting promotional price to null if empty
         if (! array_key_exists('promotional_price', $validated) || $validated['promotional_price'] === null || $validated['promotional_price'] === '') {
             $validated['promotional_price'] = null;
         }
 
+        $validated['availability_schedule'] = $scheduleService->normalizeSchedule($validated['availability_schedule'] ?? null) ?: null;
+        if (array_key_exists('track_stock', $validated)) {
+            $validated['track_stock'] = (bool) $validated['track_stock'];
+            if ($validated['track_stock'] && array_key_exists('stock_quantity', $validated) && $validated['stock_quantity'] !== null) {
+                $validated['is_out_of_stock'] = (int) $validated['stock_quantity'] <= 0;
+            } elseif (! $validated['track_stock'] && ! array_key_exists('is_out_of_stock', $validated)) {
+                $validated['is_out_of_stock'] = false;
+            }
+        }
+
+        $hasGroupIds = array_key_exists('complement_group_ids', $validated);
+        $groupIds = $validated['complement_group_ids'] ?? [];
+        unset($validated['complement_group_ids']);
+
         $product->update($validated);
+        if ($hasGroupIds) {
+            $this->syncComplementGroups($product, $groupIds);
+        }
 
         return redirect()->back()->with('success', 'Produto atualizado com sucesso.');
+    }
+
+    public function updateStock(Request $request, Product $product)
+    {
+        $tenantId = app(TenantContext::class)->id();
+        if ($tenantId !== null && (string) $product->saas_tenant_id !== (string) $tenantId) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'track_stock' => 'nullable|boolean',
+            'stock_quantity' => 'nullable|integer|min:0|max:999999',
+            'stock_alert_threshold' => 'nullable|integer|min:0|max:9999',
+            'is_out_of_stock' => 'nullable|boolean',
+        ]);
+
+        $trackStock = array_key_exists('track_stock', $validated)
+            ? (bool) $validated['track_stock']
+            : (bool) $product->track_stock;
+
+        $stockQty = array_key_exists('stock_quantity', $validated)
+            ? ($validated['stock_quantity'] !== null ? (int) $validated['stock_quantity'] : null)
+            : $product->stock_quantity;
+
+        $isOutOfStock = array_key_exists('is_out_of_stock', $validated)
+            ? (bool) $validated['is_out_of_stock']
+            : ($trackStock && $stockQty !== null ? $stockQty <= 0 : (bool) $product->is_out_of_stock);
+
+        if ($trackStock && $stockQty !== null) {
+            $isOutOfStock = $stockQty <= 0 ? true : ($validated['is_out_of_stock'] ?? false);
+        }
+
+        $product->update([
+            'track_stock' => $trackStock,
+            'stock_quantity' => $stockQty,
+            'stock_alert_threshold' => array_key_exists('stock_alert_threshold', $validated)
+                ? (int) ($validated['stock_alert_threshold'] ?? 5)
+                : (int) ($product->stock_alert_threshold ?? 5),
+            'is_out_of_stock' => $isOutOfStock,
+        ]);
+
+        if ($request->wantsJson() && ! $request->header('X-Inertia')) {
+            return response()->json(['success' => true, 'product' => $product->fresh()]);
+        }
+
+        return redirect()->back()->with('success', "Estoque de '{$product->name}' atualizado.");
+    }
+
+    public function updateCategorySchedules(Request $request, AvailabilityScheduleService $scheduleService)
+    {
+        $validated = $request->validate([
+            'category' => 'required|string|max:255',
+            'schedule' => 'nullable|array',
+        ]);
+
+        $settings = StoreSetting::current() ?? StoreSetting::create(['store_name' => 'Pedido Feito']);
+        $map = is_array($settings->category_schedules) ? $settings->category_schedules : [];
+
+        $normalized = $scheduleService->normalizeSchedule($validated['schedule'] ?? []);
+        if ($normalized === []) {
+            unset($map[$validated['category']]);
+        } else {
+            $map[$validated['category']] = $normalized;
+        }
+
+        $settings->update(['category_schedules' => $map]);
+
+        return redirect()->back()->with('success', "Horário da categoria '{$validated['category']}' atualizado.");
     }
 
     public function toggleStatus(Product $product)
@@ -163,7 +298,7 @@ class ProductController extends Controller
 
     public function banners(Request $request)
     {
-        $banners = MenuBanner::with('product')->orderBy('display_order')->get();
+        $banners = MenuBanner::with('product')->orderBy('display_order')->orderByDesc('created_at')->get();
         $products = Product::where('is_active_delivery', true)->orderBy('name')->get();
 
         return Inertia::render('Products/Banners', [
@@ -184,6 +319,14 @@ class ProductController extends Controller
 
         $banner = $generator->generateForProduct($product, $theme);
 
+        // Enforce max 3 active banners by pausing newly created banner when cap already reached
+        $activeCount = MenuBanner::where('is_active', true)->count();
+        if ($activeCount > 3 && $banner->is_active) {
+            $banner->update(['is_active' => false]);
+
+            return redirect()->back()->with('success', "Banner gerado para '{$product->name}' na biblioteca (desative 1 dos 3 ativos no topo para publicá-lo).");
+        }
+
         return redirect()->back()->with('success', "Banner criado com sucesso para o produto '{$product->name}'!");
     }
 
@@ -193,10 +336,27 @@ class ProductController extends Controller
         if ($field === 'is_ad_ready') {
             $banner->update(['is_ad_ready' => ! $banner->is_ad_ready]);
         } else {
+            if (! $banner->is_active && MenuBanner::where('is_active', true)->count() >= 3) {
+                return redirect()->back()->with('error', 'Limite máximo de 3 banners ativos no topo do cardápio atingido. Desative um banner antes de ativar este.');
+            }
             $banner->update(['is_active' => ! $banner->is_active]);
         }
 
         return redirect()->back()->with('success', 'Status do banner atualizado!');
+    }
+
+    public function reorderBanners(Request $request)
+    {
+        $validated = $request->validate([
+            'ordered_ids' => 'required|array|min:1',
+            'ordered_ids.*' => 'uuid',
+        ]);
+
+        foreach (array_values($validated['ordered_ids']) as $idx => $bannerId) {
+            MenuBanner::where('id', $bannerId)->update(['display_order' => $idx]);
+        }
+
+        return redirect()->back()->with('success', 'Ordem dos banners atualizada!');
     }
 
     public function destroyBanner(MenuBanner $banner)
@@ -204,5 +364,39 @@ class ProductController extends Controller
         $banner->delete();
 
         return redirect()->back()->with('success', 'Banner removido com sucesso.');
+    }
+
+    private function decodeJsonFields(Request $request): void
+    {
+        foreach (['variations', 'availability_schedule', 'complement_group_ids'] as $field) {
+            $val = $request->input($field);
+            if (is_string($val)) {
+                $decoded = json_decode($val, true);
+                if (is_array($decoded)) {
+                    $request->merge([$field => $decoded]);
+                } elseif ($val === '' || $val === 'null') {
+                    $request->merge([$field => null]);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  array<int, string>  $groupIds
+     */
+    private function syncComplementGroups(Product $product, array $groupIds): void
+    {
+        $tenantId = app(TenantContext::class)->id();
+        $validGroupIds = ComplementGroup::whereIn('id', $groupIds)->pluck('id')->all();
+
+        $pivotSync = [];
+        foreach (array_values($validGroupIds) as $idx => $gid) {
+            $pivotSync[$gid] = [
+                'saas_tenant_id' => $tenantId,
+                'sort_order' => $idx,
+            ];
+        }
+
+        $product->complementGroups()->sync($pivotSync);
     }
 }

@@ -5,6 +5,7 @@ import { norm } from '@/utils/normalize';
 import PizzaBuilderModal from './PizzaBuilderModal';
 import PaymentModal from './PaymentModal';
 import ProductVariationModal from './ProductVariationModal';
+import ProductComplementModal from '@/Components/ProductComplementModal';
 import MascotAnimator from '@/Components/Brand/MascotAnimator';
 
 const CartItem = ({ item, getCartImageSrc, formatBRL, updateQuantity }) => {
@@ -113,6 +114,7 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
     const [showPizzaBuilder, setShowPizzaBuilder] = useState(false);
     const [showVariationModal, setShowVariationModal] = useState(false);
     const [productToVariate, setProductToVariate] = useState(null);
+    const [complementProduct, setComplementProduct] = useState(null);
 
     // ── Catalog: merge products + pizza flavors into one list ──
     const allItems = useMemo(() => {
@@ -167,12 +169,41 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
     const handleItemClick = (item) => {
         if (item.type === 'pizza_flavor') {
             setShowPizzaBuilder(true);
+        } else if (Array.isArray(item.complement_groups) && item.complement_groups.length > 0) {
+            setComplementProduct(item);
         } else if (item.variations && Array.isArray(item.variations) && item.variations.length > 0) {
             setProductToVariate(item);
             setShowVariationModal(true);
         } else {
             addToCart(item);
         }
+    };
+
+    const handleComplementConfirm = ({ product, quantity, unitPrice, observation, displayName, complementSummary, selectedComplements }) => {
+        const compKey = (selectedComplements || []).map((c) => `${c.option_id}x${c.quantity}`).sort().join(',');
+        const key = `${product.type}_${product.id}_comp_${compKey}_${observation || ''}`;
+        setCart((prev) => {
+            const existing = prev.find((c) => c.key === key);
+            if (existing) {
+                return prev.map((c) => (c.key === key ? { ...c, quantity: c.quantity + quantity } : c));
+            }
+            return [
+                ...prev,
+                {
+                    key,
+                    id: product.id,
+                    type: product.type,
+                    name: complementSummary ? `${displayName} (${complementSummary})` : displayName,
+                    price: unitPrice,
+                    quantity,
+                    image_url: product.image_url,
+                    category: product.category,
+                    observation: observation || null,
+                    selected_complements: selectedComplements,
+                },
+            ];
+        });
+        setComplementProduct(null);
     };
 
     const handleVariationConfirm = (product, selections, observationText = '') => {
@@ -275,6 +306,7 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
                     quantity: item.quantity,
                     price: item.price,
                     observation: item.observation || null,
+                    selected_complements: Array.isArray(item.selected_complements) ? item.selected_complements : null,
                 };
             }),
             customer_name: customerName,
@@ -570,6 +602,12 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
                     product={productToVariate}
                 />
             )}
+            <ProductComplementModal
+                isOpen={!!complementProduct}
+                onClose={() => setComplementProduct(null)}
+                onConfirm={handleComplementConfirm}
+                product={complementProduct}
+            />
         </AppLayout>
     );
 }

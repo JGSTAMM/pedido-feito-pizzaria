@@ -56,6 +56,7 @@ class OnlinePaymentController extends Controller
             'items.*.border_id' => ['nullable', 'uuid', $this->tenantExists('products')],
             'items.*.notes' => 'nullable|string|max:500',
             'items.*.description' => 'nullable|string|max:500',
+            'items.*.selected_complements' => 'nullable|array|max:50',
             // Delivery — either a registered neighborhood OR a custom one typed by the customer
             'neighborhood_id' => ['nullable', 'string', $this->tenantExists('neighborhoods')],
             'custom_neighborhood' => 'nullable|string|max:100',

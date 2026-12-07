@@ -23,10 +23,13 @@ class OrderItem extends Model
         'subtotal',
         'type',
         'notes',
+        'selected_complements',
         'description',
     ];
 
-    protected $casts = [];
+    protected $casts = [
+        'selected_complements' => 'array',
+    ];
 
     protected function unitPrice(): Attribute
     {

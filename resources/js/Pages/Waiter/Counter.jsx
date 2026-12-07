@@ -5,6 +5,7 @@ import MobileLayout from '@/Layouts/MobileLayout';
 import CustomNumberInput from '@/Components/CustomNumberInput';
 import PizzaBuilderModal from '@/Pages/POS/PizzaBuilderModal';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
+import ProductComplementModal from '@/Components/ProductComplementModal';
 import ThemeToggle from '@/Components/ThemeToggle';
 import { norm } from '@/utils/normalize';
 
@@ -38,6 +39,7 @@ export default function Counter({
     const [showVariationModal, setShowVariationModal] = useState(false);
     const [productToVariate, setProductToVariate] = useState(null);
     const [selectedQuickItem, setSelectedQuickItem] = useState(null);
+    const [complementProduct, setComplementProduct] = useState(null);
     const [quickObservation, setQuickObservation] = useState('');
     const [quickQuantity, setQuickQuantity] = useState(1);
 
@@ -109,6 +111,10 @@ export default function Counter({
         if (typeof variations === 'string') {
             try { variations = JSON.parse(variations); } catch { variations = []; }
         }
+        if (Array.isArray(item.complement_groups) && item.complement_groups.length > 0) {
+            setComplementProduct({ ...item, variations: Array.isArray(variations) ? variations : [] });
+            return;
+        }
         if (Array.isArray(variations) && variations.length > 0) {
             setProductToVariate({ ...item, variations });
             setShowVariationModal(true);
@@ -118,6 +124,32 @@ export default function Counter({
         setSelectedQuickItem(item);
         setQuickObservation('');
         setQuickQuantity(1);
+    };
+
+    const handleComplementConfirm = ({ product, quantity, unitPrice, observation, displayName, complementSummary, selectedComplements }) => {
+        const compKey = (selectedComplements || []).map((c) => `${c.option_id}x${c.quantity}`).sort().join(',');
+        const key = `${product.type}_${product.id}_comp_${compKey}_${observation || 'plain'}`;
+        setCart((prev) => {
+            const existing = prev.find((c) => c.key === key);
+            if (existing) {
+                return prev.map((c) => (c.key === key ? { ...c, quantity: c.quantity + quantity } : c));
+            }
+            return [
+                ...prev,
+                {
+                    key,
+                    id: product.id,
+                    type: product.type,
+                    name: complementSummary ? `${displayName} (${complementSummary})` : displayName,
+                    price: unitPrice,
+                    quantity,
+                    category: product.category,
+                    observation: observation || null,
+                    selected_complements: selectedComplements,
+                },
+            ];
+        });
+        setComplementProduct(null);
     };
 
     const confirmQuickItem = () => {
@@ -299,6 +331,7 @@ export default function Counter({
                         quantity: item.quantity,
                         price: item.price,
                         observation: item.observation || null,
+                        selected_complements: Array.isArray(item.selected_complements) ? item.selected_complements : null,
                     };
                 }),
                 customer_name: customerName.trim(),
@@ -925,6 +958,13 @@ export default function Counter({
                     product={productToVariate}
                 />
             )}
+
+            <ProductComplementModal
+                isOpen={!!complementProduct}
+                onClose={() => setComplementProduct(null)}
+                onConfirm={handleComplementConfirm}
+                product={complementProduct}
+            />
         </>
     );
 }

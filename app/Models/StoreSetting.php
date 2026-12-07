@@ -124,6 +124,7 @@ class StoreSetting extends Model
         'chat_recovery_weekly_limit',
         'chat_recovery_skip_when_closed',
         'smart_dispatch_rules',
+        'category_schedules',
     ];
 
     protected $hidden = [
@@ -194,6 +195,7 @@ class StoreSetting extends Model
         'chat_recovery_weekly_limit' => 'integer',
         'chat_recovery_skip_when_closed' => 'boolean',
         'smart_dispatch_rules' => 'array',
+        'category_schedules' => 'array',
     ];
 
     protected $appends = ['logo_url', 'cover_url'];

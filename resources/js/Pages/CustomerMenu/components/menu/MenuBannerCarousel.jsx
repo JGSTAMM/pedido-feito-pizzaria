@@ -17,7 +17,16 @@ export default function MenuBannerCarousel({ banners = [], onSelectBanner = null
 
     return (
         <div className="px-4 mt-3 mb-1">
-            <div className="relative rounded-2xl overflow-hidden shadow-lg border border-border-subtle aspect-[21/9] sm:aspect-[24/9] bg-zinc-950 group">
+            <div
+                className={`relative rounded-2xl overflow-hidden shadow-lg border border-border-subtle aspect-[21/9] sm:aspect-[24/9] bg-zinc-950 group ${
+                    onSelectBanner && current?.product_id ? 'cursor-pointer' : ''
+                }`}
+                onClick={() => {
+                    if (onSelectBanner && current?.product_id) {
+                        onSelectBanner(current);
+                    }
+                }}
+            >
                 <img
                     src={current.image_url}
                     alt={current.title}
@@ -51,7 +60,10 @@ export default function MenuBannerCarousel({ banners = [], onSelectBanner = null
                             <button
                                 key={idx}
                                 type="button"
-                                onClick={() => setCurrentIndex(idx)}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCurrentIndex(idx);
+                                }}
                                 className={`w-2 h-2 rounded-full transition-all cursor-pointer ${
                                     idx === currentIndex
                                         ? 'bg-amber-400 w-4'
