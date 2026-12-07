@@ -727,26 +727,11 @@ class OmnichannelAiService
             ? 'Kleber'
             : ($settings?->whatsapp_ai_agent_name ?? 'Bia');
 
-        // Optional External LLM Call if API Key is configured in StoreSetting or .env
-        $aiProvider = $settings?->ai_provider ?: config('services.ai.provider', 'native_nlp');
-        $aiKey = trim((string) ($settings?->ai_api_key ?? ''));
-        if ($aiKey === '' && $aiProvider === 'gemini') {
-            $aiKey = trim((string) config('services.ai.gemini_key', ''));
-        } elseif ($aiKey === '' && $aiProvider === 'openai') {
-            $aiKey = trim((string) config('services.ai.openai_key', ''));
-        } elseif ($aiKey === '' && config('services.ai.gemini_key')) {
-            $aiProvider = 'gemini';
-            $aiKey = trim((string) config('services.ai.gemini_key', ''));
-        } elseif ($aiKey === '' && config('services.ai.openai_key')) {
-            $aiProvider = 'openai';
-            $aiKey = trim((string) config('services.ai.openai_key', ''));
-        }
-
-        if ($aiKey !== '' && in_array($aiProvider, ['openai', 'gemini'], true)) {
-            $externalReply = $this->callExternalLlm($aiProvider, $aiKey, $conversation, $userMessage, $storeName, $agentName, $catalog);
-            if ($externalReply !== null) {
-                return $externalReply;
-            }
+        // Optional External LLM Call via Platform Master Key (zero-config) or Tenant BYOK + Monthly Quota
+        $gateway = app(PlatformAiGateway::class);
+        $externalReply = $this->callExternalLlmViaGateway($gateway, $settings, $conversation, $userMessage, $storeName, $agentName, $catalog);
+        if ($externalReply !== null) {
+            return $externalReply;
         }
 
         $cart = $parseResult['cart'];
@@ -1644,46 +1629,14 @@ class OmnichannelAiService
         $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
         $plansUrl = "{$baseUrl}/planos";
 
-        $aiProvider = $settings?->ai_provider ?: config('services.ai.provider', 'native_nlp');
-        $aiKey = trim((string) ($settings?->ai_api_key ?? ''));
-        if ($aiKey === '' && config('services.ai.gemini_key')) {
-            $aiProvider = 'gemini';
-            $aiKey = trim((string) config('services.ai.gemini_key'));
-        } elseif ($aiKey === '' && config('services.ai.openai_key')) {
-            $aiProvider = 'openai';
-            $aiKey = trim((string) config('services.ai.openai_key'));
-        }
+        $profileJson = json_encode($parseResult['profile'] ?? [], JSON_UNESCAPED_UNICODE);
+        $systemPrompt = "Você é {$agentName}, consultora comercial B2B do SaaS Pedido Feito 2.0 (Pixirica Tecnologias) no canal {$conversation->channel}. "
+            .'Seu objetivo é qualificar donos de restaurantes (nome do restaurante, cidade, volume mensal/dor com iFood), apresentar o Plano Único sem comissão por pedido (R$ 120 até R$ 3.000 de faturamento, 4% até R$ 7.500 e teto fixo de R$ 300/mês) com Cardápio Digital, PDV, Salão, KDS e 11 IAs, e convidar para ativar os 15 dias grátis em '
+            ."{$plansUrl}. Perfil já captado: {$profileJson}. Responda em português curto, consultivo e direto para conversão.";
 
-        if ($aiKey !== '' && in_array($aiProvider, ['openai', 'gemini'], true)) {
-            $profileJson = json_encode($parseResult['profile'] ?? [], JSON_UNESCAPED_UNICODE);
-            $systemPrompt = "Você é {$agentName}, consultora comercial B2B do SaaS Pedido Feito 2.0 (Pixirica Tecnologias) no canal {$conversation->channel}. "
-                .'Seu objetivo é qualificar donos de restaurantes (nome do restaurante, cidade, volume mensal/dor com iFood), apresentar o Plano Único sem comissão por pedido (R$ 120 até R$ 3.000 de faturamento, 4% até R$ 7.500 e teto fixo de R$ 300/mês) com Cardápio Digital, PDV, Salão, KDS e 11 IAs, e convidar para ativar os 15 dias grátis em '
-                ."{$plansUrl}. Perfil já captado: {$profileJson}. Responda em português curto, consultivo e direto para conversão.";
-
-            try {
-                if ($aiProvider === 'openai') {
-                    $res = Http::timeout(8)->withToken($aiKey)->post('https://api.openai.com/v1/chat/completions', [
-                        'model' => 'gpt-4o-mini',
-                        'messages' => [
-                            ['role' => 'system', 'content' => $systemPrompt],
-                            ['role' => 'user', 'content' => $userMessage],
-                        ],
-                        'max_tokens' => 260,
-                    ]);
-                    if ($res->successful() && ($text = trim((string) $res->json('choices.0.message.content'))) !== '') {
-                        return $text;
-                    }
-                } elseif ($aiProvider === 'gemini') {
-                    $res = Http::timeout(8)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$aiKey}", [
-                        'contents' => [['parts' => [['text' => $systemPrompt."\n\nLead: ".$userMessage]]]],
-                    ]);
-                    if ($res->successful() && ($text = trim((string) $res->json('candidates.0.content.parts.0.text'))) !== '') {
-                        return $text;
-                    }
-                }
-            } catch (\Throwable) {
-                // Fall back cleanly to deterministic SaaS closer copy below.
-            }
+        $llm = app(PlatformAiGateway::class)->simpleChat($systemPrompt, $userMessage, $settings, 260);
+        if ($llm['ok'] && ! empty($llm['text'])) {
+            return $llm['text'];
         }
 
         $intent = $parseResult['intent'] ?? 'qualify_lead';
@@ -1779,9 +1732,9 @@ class OmnichannelAiService
     /**
      * @param  array<string, mixed>  $catalog
      */
-    private function callExternalLlm(
-        string $provider,
-        string $apiKey,
+    private function callExternalLlmViaGateway(
+        PlatformAiGateway $gateway,
+        ?StoreSetting $settings,
         AiConversation $conversation,
         string $userMessage,
         string $storeName,
@@ -1802,40 +1755,19 @@ class OmnichannelAiService
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
                 ."CARRINHO ATUAL (já calculado pelo sistema com preços reais): {$cartJson}\n"
-                ."ENDEREÇO ATUAL: ".($conversation->delivery_address ?: 'não informado')." | TIPO: ".($conversation->delivery_type ?: 'não definido')." | PAGAMENTO: ".($conversation->payment_method ?: 'não definido')."\n"
-                ."REGRAS: Nunca invente preços fora do catálogo. Conduza de forma simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.";
+                .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado').' | TIPO: '.($conversation->delivery_type ?: 'não definido').' | PAGAMENTO: '.($conversation->payment_method ?: 'não definido')."\n"
+                .'REGRAS: Nunca invente preços fora do catálogo. Conduza de forma simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
-            if ($provider === 'openai') {
-                $res = Http::timeout(8)
-                    ->withToken($apiKey)
-                    ->post('https://api.openai.com/v1/chat/completions', [
-                        'model' => 'gpt-4o-mini',
-                        'messages' => [
-                            ['role' => 'system', 'content' => $systemPrompt],
-                            ['role' => 'user', 'content' => "Histórico:\n{$recentHistory}\n\nÚltima mensagem do cliente: {$userMessage}"],
-                        ],
-                        'max_tokens' => 280,
-                    ]);
+            $res = $gateway->simpleChat(
+                systemPrompt: $systemPrompt,
+                userMessage: "Histórico:\n{$recentHistory}\n\nÚltima mensagem do cliente: {$userMessage}",
+                settings: $settings,
+                maxTokens: 280
+            );
 
-                if ($res->successful()) {
-                    return trim((string) $res->json('choices.0.message.content')) ?: null;
-                }
-            } elseif ($provider === 'gemini') {
-                $res = Http::timeout(8)
-                    ->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
-                        'contents' => [
-                            ['parts' => [['text' => $systemPrompt."\n\nHistórico:\n{$recentHistory}\n\nÚltima mensagem do cliente: {$userMessage}"]]],
-                        ],
-                    ]);
-
-                if ($res->successful()) {
-                    return trim((string) $res->json('candidates.0.content.parts.0.text')) ?: null;
-                }
-            }
+            return $res['ok'] && ! empty($res['text']) ? $res['text'] : null;
         } catch (\Throwable) {
             return null;
         }
-
-        return null;
     }
 }

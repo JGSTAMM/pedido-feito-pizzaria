@@ -5,6 +5,7 @@ import useI18n from '@/hooks/useI18n';
 import TabSeguranca from './Components/TabSeguranca';
 import TabEntregas from './Components/TabEntregas';
 import TabImpressoras from './Components/TabImpressoras';
+import TabConexoesRapidas from './Components/TabConexoesRapidas';
 import TimeInput24 from '@/Components/TimeInput24';
 import WhatsAppQrConnectCard from '@/Components/WhatsAppQrConnectCard';
 
@@ -76,6 +77,7 @@ const TABS = [
     { key: 'entregas', label: 'Taxas de Tele-Entrega', icon: 'two_wheeler' },
     { key: 'recibos', label: 'Impressão e Recibos', icon: 'receipt_long' },
     { key: 'impressoras', label: 'Impressoras', icon: 'print' },
+    { key: 'conexoes', label: 'Conexões Rápidas', icon: 'bolt' },
     { key: 'integracoes', label: 'Integrações', icon: 'integration_instructions' },
 ];
 
@@ -88,6 +90,8 @@ const SETTINGS_TAB_ALIASES = {
     receipts: 'recibos',
     impressoras: 'impressoras',
     printers: 'impressoras',
+    conexoes: 'conexoes',
+    connections: 'conexoes',
     integracoes: 'integracoes',
     integrations: 'integracoes',
     seguranca: 'seguranca',
@@ -105,7 +109,7 @@ function resolveSettingsTab(urlStr = '') {
 /* ═══════════════════════════════════════════════════════════════════
    MAIN COMPONENT
    ═══════════════════════════════════════════════════════════════════ */
-export default function Index({ settings, printers = [], neighborhoods = [], deliveryFeeSecurity = {}, printAgent = {}, supervisorSecurity = {}, whatsappBridge = null }) {
+export default function Index({ settings, printers = [], neighborhoods = [], deliveryFeeSecurity = {}, printAgent = {}, supervisorSecurity = {}, whatsappBridge = null, platformConnections = null }) {
     const { t } = useI18n();
     const { url = '', props: pageProps = {} } = usePage();
     const { flash, isSaasHqMode = false, activeTenant = null } = pageProps;
@@ -117,7 +121,7 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
     }, [url]);
 
     const filteredTabs = isSaasHqMode
-        ? TABS.filter(tab => ['perfil', 'integracoes'].includes(tab.key))
+        ? TABS.filter(tab => ['perfil', 'conexoes', 'integracoes'].includes(tab.key))
         : TABS;
 
     const visibleTabs = supervisorSecurity?.can_manage
@@ -178,6 +182,22 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
                         )}
                         {activeTab === 'recibos' && <TabRecibos settings={settings} />}
                         {activeTab === 'impressoras' && <TabImpressoras printers={printers} printAgent={printAgent} />}
+                        {activeTab === 'conexoes' && (
+                            <TabConexoesRapidas
+                                settings={settings}
+                                platformConnections={platformConnections}
+                                whatsappBridge={whatsappBridge}
+                                isSaasHqMode={isSaasHqMode}
+                                onOpenManualIntegrations={() => setActiveTab('integracoes')}
+                            >
+                                <TabIntegracoes
+                                    settings={settings}
+                                    isSaasHqMode={isSaasHqMode}
+                                    activeTenant={activeTenant}
+                                    whatsappBridge={whatsappBridge}
+                                />
+                            </TabConexoesRapidas>
+                        )}
                         {activeTab === 'integracoes' && <TabIntegracoes settings={settings} isSaasHqMode={isSaasHqMode} activeTenant={activeTenant} whatsappBridge={whatsappBridge} />}
                         {activeTab === 'seguranca' && supervisorSecurity?.can_manage && (
                             <TabSeguranca supervisorSecurity={supervisorSecurity} />

@@ -38,6 +38,9 @@ return [
     'mercadopago' => [
         'access_token' => env('MERCADOPAGO_ACCESS_TOKEN'),
         'public_key' => env('MERCADOPAGO_PUBLIC_KEY'),
+        'client_id' => env('MERCADOPAGO_CLIENT_ID'),
+        'client_secret' => env('MERCADOPAGO_CLIENT_SECRET'),
+        'redirect_uri' => env('MERCADOPAGO_REDIRECT_URI'),
         'webhook_url' => env('MERCADOPAGO_WEBHOOK_URL', env('APP_URL').'/api/payments/webhook'),
         'webhook_secret' => env('MERCADOPAGO_WEBHOOK_SECRET'),
     ],
@@ -64,12 +67,19 @@ return [
 
     'ai' => [
         'provider' => env('AI_PROVIDER', 'native_nlp'),
+        'master_provider' => env('AI_MASTER_PROVIDER', 'gemini'),
         'gemini_key' => env('GEMINI_API_KEY'),
+        'gemini_model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
         'openai_key' => env('OPENAI_API_KEY'),
+        'openai_model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
+        'default_monthly_quota' => (int) env('AI_MONTHLY_QUOTA_PER_TENANT', 1000),
     ],
 
     'meta' => [
         'graph_url' => env('META_GRAPH_URL', 'https://graph.facebook.com/v22.0'),
+        'app_id' => env('META_APP_ID'),
+        'app_secret' => env('META_APP_SECRET'),
+        'redirect_uri' => env('META_REDIRECT_URI'),
         'access_token' => env('META_ACCESS_TOKEN'),
         'ad_account_id' => env('META_AD_ACCOUNT_ID'),
         'page_id' => env('META_PAGE_ID'),
@@ -92,6 +102,7 @@ return [
         'location_id' => env('GOOGLE_BUSINESS_LOCATION_ID'),
         'client_id' => env('GOOGLE_OAUTH_CLIENT_ID'),
         'client_secret' => env('GOOGLE_OAUTH_CLIENT_SECRET'),
+        'redirect_uri' => env('GOOGLE_OAUTH_REDIRECT_URI'),
         'refresh_token' => env('GOOGLE_OAUTH_REFRESH_TOKEN'),
         'agent_token' => env('GOOGLE_BUSINESS_AGENT_TOKEN'),
     ],

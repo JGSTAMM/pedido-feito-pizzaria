@@ -73,6 +73,7 @@ export default function Index({
         monthly_fee: defaultPlan?.monthly_price ?? 149.9,
         billing_day: 10,
         grace_period_days: 5,
+        ai_monthly_message_limit: 1000,
         subscription_status: 'active',
         next_due_date: '',
         show_in_carousel: true,
@@ -99,6 +100,7 @@ export default function Index({
                 monthly_fee: tenant.monthly_fee ?? 0,
                 billing_day: tenant.billing_day ?? 10,
                 grace_period_days: tenant.grace_period_days ?? 5,
+                ai_monthly_message_limit: tenant.ai_monthly_message_limit ?? 1000,
                 subscription_status: tenant.subscription_status || 'active',
                 next_due_date: tenant.next_due_date || '',
                 show_in_carousel: Boolean(tenant.show_in_carousel),
@@ -122,6 +124,7 @@ export default function Index({
                 monthly_fee: defaultPlan?.monthly_price ?? 149.9,
                 billing_day: 10,
                 grace_period_days: 5,
+                ai_monthly_message_limit: 1000,
                 subscription_status: 'active',
                 next_due_date: '',
                 show_in_carousel: true,
@@ -584,7 +587,9 @@ export default function Index({
                                                         <td className="px-5 py-4">
                                                             <p className="text-xs font-bold text-white">{tenant.plan_name}</p>
                                                             <p className="text-xs font-mono font-bold text-emerald-500">{formatBRL(tenant.monthly_fee)}/mês</p>
-                                                            <p className="text-[10.5px] text-text-muted">Dia {tenant.billing_day} · +{tenant.grace_period_days}d tolerância</p>
+                                                            <p className="text-[10.5px] text-text-muted">
+                                                                Dia {tenant.billing_day} · +{tenant.grace_period_days}d · IA {tenant.ai_messages_used_month ?? 0}/{tenant.ai_monthly_message_limit ?? 1000}
+                                                            </p>
                                                             {tenant.billing_snapshot && (
                                                                 <p className="text-[10px] text-purple-400 font-mono mt-0.5" title={tenant.billing_snapshot.notes}>
                                                                     Sugerido: {formatBRL(tenant.billing_snapshot.suggested_fee)} (Fat. {formatBRL(tenant.billing_snapshot.measured_revenue || tenant.billing_snapshot.current_month_revenue)})
@@ -1034,7 +1039,7 @@ export default function Index({
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                                 <div>
                                     <label className="text-xs font-bold text-text-muted uppercase mb-1 block">Dia Vencimento (1-28)</label>
                                     <input
@@ -1056,6 +1061,19 @@ export default function Index({
                                         value={tenantForm.data.grace_period_days}
                                         onChange={(e) => tenantForm.setData('grace_period_days', Number(e.target.value))}
                                         className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3.5 text-sm text-white"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-text-muted uppercase mb-1 block">Cota IA (msgs/mês)</label>
+                                    <input
+                                        type="number"
+                                        min="50"
+                                        max="1000000"
+                                        step="50"
+                                        value={tenantForm.data.ai_monthly_message_limit}
+                                        onChange={(e) => tenantForm.setData('ai_monthly_message_limit', Number(e.target.value))}
+                                        className="w-full h-10 bg-surface border border-border-subtle rounded-xl px-3.5 text-sm text-white font-mono"
                                         required
                                     />
                                 </div>

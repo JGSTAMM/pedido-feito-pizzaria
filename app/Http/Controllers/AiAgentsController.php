@@ -6,17 +6,22 @@ use App\Models\AbandonedCart;
 use App\Models\AiAgentRun;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\AgentChatMessage;
+use App\Models\AiPendingAction;
 use App\Models\BlockedContact;
 use App\Models\Coupon;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
 use App\Models\TrialLead;
 use App\Services\AgentChatService;
+use App\Services\AiAgentToolRegistry;
+use App\Services\AiPendingActionExecutor;
 use App\Services\AutonomousAgentsService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
 use App\Services\OmnichannelAiService;
 use App\Services\OmnichannelDispatchService;
+use App\Services\PlatformAiGateway;
 use App\Services\TenantProvisioningService;
 use App\Services\WhatsAppDispatchService;
 use App\Services\WhatsAppMediaTranscriptionService;
@@ -1082,28 +1087,119 @@ class AiAgentsController extends Controller
             'roster' => $roster,
             'selectedAgent' => $selectedAgent,
             'initialMessages' => $messages,
+            'aiUsage' => app(PlatformAiGateway::class)->getUsageSnapshot(),
+            'integrationsStatus' => app(AiAgentToolRegistry::class)->resolveIntegrationsStatus(),
         ]);
     }
 
     /**
-     * Send user message to specific team agent and receive intelligent action response.
+     * Send user message to specific team agent and receive intelligent action response (or queued job status).
      */
     public function postTeamMessage(Request $request): JsonResponse
     {
         $request->validate([
             'agent_id' => 'required|string',
             'message' => 'required|string|max:2000',
+            'async' => 'nullable|boolean',
         ]);
 
         $agentId = (string) $request->input('agent_id');
         $message = (string) $request->input('message');
+        $gateway = app(PlatformAiGateway::class);
+
+        $shouldQueue = $request->boolean('async')
+            && config('queue.default') !== 'sync'
+            && ! app()->runningUnitTests();
+
+        if ($shouldQueue) {
+            $queued = $this->chatService->queueUserMessage($agentId, $message);
+
+            return response()->json([
+                'success' => true,
+                'queued' => true,
+                'message_id' => $queued['message_id'],
+                'user_message' => $queued['user_message'],
+                'status_url' => route('ai-agents.team.message-status', $queued['message_id']),
+                'ai_usage' => $gateway->getUsageSnapshot(),
+            ]);
+        }
 
         $result = $this->chatService->handleUserMessage($agentId, $message);
 
         return response()->json([
             'success' => true,
+            'queued' => false,
             'user_message' => $result['user_message'],
             'agent_message' => $result['agent_message'],
+            'ai_usage' => $gateway->getUsageSnapshot(),
+        ]);
+    }
+
+    public function getTeamMessageStatus(AgentChatMessage $message): JsonResponse
+    {
+        $activeTenantId = app(TenantContext::class)->id();
+        if ($activeTenantId !== null && (string) $message->saas_tenant_id !== (string) $activeTenantId) {
+            abort(404);
+        }
+
+        $meta = is_array($message->metadata) ? $message->metadata : [];
+        $status = (string) ($meta['processing_status'] ?? 'completed');
+        $replyId = $meta['reply_message_id'] ?? null;
+
+        $agentMsg = $replyId ? AgentChatMessage::find($replyId) : null;
+        if (! $agentMsg && $status === 'completed') {
+            $agentMsg = AgentChatMessage::where('agent_id', $message->agent_id)
+                ->where('sender', 'agent')
+                ->where('created_at', '>=', $message->created_at)
+                ->orderBy('created_at')
+                ->first();
+        }
+
+        return response()->json([
+            'success' => true,
+            'status' => $status,
+            'agent_message' => $agentMsg ? $this->chatService->formatChatMessage($agentMsg) : null,
+            'ai_usage' => app(PlatformAiGateway::class)->getUsageSnapshot(),
+            'error' => $meta['error'] ?? null,
+        ]);
+    }
+
+    public function approvePendingAction(Request $request, AiPendingAction $pendingAction, AiPendingActionExecutor $executor): JsonResponse
+    {
+        $activeTenantId = app(TenantContext::class)->id();
+        if ($activeTenantId !== null && (string) $pendingAction->saas_tenant_id !== (string) $activeTenantId) {
+            abort(404);
+        }
+
+        try {
+            $res = $executor->approveAndExecute($pendingAction, $request->user()?->id);
+
+            return response()->json([
+                'success' => true,
+                'action' => $res['action'],
+                'message' => $this->chatService->formatChatMessage($res['message']),
+                'ai_usage' => app(PlatformAiGateway::class)->getUsageSnapshot(),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function rejectPendingAction(Request $request, AiPendingAction $pendingAction, AiPendingActionExecutor $executor): JsonResponse
+    {
+        $activeTenantId = app(TenantContext::class)->id();
+        if ($activeTenantId !== null && (string) $pendingAction->saas_tenant_id !== (string) $activeTenantId) {
+            abort(404);
+        }
+
+        $updated = $executor->reject($pendingAction, $request->user()?->id);
+
+        return response()->json([
+            'success' => true,
+            'action' => $updated,
         ]);
     }
 

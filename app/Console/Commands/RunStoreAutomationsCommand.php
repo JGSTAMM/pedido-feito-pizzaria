@@ -8,6 +8,7 @@ use App\Models\SaasTenant;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
 use App\Services\IfoodIntegrationService;
+use App\Services\IntegrationOAuthService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
 use App\Services\SaasBillingService;
@@ -112,6 +113,13 @@ class RunStoreAutomationsCommand extends Command
         $postsPublished = 0;
         $adsSynced = 0;
         $ifoodImported = 0;
+
+        // 0. Proactive OAuth token refresh (e.g. Mercado Pago 180-day refresh token)
+        try {
+            app(IntegrationOAuthService::class)->refreshExpiringTokensForCurrentTenant($settings);
+        } catch (\Throwable $e) {
+            Log::warning('OAuth preventive token refresh error: '.$e->getMessage());
+        }
 
         // 1. Automatic Abandoned Cart Recovery via WhatsApp (restaurant stores only)
         if (! $isHq && ($settings->whatsapp_auto_recovery_enabled ?? true)) {

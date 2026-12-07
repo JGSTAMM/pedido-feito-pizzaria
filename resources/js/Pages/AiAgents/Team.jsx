@@ -3,12 +3,14 @@ import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import AgentAvatar from '@/Components/Brand/AgentAvatar';
 
-export default function Team({ roster = [], selectedAgent = null, initialMessages = [] }) {
+export default function Team({ roster = [], selectedAgent = null, initialMessages = [], aiUsage = null, integrationsStatus = null }) {
     const [currentAgent, setCurrentAgent] = useState(selectedAgent || roster[0] || {});
     const [messages, setMessages] = useState(initialMessages || []);
     const [inputText, setInputText] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [expandedActions, setExpandedActions] = useState({});
+    const [actionProcessing, setActionProcessing] = useState({});
+    const [usageState, setUsageState] = useState(aiUsage);
     const [isListening, setIsListening] = useState(false);
     const messagesEndRef = useRef(null);
 
@@ -63,11 +65,40 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                 body: JSON.stringify({
                     agent_id: currentAgent.id,
                     message: text,
+                    async: true,
                 }),
             });
 
             const data = await res.json();
-            if (data.success && data.agent_message) {
+            if (data.ai_usage) {
+                setUsageState(data.ai_usage);
+            }
+
+            if (data.success && data.queued && data.status_url) {
+                let completed = false;
+                for (let attempt = 0; attempt < 45; attempt++) {
+                    await new Promise((resolve) => setTimeout(resolve, 900));
+                    const pollRes = await fetch(data.status_url, {
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    if (!pollRes.ok) continue;
+                    const pollData = await pollRes.json();
+                    if (pollData.ai_usage) {
+                        setUsageState(pollData.ai_usage);
+                    }
+                    if (pollData.status === 'completed' && pollData.agent_message) {
+                        setMessages((prev) => [...prev, pollData.agent_message]);
+                        completed = true;
+                        break;
+                    }
+                    if (pollData.status === 'failed') {
+                        throw new Error(pollData.error || 'Falha no processamento');
+                    }
+                }
+                if (!completed) {
+                    throw new Error('Tempo limite excedido ao consultar os dados.');
+                }
+            } else if (data.success && data.agent_message) {
                 setMessages((prev) => [...prev, data.agent_message]);
             }
         } catch {
@@ -83,6 +114,46 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
             ]);
         } finally {
             setIsSending(false);
+        }
+    };
+
+    const handlePendingActionDecision = async (actionId, decision, msgId) => {
+        if (!actionId || actionProcessing[actionId]) return;
+        setActionProcessing((prev) => ({ ...prev, [actionId]: decision }));
+        try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const res = await fetch(`/ai-agents/team/actions/${actionId}/${decision}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+            });
+            const data = await res.json();
+            if (data.success) {
+                setMessages((prev) => {
+                    const updated = prev.map((m) => {
+                        if (m.id === msgId && m.metadata?.pending_action?.id === actionId) {
+                            return {
+                                ...m,
+                                metadata: {
+                                    ...m.metadata,
+                                    pending_action: {
+                                        ...m.metadata.pending_action,
+                                        status: data.action?.status || (decision === 'approve' ? 'executed' : 'rejected'),
+                                        result_summary: data.action?.result_summary,
+                                    },
+                                },
+                            };
+                        }
+                        return m;
+                    });
+                    return data.message ? [...updated, data.message] : updated;
+                });
+            }
+        } finally {
+            setActionProcessing((prev) => ({ ...prev, [actionId]: null }));
         }
     };
 
@@ -159,6 +230,15 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                     </div>
 
                     <div className="flex items-center gap-2">
+                        {usageState && (
+                            <span
+                                title="Consumo mensal da inteligência artificial"
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5"
+                            >
+                                <span className="material-symbols-outlined text-[15px]">bolt</span>
+                                {usageState.used} / {usageState.limit} msgs
+                            </span>
+                        )}
                         <span className="px-3 py-1.5 rounded-xl bg-purple-500/12 border border-purple-500/25 text-xs font-semibold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
                             <span className="material-symbols-outlined text-[16px]">smart_toy</span>
                             11 IAs Ativas
@@ -326,6 +406,79 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                                                     {msg.created_at}
                                                 </span>
                                             </div>
+
+                                            {/* 1-Click Pending Action Approval Card */}
+                                            {!isUser && msg.metadata?.pending_action && (
+                                                <div className="mt-2 max-w-[85%] md:max-w-[75%] rounded-2xl border border-purple-500/30 bg-purple-50 dark:bg-purple-950/30 p-3.5 shadow-sm">
+                                                    <div className="flex items-start justify-between gap-3">
+                                                        <div>
+                                                            <p className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                                                                Proposta Pronta para Aprovação
+                                                            </p>
+                                                            <p className="text-xs font-bold text-slate-900 dark:text-white mt-0.5">
+                                                                {msg.metadata.pending_action.title}
+                                                            </p>
+                                                            <p className="text-[11px] text-slate-700 dark:text-slate-300 mt-1">
+                                                                {msg.metadata.pending_action.summary}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    {msg.metadata.pending_action.status === 'pending' ? (
+                                                        <div className="flex flex-wrap items-center gap-2 mt-3">
+                                                            <button
+                                                                type="button"
+                                                                disabled={Boolean(actionProcessing[msg.metadata.pending_action.id])}
+                                                                onClick={() => handlePendingActionDecision(msg.metadata.pending_action.id, 'approve', msg.id)}
+                                                                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors cursor-pointer disabled:opacity-50"
+                                                            >
+                                                                {actionProcessing[msg.metadata.pending_action.id] === 'approve'
+                                                                    ? 'Executando...'
+                                                                    : 'Aprovar e Executar'}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={Boolean(actionProcessing[msg.metadata.pending_action.id])}
+                                                                onClick={() => handlePendingActionDecision(msg.metadata.pending_action.id, 'reject', msg.id)}
+                                                                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-200 dark:bg-surface text-slate-800 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-50"
+                                                            >
+                                                                Cancelar
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="mt-2.5">
+                                                            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                                                                msg.metadata.pending_action.status === 'executed'
+                                                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                                                    : 'bg-slate-200 dark:bg-surface text-slate-700 dark:text-slate-300'
+                                                            }`}>
+                                                                {msg.metadata.pending_action.status === 'executed'
+                                                                    ? '✓ Ação aprovada e executada'
+                                                                    : 'Proposta cancelada'}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* Missing Integration Inline 1-Click Connect Card */}
+                                            {!isUser && msg.metadata?.missing_integration && (
+                                                <div className="mt-2 max-w-[85%] md:max-w-[75%] rounded-2xl border border-amber-500/35 bg-amber-50 dark:bg-amber-950/25 p-3 flex flex-wrap items-center justify-between gap-3">
+                                                    <div className="text-xs text-amber-900 dark:text-amber-200">
+                                                        <span className="font-bold block">Conexão pendente</span>
+                                                        <span className="text-[11px] opacity-90">
+                                                            Conecte sua conta para ativar publicação ou disparo automático.
+                                                        </span>
+                                                    </div>
+                                                    <a
+                                                        href={msg.metadata.missing_integration.connect_url || '/settings?tab=conexoes'}
+                                                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white hover:bg-amber-500 transition-colors shrink-0"
+                                                    >
+                                                        <span className="material-symbols-outlined text-[15px]">bolt</span>
+                                                        {msg.metadata.missing_integration.label || 'Conectar em 1 clique'}
+                                                    </a>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 );

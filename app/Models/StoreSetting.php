@@ -36,6 +36,10 @@ class StoreSetting extends Model
         'custom_info',
         'mercadopago_access_token',
         'mercadopago_public_key',
+        'mercadopago_refresh_token',
+        'mercadopago_token_expires_at',
+        'mercadopago_user_id',
+        'mercadopago_connected_at',
         'whatsapp_phone_number',
         'google_maps_api_key',
         'ifood_merchant_id',
@@ -73,6 +77,10 @@ class StoreSetting extends Model
         'meta_page_id',
         'meta_ig_user_id',
         'meta_capi_token',
+        'meta_token_expires_at',
+        'meta_user_name',
+        'meta_connected_at',
+        'meta_available_assets',
         'store_latitude',
         'store_longitude',
         'meta_ads_radius_km',
@@ -89,6 +97,9 @@ class StoreSetting extends Model
         'google_oauth_client_secret',
         'google_oauth_refresh_token',
         'google_business_agent_token',
+        'google_business_connected_at',
+        'google_business_account_name',
+        'google_business_available_locations',
         'tiktok_access_token',
         'tiktok_open_id',
         'meta_webhook_verify_token',
@@ -105,6 +116,7 @@ class StoreSetting extends Model
 
     protected $hidden = [
         'mercadopago_access_token',
+        'mercadopago_refresh_token',
         'google_maps_api_key',
         'ifood_merchant_id',
         'whatsapp_gateway_token',
@@ -155,11 +167,23 @@ class StoreSetting extends Model
         'delivery_base_fee' => 'float',
         'delivery_fee_per_km' => 'float',
         'smtp_port' => 'integer',
+        'mercadopago_token_expires_at' => 'datetime',
+        'mercadopago_connected_at' => 'datetime',
+        'meta_token_expires_at' => 'datetime',
+        'meta_connected_at' => 'datetime',
+        'meta_available_assets' => 'array',
+        'google_business_connected_at' => 'datetime',
+        'google_business_available_locations' => 'array',
     ];
 
     protected $appends = ['logo_url', 'cover_url'];
 
     protected function mercadopagoAccessToken(): Attribute
+    {
+        return $this->encryptedSecretAttribute();
+    }
+
+    protected function mercadopagoRefreshToken(): Attribute
     {
         return $this->encryptedSecretAttribute();
     }

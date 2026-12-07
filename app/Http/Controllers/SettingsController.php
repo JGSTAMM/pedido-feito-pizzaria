@@ -11,8 +11,10 @@ use App\Models\StoreSetting;
 use App\Models\User;
 use App\Services\GoogleMapsService;
 use App\Services\IfoodIntegrationService;
+use App\Services\IntegrationOAuthService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
+use App\Services\PlatformAiGateway;
 use App\Services\PrintService;
 use App\Services\WhatsAppDispatchService;
 use App\Support\TenantContext;
@@ -98,6 +100,26 @@ class SettingsController extends Controller
             'whatsappBridge' => $isAdmin
                 ? app(WhatsAppDispatchService::class)->getBridgeStatus()
                 : ['configured' => false, 'status' => 'restricted', 'connected' => false],
+            'platformConnections' => $isAdmin ? [
+                'ai_usage' => app(PlatformAiGateway::class)->getUsageSnapshot(null, $settings),
+                'google_maps_active' => app(GoogleMapsService::class)->isConfigured($settings),
+                'google_maps_via_platform' => trim((string) config('services.google_maps.api_key', '')) !== '',
+                'oauth_apps_ready' => [
+                    'mercadopago' => app(IntegrationOAuthService::class)->isAppConfigured('mercadopago'),
+                    'meta' => app(IntegrationOAuthService::class)->isAppConfigured('meta'),
+                    'google_business' => app(IntegrationOAuthService::class)->isAppConfigured('google_business'),
+                ],
+                'meta_assets' => is_array($settings->meta_available_assets) ? $settings->meta_available_assets : [
+                    'pages' => [],
+                    'instagrams' => [],
+                    'ad_accounts' => [],
+                    'pixels' => [],
+                ],
+                'google_locations' => is_array($settings->google_business_available_locations) ? $settings->google_business_available_locations : [
+                    'accounts' => [],
+                    'locations' => [],
+                ],
+            ] : null,
         ]);
     }
 

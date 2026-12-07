@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PartnerRestaurant;
+use App\Models\AiTenantUsage;
 use App\Models\SaasInvoice;
 use App\Models\SaasPlan;
 use App\Models\SaasTenant;
@@ -27,12 +28,18 @@ class SaasAdminController extends Controller
         $today = now();
         $monthStart = $today->copy()->startOfMonth();
 
+        $monthStr = $today->format('Y-m');
+        $aiUsageByTenant = AiTenantUsage::withoutGlobalScopes()
+            ->where('year_month', $monthStr)
+            ->get()
+            ->keyBy('saas_tenant_id');
+
         $tenants = SaasTenant::clientTenants()
             ->with(['plan', 'owner', 'partnerRestaurant'])
             ->withCount('users')
             ->orderByDesc('created_at')
             ->get()
-            ->map(function (SaasTenant $t) use ($today, $billingService) {
+            ->map(function (SaasTenant $t) use ($today, $billingService, $aiUsageByTenant) {
                 $openInvoice = $t->invoices()
                     ->whereIn('status', ['pending', 'overdue'])
                     ->orderBy('due_date')
@@ -61,6 +68,8 @@ class SaasAdminController extends Controller
                     'monthly_fee' => (float) $t->monthly_fee,
                     'billing_day' => (int) $t->billing_day,
                     'grace_period_days' => (int) $t->grace_period_days,
+                    'ai_monthly_message_limit' => $t->effectiveAiMonthlyLimit(),
+                    'ai_messages_used_month' => (int) ($aiUsageByTenant->get($t->id)?->messages_count ?? 0),
                     'subscription_status' => $t->subscription_status,
                     'trial_ends_at' => $t->trial_ends_at?->toDateString(),
                     'trial_ends_human' => $t->trial_ends_at?->format('d/m/Y'),
@@ -178,6 +187,7 @@ class SaasAdminController extends Controller
             'monthly_fee' => ['nullable', 'numeric', 'min:0'],
             'billing_day' => ['required', 'integer', 'min:1', 'max:28'],
             'grace_period_days' => ['nullable', 'integer', 'min:0', 'max:30'],
+            'ai_monthly_message_limit' => ['nullable', 'integer', 'min:50', 'max:1000000'],
             'subscription_status' => ['required', 'in:trial,active,past_due,suspended'],
             'next_due_date' => ['nullable', 'date'],
             'show_in_carousel' => ['nullable', 'boolean'],
@@ -259,6 +269,7 @@ class SaasAdminController extends Controller
                 'monthly_fee' => $validated['monthly_fee'] ?? $plan->monthly_price,
                 'billing_day' => $billingDay,
                 'grace_period_days' => (int) ($validated['grace_period_days'] ?? 5),
+                'ai_monthly_message_limit' => (int) ($validated['ai_monthly_message_limit'] ?? config('services.ai.default_monthly_quota', 1000)),
                 'subscription_status' => $validated['subscription_status'],
                 'trial_ends_at' => $validated['subscription_status'] === 'trial'
                     ? now()->addDays($plan->trial_days ?: 15)
@@ -307,6 +318,7 @@ class SaasAdminController extends Controller
             'monthly_fee' => ['required', 'numeric', 'min:0'],
             'billing_day' => ['required', 'integer', 'min:1', 'max:28'],
             'grace_period_days' => ['required', 'integer', 'min:0', 'max:30'],
+            'ai_monthly_message_limit' => ['nullable', 'integer', 'min:50', 'max:1000000'],
             'subscription_status' => ['required', 'in:trial,active,past_due,suspended,cancelled'],
             'next_due_date' => ['nullable', 'date'],
             'show_in_carousel' => ['nullable', 'boolean'],
@@ -389,6 +401,7 @@ class SaasAdminController extends Controller
                 'monthly_fee' => $validated['monthly_fee'],
                 'billing_day' => (int) $validated['billing_day'],
                 'grace_period_days' => (int) $validated['grace_period_days'],
+                'ai_monthly_message_limit' => ! empty($validated['ai_monthly_message_limit']) ? (int) $validated['ai_monthly_message_limit'] : $tenant->effectiveAiMonthlyLimit(),
                 'subscription_status' => $validated['subscription_status'],
                 'next_due_date' => $validated['next_due_date'] ?? $tenant->next_due_date,
                 'suspended_at' => in_array($validated['subscription_status'], ['suspended', 'cancelled'], true)

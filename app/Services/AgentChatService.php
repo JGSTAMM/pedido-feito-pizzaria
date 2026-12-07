@@ -6,6 +6,7 @@ use App\Models\AbandonedCart;
 use App\Models\AdCampaign;
 use App\Models\AgentChatMessage;
 use App\Models\AiConversation;
+use App\Models\AiPendingAction;
 use App\Models\BlockedContact;
 use App\Models\CashRegister;
 use App\Models\Courier;
@@ -21,6 +22,7 @@ use App\Models\SocialPost;
 use App\Models\StoreSetting;
 use App\Models\TrialLead;
 use App\Support\TenantContext;
+use App\Jobs\ProcessAgentChatJob;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -29,7 +31,19 @@ class AgentChatService
     public function __construct(
         private readonly AutonomousAgentsService $autonomousService,
         private readonly WhatsAppDispatchService $dispatchService,
+        private readonly ?PlatformAiGateway $aiGateway = null,
+        private readonly ?AiAgentToolRegistry $toolRegistry = null,
     ) {}
+
+    private function gateway(): PlatformAiGateway
+    {
+        return $this->aiGateway ?? app(PlatformAiGateway::class);
+    }
+
+    private function tools(): AiAgentToolRegistry
+    {
+        return $this->toolRegistry ?? app(AiAgentToolRegistry::class);
+    }
 
     public function getAgentsRoster(): array
     {
@@ -333,16 +347,45 @@ class AgentChatService
             ->orderBy('created_at', 'asc')
             ->get();
 
-        return $messages->map(function ($msg) {
-            return [
-                'id' => $msg->id,
-                'sender' => $msg->sender,
-                'content' => $msg->content,
-                'action_taken' => $msg->action_taken,
-                'created_at' => $msg->created_at->format('H:i'),
-                'date_group' => $msg->created_at->isToday() ? 'Hoje' : ($msg->created_at->isYesterday() ? 'Ontem' : $msg->created_at->format('d/m')),
-            ];
+        $pendingIds = $messages
+            ->map(fn ($m) => is_array($m->metadata) ? ($m->metadata['pending_action']['id'] ?? null) : null)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $latestActions = $pendingIds !== []
+            ? AiPendingAction::whereIn('id', $pendingIds)->get()->keyBy('id')
+            : collect();
+
+        return $messages->map(function ($msg) use ($latestActions) {
+            return $this->formatChatMessage($msg, $latestActions);
         })->toArray();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function formatChatMessage(AgentChatMessage $msg, $latestActions = null): array
+    {
+        $meta = is_array($msg->metadata) ? $msg->metadata : [];
+        if (isset($meta['pending_action']['id']) && $latestActions !== null) {
+            $action = $latestActions->get($meta['pending_action']['id']);
+            if ($action) {
+                $meta['pending_action']['status'] = $action->status;
+                $meta['pending_action']['result_summary'] = $action->result_summary;
+            }
+        }
+
+        return [
+            'id' => $msg->id,
+            'sender' => $msg->sender,
+            'content' => $msg->content,
+            'action_taken' => $msg->action_taken,
+            'metadata' => $meta !== [] ? $meta : null,
+            'created_at' => $msg->created_at->format('H:i'),
+            'date_group' => $msg->created_at->isToday() ? 'Hoje' : ($msg->created_at->isYesterday() ? 'Ontem' : $msg->created_at->format('d/m')),
+        ];
     }
 
     public function handleUserMessage(string $agentId, string $message): array
@@ -354,43 +397,107 @@ class AgentChatService
             'agent_id' => $resolvedId,
             'sender' => 'user',
             'content' => trim($message),
+            'metadata' => ['processing_status' => 'processing'],
         ]);
 
-        // 2. Generate intelligent response & trigger action if applicable
-        $replyData = $this->generateAgentResponse($resolvedId, trim($message));
+        // 2. Generate intelligent response & trigger tool calling / fallback
+        return $this->processQueuedUserMessage($userMsg->id, $resolvedId);
+    }
 
-        // 3. Save agent response
-        $agentMsg = AgentChatMessage::create([
+    /**
+     * Queues agent processing on background worker when queue driver is async.
+     *
+     * @return array<string, mixed>
+     */
+    public function queueUserMessage(string $agentId, string $message): array
+    {
+        $resolvedId = $this->resolveAgentId($agentId);
+
+        $userMsg = AgentChatMessage::create([
             'agent_id' => $resolvedId,
-            'sender' => 'agent',
-            'content' => $replyData['content'],
-            'action_taken' => $replyData['action_taken'] ?? null,
-            'metadata' => $replyData['metadata'] ?? null,
+            'sender' => 'user',
+            'content' => trim($message),
+            'metadata' => ['processing_status' => 'queued'],
         ]);
+
+        ProcessAgentChatJob::dispatch(
+            userMessageId: $userMsg->id,
+            agentId: $resolvedId,
+            tenantId: app(TenantContext::class)->id(),
+        );
 
         return [
-            'user_message' => [
-                'id' => $userMsg->id,
-                'sender' => 'user',
-                'content' => $userMsg->content,
-                'created_at' => $userMsg->created_at->format('H:i'),
-                'date_group' => 'Hoje',
-            ],
-            'agent_message' => [
-                'id' => $agentMsg->id,
-                'sender' => 'agent',
-                'content' => $agentMsg->content,
-                'action_taken' => $agentMsg->action_taken,
-                'created_at' => $agentMsg->created_at->format('H:i'),
-                'date_group' => 'Hoje',
-            ],
+            'queued' => true,
+            'user_message' => $this->formatChatMessage($userMsg),
+            'message_id' => $userMsg->id,
         ];
     }
 
-    private function generateAgentResponse(string $agentId, string $input): array
+    /**
+     * Completes a saved user message (either inline or inside ProcessAgentChatJob).
+     *
+     * @return array<string, mixed>
+     */
+    public function processQueuedUserMessage(string $userMessageId, string $agentId): array
+    {
+        $resolvedId = $this->resolveAgentId($agentId);
+        $userMsg = AgentChatMessage::findOrFail($userMessageId);
+
+        try {
+            $history = AgentChatMessage::where(function ($q) use ($resolvedId): void {
+                $q->where('agent_id', $resolvedId)
+                    ->orWhere('agent_id', $this->getAgentAlias($resolvedId));
+            })
+                ->where('id', '!=', $userMsg->id)
+                ->orderByDesc('created_at')
+                ->limit(8)
+                ->get()
+                ->reverse()
+                ->map(fn (AgentChatMessage $m) => ['role' => $m->sender, 'content' => $m->content])
+                ->values()
+                ->all();
+
+            $replyData = $this->generateAgentResponse($resolvedId, $userMsg->content, $history);
+
+            $agentMsg = AgentChatMessage::create([
+                'agent_id' => $resolvedId,
+                'sender' => 'agent',
+                'content' => $replyData['content'],
+                'action_taken' => $replyData['action_taken'] ?? null,
+                'metadata' => $replyData['metadata'] ?? null,
+            ]);
+
+            $pendingId = $replyData['metadata']['pending_action']['id'] ?? null;
+            if ($pendingId) {
+                AiPendingAction::whereKey($pendingId)->update([
+                    'agent_chat_message_id' => $agentMsg->id,
+                ]);
+            }
+
+            $userMeta = is_array($userMsg->metadata) ? $userMsg->metadata : [];
+            $userMeta['processing_status'] = 'completed';
+            $userMeta['reply_message_id'] = $agentMsg->id;
+            $userMsg->update(['metadata' => $userMeta]);
+
+            return [
+                'queued' => false,
+                'user_message' => $this->formatChatMessage($userMsg->fresh()),
+                'agent_message' => $this->formatChatMessage($agentMsg),
+            ];
+        } catch (\Throwable $e) {
+            $userMeta = is_array($userMsg->metadata) ? $userMsg->metadata : [];
+            $userMeta['processing_status'] = 'failed';
+            $userMeta['error'] = $e->getMessage();
+            $userMsg->update(['metadata' => $userMeta]);
+
+            throw $e;
+        }
+    }
+
+    private function generateAgentResponse(string $agentId, string $input, array $history = []): array
     {
         if (app(TenantContext::class)->isHq()) {
-            return $this->generateHqAgentResponse($agentId, $input);
+            return $this->generateHqAgentResponse($agentId, $input, $history);
         }
 
         $inputLower = mb_strtolower($input);
@@ -406,7 +513,7 @@ class AgentChatService
         $monthDiscount = ((float) Order::where('created_at', '>=', now()->startOfMonth())->sum('discount_amount')) / 100;
         $monthCashback = ((float) Order::where('created_at', '>=', now()->startOfMonth())->sum('cashback_used')) / 100;
 
-        // If external LLM (Gemini 2.5 Flash or OpenAI GPT-4o-mini) is configured, enrich specialist persona with live DB metrics
+        // Real LLM + Native Function/Tool Calling via Platform Master Key (zero-config) or Tenant BYOK
         $llmReply = $this->trySpecialistLlmReply($agentId, $input, $settings, [
             'store_name' => $storeName,
             'today_orders' => $todayOrders,
@@ -416,7 +523,7 @@ class AgentChatService
             'week_ticket' => $weekTicket,
             'month_discount' => $monthDiscount,
             'month_cashback' => $monthCashback,
-        ]);
+        ], $history);
         if ($llmReply !== null) {
             return $llmReply;
         }
@@ -669,87 +776,58 @@ class AgentChatService
         }
     }
 
-    private function trySpecialistLlmReply(string $agentId, string $input, StoreSetting $settings, array $metrics): ?array
+    private function trySpecialistLlmReply(string $agentId, string $input, StoreSetting $settings, array $metrics, array $history = []): ?array
     {
-        $provider = $settings->ai_provider ?: config('services.ai.provider', 'native_nlp');
-        $apiKey = trim((string) ($settings->ai_api_key ?? ''));
-
-        if ($apiKey === '' && $provider === 'gemini') {
-            $apiKey = trim((string) config('services.ai.gemini_key', ''));
-        } elseif ($apiKey === '' && $provider === 'openai') {
-            $apiKey = trim((string) config('services.ai.openai_key', ''));
-        } elseif ($apiKey === '' && config('services.ai.gemini_key')) {
-            $provider = 'gemini';
-            $apiKey = trim((string) config('services.ai.gemini_key', ''));
-        } elseif ($apiKey === '' && config('services.ai.openai_key')) {
-            $provider = 'openai';
-            $apiKey = trim((string) config('services.ai.openai_key', ''));
-        }
-
-        if ($apiKey === '' || ! in_array($provider, ['openai', 'gemini'], true)) {
-            return null;
-        }
-
         $rosterItem = collect($this->getAgentsRoster())->firstWhere('id', $agentId);
         $agentName = $rosterItem['name'] ?? ucfirst($agentId);
         $agentRole = $rosterItem['role'] ?? 'Especialista';
 
-        $contextJson = json_encode(array_merge($metrics, [
-            'products_count' => Product::count(),
-            'pizza_flavors_count' => PizzaFlavor::count(),
-            'active_kds_orders' => Order::whereIn('status', ['pending', 'accepted', 'preparing'])->count(),
-            'active_couriers' => Courier::where('is_active', true)->count(),
-            'customers_count' => Customer::count(),
-            'open_cash_register' => CashRegister::where('status', 'open')->exists(),
-            'coexy_connected' => $this->dispatchService->resolveCoexyCredentials($settings) !== null,
-        ]), JSON_UNESCAPED_UNICODE);
+        $integrations = $this->tools()->resolveIntegrationsStatus($settings);
+        $contextJson = json_encode([
+            'store_name' => $metrics['store_name'],
+            'integrations_status' => $integrations,
+        ], JSON_UNESCAPED_UNICODE);
 
         $systemPrompt = "Você é {$agentName} ({$agentRole}) do restaurante {$metrics['store_name']} no sistema Pedido Feito 2.0. "
-            ."Dados reais ao vivo do banco da loja: {$contextJson}. "
-            .'Responda em português de forma objetiva, amigável e baseada estritamente nos dados reais fornecidos.';
+            ."Estado das integrações: {$contextJson}. "
+            .'Sempre consulte as ferramentas reais (tools) disponíveis antes de responder números de vendas, CMV, cozinha KDS, motoboys, inativos, carrinhos ou catálogo — nunca invente valores. '
+            .'Para criar promoções/combos, cupons com disparo, posts, rascunhos Meta Ads ou alternar Alta Demanda, utilize exclusivamente as ferramentas propose_* para que o gestor aprove em 1 clique. '
+            .'Se faltar conexão Meta ou Google Meu Negócio necessária para o pedido do usuário, explique de forma amigável que ele pode conectar em 1 clique pelo botão abaixo. '
+            .'Responda em português brasileiro claro, prático e objetivo.';
 
-        try {
-            if ($provider === 'openai') {
-                $res = Http::timeout(8)
-                    ->withToken($apiKey)
-                    ->post('https://api.openai.com/v1/chat/completions', [
-                        'model' => 'gpt-4o-mini',
-                        'messages' => [
-                            ['role' => 'system', 'content' => $systemPrompt],
-                            ['role' => 'user', 'content' => $input],
-                        ],
-                        'max_tokens' => 280,
-                    ]);
+        $toolDecls = $this->tools()->getToolDeclarationsForAgent($agentId, false);
+        $collector = ['tools_called' => []];
 
-                if ($res->successful()) {
-                    $text = trim((string) $res->json('choices.0.message.content'));
-                    if ($text !== '') {
-                        return [
-                            'content' => $text,
-                            'action_taken' => "Consultou dados reais da loja via OpenAI ({$agentName}).",
-                        ];
-                    }
-                }
-            } elseif ($provider === 'gemini') {
-                $res = Http::timeout(8)
-                    ->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
-                        'contents' => [
-                            ['parts' => [['text' => $systemPrompt."\n\nPergunta do gestor: ".$input]]],
-                        ],
-                    ]);
+        $res = $this->gateway()->chatWithTools(
+            systemPrompt: $systemPrompt,
+            userMessage: $input,
+            tools: $toolDecls,
+            toolExecutor: function (string $fnName, array $args) use (&$collector, $agentId, $settings): array {
+                return $this->tools()->executeToolCall($fnName, $args, $agentId, $settings, $collector);
+            },
+            settings: $settings,
+            history: $history,
+        );
 
-                if ($res->successful()) {
-                    $text = trim((string) $res->json('candidates.0.content.parts.0.text'));
-                    if ($text !== '') {
-                        return [
-                            'content' => $text,
-                            'action_taken' => "Consultou dados reais da loja via Gemini 2.5 Flash ({$agentName}).",
-                        ];
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            return null;
+        if ($res['ok'] && ! empty($res['text'])) {
+            $toolsCalled = array_values(array_unique($collector['tools_called'] ?? []));
+            $toolsLabel = $toolsCalled !== []
+                ? 'Consultou ferramentas reais: '.implode(', ', $toolsCalled)
+                : "Resposta via {$res['provider']} ({$agentName})";
+
+            $metadata = array_filter([
+                'provider' => $res['provider'],
+                'model_used' => $res['model'],
+                'tools_called' => $toolsCalled !== [] ? $toolsCalled : null,
+                'pending_action' => $collector['pending_action'] ?? null,
+                'missing_integration' => $collector['missing_integration'] ?? null,
+            ], fn ($v) => $v !== null);
+
+            return [
+                'content' => $res['text'],
+                'action_taken' => $toolsLabel,
+                'metadata' => $metadata !== [] ? $metadata : null,
+            ];
         }
 
         return null;
@@ -758,9 +836,9 @@ class AgentChatService
     /**
      * Generates B2B SaaS Growth answers backed by live client/lead/ads/posts metrics when inside Pedido Feito HQ.
      *
-     * @return array{content: string, action_taken: ?string}
+     * @return array{content: string, action_taken: ?string, metadata?: array<string, mixed>}
      */
-    private function generateHqAgentResponse(string $agentId, string $input): array
+    private function generateHqAgentResponse(string $agentId, string $input, array $history = []): array
     {
         $inputLower = mb_strtolower($input);
         $settings = StoreSetting::current();
@@ -794,7 +872,7 @@ class AgentChatService
             'ad_campaigns' => $adsCount,
             'omnichannel_conversations' => $convsCount,
         ];
-        $llmReply = $this->trySpecialistHqLlmReply($agentId, $input, $settings, $hqContext);
+        $llmReply = $this->trySpecialistHqLlmReply($agentId, $input, $settings, $hqContext, $history);
         if ($llmReply !== null) {
             return $llmReply;
         }
@@ -899,14 +977,8 @@ class AgentChatService
         }
     }
 
-    private function trySpecialistHqLlmReply(string $agentId, string $input, StoreSetting $settings, array $hqContext): ?array
+    private function trySpecialistHqLlmReply(string $agentId, string $input, StoreSetting $settings, array $hqContext, array $history = []): ?array
     {
-        $provider = $settings->ai_provider ?: config('services.ai.provider', 'native_nlp');
-        $apiKey = trim((string) ($settings->ai_api_key ?? ''));
-        if ($apiKey === '' || ! in_array($provider, ['openai', 'gemini'], true)) {
-            return null;
-        }
-
         $rosterItem = collect($this->getAgentsRoster())->firstWhere('id', $agentId);
         $agentName = $rosterItem['name'] ?? ucfirst($agentId);
         $agentRole = $rosterItem['role'] ?? 'Especialista Growth SaaS';
@@ -915,29 +987,33 @@ class AgentChatService
         $systemPrompt = "Você é {$agentName} ({$agentRole}) operando no workspace interno Pedido Feito HQ (Pixirica Tecnologias), focado 100% em marketing, prospecção B2B de restaurantes/pizzarias, social media, tráfego pago e vendas do SaaS Pedido Feito 2.0. "
             ."Métricas reais do SaaS agora: {$contextJson}. Responda em português de forma prática, acionável e fiel aos números fornecidos.";
 
-        try {
-            if ($provider === 'openai') {
-                $res = Http::timeout(8)->withToken($apiKey)->post('https://api.openai.com/v1/chat/completions', [
-                    'model' => 'gpt-4o-mini',
-                    'messages' => [
-                        ['role' => 'system', 'content' => $systemPrompt],
-                        ['role' => 'user', 'content' => $input],
-                    ],
-                    'max_tokens' => 280,
-                ]);
-                if ($res->successful() && ($text = trim((string) $res->json('choices.0.message.content'))) !== '') {
-                    return ['content' => $text, 'action_taken' => "Análise Growth SaaS via OpenAI ({$agentName})."];
-                }
-            } elseif ($provider === 'gemini') {
-                $res = Http::timeout(8)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
-                    'contents' => [['parts' => [['text' => $systemPrompt."\n\nSolicitação do fundador: ".$input]]]],
-                ]);
-                if ($res->successful() && ($text = trim((string) $res->json('candidates.0.content.parts.0.text'))) !== '') {
-                    return ['content' => $text, 'action_taken' => "Análise Growth SaaS via Gemini ({$agentName})."];
-                }
-            }
-        } catch (\Throwable) {
-            return null;
+        $toolDecls = $this->tools()->getToolDeclarationsForAgent($agentId, true);
+        $collector = ['tools_called' => []];
+
+        $res = $this->gateway()->chatWithTools(
+            systemPrompt: $systemPrompt,
+            userMessage: $input,
+            tools: $toolDecls,
+            toolExecutor: function (string $fnName, array $args) use (&$collector, $agentId, $settings): array {
+                return $this->tools()->executeToolCall($fnName, $args, $agentId, $settings, $collector);
+            },
+            settings: $settings,
+            history: $history,
+        );
+
+        if ($res['ok'] && ! empty($res['text'])) {
+            $toolsCalled = array_values(array_unique($collector['tools_called'] ?? []));
+
+            return [
+                'content' => $res['text'],
+                'action_taken' => "Análise Growth SaaS via {$res['provider']} ({$agentName}).",
+                'metadata' => array_filter([
+                    'provider' => $res['provider'],
+                    'model_used' => $res['model'],
+                    'tools_called' => $toolsCalled !== [] ? $toolsCalled : null,
+                    'missing_integration' => $collector['missing_integration'] ?? null,
+                ], fn ($v) => $v !== null),
+            ];
         }
 
         return null;

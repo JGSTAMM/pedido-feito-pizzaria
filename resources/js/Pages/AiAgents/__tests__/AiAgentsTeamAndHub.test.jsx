@@ -145,4 +145,64 @@ describe('AI Agents Live Team Chat (/ai-agents/team) & Omnichannel Hub (/ai-agen
         expect(screen.getAllByText(/João Gabriel Stamm/i).length).toBeGreaterThan(0);
         expect(screen.getAllByText(/Maya Omnichannel/i).length).toBeGreaterThan(0);
     });
+
+    it('renders 1-click approval card and missing-integration connect button in Team chat', async () => {
+        globalThis.fetch.mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+                success: true,
+                action: { id: 'act-1', status: 'executed', result_summary: 'Campanha criada.' },
+                message: {
+                    id: 'a-confirm',
+                    sender: 'agent',
+                    content: '✅ Ação aprovada e executada: Campanha criada.',
+                    created_at: '23:10',
+                    date_group: 'Hoje',
+                },
+            }),
+        });
+
+        render(
+            <Team
+                roster={MOCK_ROSTER}
+                selectedAgent={MOCK_ROSTER[0]}
+                aiUsage={{ used: 12, limit: 1000 }}
+                initialMessages={[
+                    {
+                        id: 'a-prop',
+                        sender: 'agent',
+                        content: 'Posso publicar esta campanha de tráfego local para você.',
+                        created_at: '23:09',
+                        date_group: 'Hoje',
+                        metadata: {
+                            pending_action: {
+                                id: 'act-1',
+                                title: 'Criar rascunho Meta Ads: Delivery 5km',
+                                summary: 'Orçamento R$ 20,00/dia · Raio 5km',
+                                status: 'pending',
+                            },
+                            missing_integration: {
+                                provider: 'meta',
+                                label: 'Conectar Meta Ads em 1 clique',
+                                connect_url: '/oauth/meta/redirect',
+                            },
+                        },
+                    },
+                ]}
+            />
+        );
+
+        expect(screen.getByText('12 / 1000 msgs')).toBeInTheDocument();
+        expect(screen.getByText('Criar rascunho Meta Ads: Delivery 5km')).toBeInTheDocument();
+
+        const connectBtn = screen.getByRole('link', { name: /Conectar Meta Ads em 1 clique/i });
+        expect(connectBtn).toHaveAttribute('href', '/oauth/meta/redirect');
+
+        fireEvent.click(screen.getByRole('button', { name: /Aprovar e Executar/i }));
+
+        await waitFor(() => {
+            expect(screen.getByText(/✓ Ação aprovada e executada/i)).toBeInTheDocument();
+            expect(screen.getByText(/Campanha criada\./i)).toBeInTheDocument();
+        });
+    });
 });

@@ -10,6 +10,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FlavorController;
 use App\Http\Controllers\FloorController;
+use App\Http\Controllers\IntegrationOAuthController;
 use App\Http\Controllers\KdsController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\MarketingController;
@@ -143,6 +144,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/ai-agents', [AiAgentsController::class, 'index'])->name('ai-agents.index');
         Route::get('/ai-agents/team', [AiAgentsController::class, 'team'])->name('ai-agents.team');
         Route::post('/ai-agents/team/message', [AiAgentsController::class, 'postTeamMessage'])->name('ai-agents.team.message');
+        Route::get('/ai-agents/team/message/{message}/status', [AiAgentsController::class, 'getTeamMessageStatus'])->name('ai-agents.team.message-status');
+        Route::post('/ai-agents/team/actions/{pendingAction}/approve', [AiAgentsController::class, 'approvePendingAction'])->name('ai-agents.team.actions.approve');
+        Route::post('/ai-agents/team/actions/{pendingAction}/reject', [AiAgentsController::class, 'rejectPendingAction'])->name('ai-agents.team.actions.reject');
         Route::post('/ai-agents/whatsapp-config', [AiAgentsController::class, 'updateWhatsappConfig'])->name('ai-agents.whatsapp-config');
         Route::post('/ai-agents/simulate', [AiAgentsController::class, 'simulateChat'])->name('ai-agents.simulate');
         Route::post('/ai-agents/conversations', [AiAgentsController::class, 'createConversation'])->name('ai-agents.conversations.store');
@@ -223,6 +227,11 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/settings/printers/download-config', [SettingsController::class, 'downloadPrintConfig'])->name('settings.printers.download-config');
             Route::post('/settings/printers/clear-queue', [SettingsController::class, 'clearPrintQueue']);
             Route::post('/settings/printers/retry-failed', [SettingsController::class, 'retryFailedPrintJobs']);
+
+            Route::get('/oauth/{provider}/redirect', [IntegrationOAuthController::class, 'redirect'])->name('oauth.redirect');
+            Route::get('/oauth/{provider}/callback', [IntegrationOAuthController::class, 'callback'])->name('oauth.callback');
+            Route::post('/oauth/{provider}/select-assets', [IntegrationOAuthController::class, 'selectAssets'])->name('oauth.select-assets');
+            Route::post('/oauth/{provider}/disconnect', [IntegrationOAuthController::class, 'disconnect'])->name('oauth.disconnect');
         });
     });
 

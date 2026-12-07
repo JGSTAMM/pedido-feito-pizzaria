@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Neighborhood;
 use App\Models\StoreSetting;
+use App\Support\TenantContext;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -111,36 +113,54 @@ class GoogleMapsService
         $apiKey = $this->resolveApiKey($settings);
 
         if ($apiKey !== '' && trim($destinationAddress) !== '') {
+            $origin = $this->resolveOrigin($settings);
+            $normalizedDest = mb_strtolower(trim(preg_replace('/\s+/', ' ', $destinationAddress) ?? ''));
+            $tenantScope = app(TenantContext::class)->id() ?: 'global';
+            $cacheKey = 'gmaps_quote_v1:'.sha1("{$tenantScope}|{$origin}|{$normalizedDest}");
+
             try {
-                $res = Http::acceptJson()
-                    ->timeout(10)
-                    ->get('https://maps.googleapis.com/maps/api/distancematrix/json', [
-                        'origins' => $this->resolveOrigin($settings),
-                        'destinations' => trim($destinationAddress),
-                        'mode' => 'driving',
-                        'language' => 'pt-BR',
-                        'key' => $apiKey,
-                    ]);
+                $cachedRoute = Cache::get($cacheKey);
 
-                $elementStatus = (string) $res->json('rows.0.elements.0.status', '');
-                if ($res->successful() && $elementStatus === 'OK') {
-                    $distanceMeters = (int) $res->json('rows.0.elements.0.distance.value', 0);
-                    $durationSeconds = (int) $res->json('rows.0.elements.0.duration.value', 0);
+                if (! is_array($cachedRoute)) {
+                    $res = Http::acceptJson()
+                        ->timeout(10)
+                        ->get('https://maps.googleapis.com/maps/api/distancematrix/json', [
+                            'origins' => $origin,
+                            'destinations' => trim($destinationAddress),
+                            'mode' => 'driving',
+                            'language' => 'pt-BR',
+                            'key' => $apiKey,
+                        ]);
 
-                    $distanceKm = round($distanceMeters / 1000, 2);
-                    $durationMinutes = max(5, (int) ceil($durationSeconds / 60));
+                    $elementStatus = (string) $res->json('rows.0.elements.0.status', '');
+                    if ($res->successful() && $elementStatus === 'OK') {
+                        $distanceMeters = (int) $res->json('rows.0.elements.0.distance.value', 0);
+                        $durationSeconds = (int) $res->json('rows.0.elements.0.duration.value', 0);
+                        $distanceKm = round($distanceMeters / 1000, 2);
+                        $durationMinutes = max(5, (int) ceil($durationSeconds / 60));
+
+                        $cachedRoute = [
+                            'distance_km' => $distanceKm,
+                            'distance_text' => (string) ($res->json('rows.0.elements.0.distance.text') ?? "{$distanceKm} km"),
+                            'duration_minutes' => $durationMinutes,
+                            'duration_text' => (string) ($res->json('rows.0.elements.0.duration.text') ?? "{$durationMinutes} min"),
+                            'origin_address' => (string) ($res->json('origin_addresses.0') ?? ''),
+                            'destination_address' => (string) ($res->json('destination_addresses.0') ?? $destinationAddress),
+                            'cached' => false,
+                        ];
+
+                        Cache::put($cacheKey, array_merge($cachedRoute, ['cached' => true]), now()->addDays(30));
+                    }
+                }
+
+                if (is_array($cachedRoute) && isset($cachedRoute['distance_km'])) {
+                    $distanceKm = (float) $cachedRoute['distance_km'];
                     $calculatedFee = round(max($baseFee, $baseFee + ($distanceKm * $feePerKm)), 2);
 
-                    return [
+                    return array_merge($cachedRoute, [
                         'provider' => 'google_maps_distance_matrix',
-                        'distance_km' => $distanceKm,
-                        'distance_text' => (string) ($res->json('rows.0.elements.0.distance.text') ?? "{$distanceKm} km"),
-                        'duration_minutes' => $durationMinutes,
-                        'duration_text' => (string) ($res->json('rows.0.elements.0.duration.text') ?? "{$durationMinutes} min"),
                         'delivery_fee' => $calculatedFee,
-                        'origin_address' => (string) ($res->json('origin_addresses.0') ?? ''),
-                        'destination_address' => (string) ($res->json('destination_addresses.0') ?? $destinationAddress),
-                    ];
+                    ]);
                 }
             } catch (\Throwable $e) {
                 Log::warning('GoogleMapsService Distance Matrix failed: '.$e->getMessage());

@@ -55,6 +55,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'menu_locale_selected',
         ]);
 
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: ResolveTenantContext::class,
+        );
+
         $middleware->web(
             append: [
                 SecurityHeaders::class,

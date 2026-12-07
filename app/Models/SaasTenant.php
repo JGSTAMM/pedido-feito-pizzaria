@@ -32,6 +32,7 @@ class SaasTenant extends Model
         'monthly_fee',
         'billing_day',
         'grace_period_days',
+        'ai_monthly_message_limit',
         'subscription_status',
         'trial_ends_at',
         'started_at',
@@ -47,6 +48,7 @@ class SaasTenant extends Model
             'monthly_fee' => 'float',
             'billing_day' => 'integer',
             'grace_period_days' => 'integer',
+            'ai_monthly_message_limit' => 'integer',
             'trial_ends_at' => 'datetime',
             'started_at' => 'date',
             'next_due_date' => 'date',
@@ -176,5 +178,15 @@ class SaasTenant extends Model
         $nextMonth = $ref->copy()->addMonthNoOverflow();
 
         return $nextMonth->day(min($billingDay, $nextMonth->daysInMonth));
+    }
+
+    public function effectiveAiMonthlyLimit(): int
+    {
+        $tenantLimit = $this->ai_monthly_message_limit;
+        if ($tenantLimit !== null && (int) $tenantLimit > 0) {
+            return (int) $tenantLimit;
+        }
+
+        return max(100, (int) config('services.ai.default_monthly_quota', 1000));
     }
 }

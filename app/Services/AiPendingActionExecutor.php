@@ -1,0 +1,264 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AdCampaign;
+use App\Models\AgentChatMessage;
+use App\Models\AiPendingAction;
+use App\Models\Coupon;
+use App\Models\MarketingCampaign;
+use App\Models\Product;
+use App\Models\SocialPost;
+use App\Models\StoreSetting;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class AiPendingActionExecutor
+{
+    public function __construct(
+        private readonly WhatsAppDispatchService $dispatchService,
+        private readonly MetaAdsService $metaAdsService,
+        private readonly BannerGeneratorService $bannerGenerator,
+    ) {}
+
+    /**
+     * Executes a pending AI action idempotently inside a locked DB transaction.
+     *
+     * @return array{success: bool, action: AiPendingAction, message: AgentChatMessage}
+     */
+    public function approveAndExecute(AiPendingAction $pendingAction, ?string $userId = null): array
+    {
+        return DB::transaction(function () use ($pendingAction, $userId) {
+            /** @var AiPendingAction $locked */
+            $locked = AiPendingAction::whereKey($pendingAction->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status === 'executed') {
+                $existingMsg = AgentChatMessage::create([
+                    'agent_id' => $locked->agent_id,
+                    'sender' => 'agent',
+                    'content' => "✅ Esta ação já havia sido executada anteriormente: {$locked->result_summary}",
+                    'action_taken' => $locked->result_summary,
+                ]);
+
+                return ['success' => true, 'action' => $locked, 'message' => $existingMsg];
+            }
+
+            if ($locked->status !== 'pending') {
+                throw new \RuntimeException('Esta proposta já foi processada ou cancelada.');
+            }
+
+            $settings = StoreSetting::current();
+            $payload = is_array($locked->payload) ? $locked->payload : [];
+
+            $resultSummary = match ($locked->action_type) {
+                'create_promo_or_combo' => $this->executeCreatePromoOrCombo($payload),
+                'create_coupon_and_dispatch' => $this->executeCreateCouponAndDispatch($payload),
+                'create_social_post' => $this->executeCreateSocialPost($payload),
+                'create_meta_ad_draft' => $this->executeCreateMetaAdDraft($payload, $settings),
+                'toggle_high_demand' => $this->executeToggleHighDemand($payload, $settings),
+                default => throw new \RuntimeException("Tipo de ação desconhecido: {$locked->action_type}"),
+            };
+
+            $locked->update([
+                'status' => 'executed',
+                'result_summary' => $resultSummary,
+                'approved_by_user_id' => $userId,
+                'executed_at' => now(),
+            ]);
+
+            if ($locked->agent_chat_message_id) {
+                $sourceMsg = AgentChatMessage::find($locked->agent_chat_message_id);
+                if ($sourceMsg) {
+                    $meta = is_array($sourceMsg->metadata) ? $sourceMsg->metadata : [];
+                    if (isset($meta['pending_action']) && is_array($meta['pending_action'])) {
+                        $meta['pending_action']['status'] = 'executed';
+                        $meta['pending_action']['result_summary'] = $resultSummary;
+                    }
+                    $sourceMsg->update(['metadata' => $meta]);
+                }
+            }
+
+            $confirmMsg = AgentChatMessage::create([
+                'agent_id' => $locked->agent_id,
+                'sender' => 'agent',
+                'content' => "✅ Ação aprovada e executada: {$resultSummary}",
+                'action_taken' => $resultSummary,
+            ]);
+
+            return [
+                'success' => true,
+                'action' => $locked->fresh(),
+                'message' => $confirmMsg,
+            ];
+        });
+    }
+
+    /**
+     * Cancels/rejects a pending AI action without applying any side effect.
+     */
+    public function reject(AiPendingAction $pendingAction, ?string $userId = null): AiPendingAction
+    {
+        return DB::transaction(function () use ($pendingAction, $userId) {
+            /** @var AiPendingAction $locked */
+            $locked = AiPendingAction::whereKey($pendingAction->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status === 'pending') {
+                $locked->update([
+                    'status' => 'rejected',
+                    'approved_by_user_id' => $userId,
+                    'result_summary' => 'Proposta cancelada pelo gestor.',
+                ]);
+
+                if ($locked->agent_chat_message_id) {
+                    $sourceMsg = AgentChatMessage::find($locked->agent_chat_message_id);
+                    if ($sourceMsg) {
+                        $meta = is_array($sourceMsg->metadata) ? $sourceMsg->metadata : [];
+                        if (isset($meta['pending_action']) && is_array($meta['pending_action'])) {
+                            $meta['pending_action']['status'] = 'rejected';
+                        }
+                        $sourceMsg->update(['metadata' => $meta]);
+                    }
+                }
+            }
+
+            return $locked->fresh();
+        });
+    }
+
+    private function executeCreatePromoOrCombo(array $payload): string
+    {
+        $name = Str::limit(trim((string) ($payload['combo_name'] ?? 'Combo Promocional')), 120);
+        $regular = max(1.0, (float) ($payload['regular_price'] ?? 69.90));
+        $promo = max(1.0, min($regular, (float) ($payload['promotional_price'] ?? round($regular * 0.85, 2))));
+
+        $combo = Product::updateOrCreate(
+            ['name' => $name],
+            [
+                'price' => $regular,
+                'promotional_price' => $promo,
+                'category' => 'Combos',
+                'is_active_delivery' => true,
+                'is_active_pos' => true,
+                'show_on_digital_menu' => true,
+                'description' => (string) ($payload['description'] ?? "Combo promocional {$name}"),
+            ]
+        );
+
+        return "Produto/Combo '{$combo->name}' publicado no cardápio digital de R$ "
+            .number_format($regular, 2, ',', '.').' por R$ '.number_format($promo, 2, ',', '.').'.';
+    }
+
+    private function executeCreateCouponAndDispatch(array $payload): string
+    {
+        $code = strtoupper(trim((string) ($payload['coupon_code'] ?? 'VOLTA10')));
+        $discountType = ($payload['discount_type'] ?? 'percentage') === 'fixed' ? 'fixed' : 'percentage';
+        $discountValue = max(1.0, (float) ($payload['discount_value'] ?? 10));
+        $minOrder = max(0.0, (float) ($payload['min_order_amount'] ?? 35));
+        $audience = (string) ($payload['audience_filter'] ?? 'inactive_15d');
+        $discountLabel = $discountType === 'percentage'
+            ? "{$discountValue}% OFF"
+            : 'R$ '.number_format($discountValue, 2, ',', '.').' OFF';
+
+        $coupon = Coupon::updateOrCreate(
+            ['code' => $code],
+            [
+                'description' => "Cupom {$code} ({$discountLabel}) criado via aprovação IA",
+                'discount_type' => $discountType,
+                'discount_value' => $discountValue,
+                'min_order_amount' => $minOrder,
+                'show_on_menu' => true,
+                'is_active' => true,
+            ]
+        );
+
+        $campaign = MarketingCampaign::create([
+            'title' => "Disparo IA — Cupom {$coupon->code} ({$audience})",
+            'type' => 'winback',
+            'audience_filter' => $audience,
+            'channel' => 'whatsapp',
+            'message_template' => (string) ($payload['message_template'] ?? 'Olá {nome}! Use o cupom {cupom} para ganhar {desconto} na {loja}!'),
+            'coupon_id' => $coupon->id,
+            'discount_label' => $discountLabel,
+            'status' => 'active',
+            'schedule_type' => 'trigger',
+        ]);
+
+        $res = $this->dispatchService->dispatchCampaign($campaign);
+        $sent = (int) ($res['sent_count'] ?? 0);
+
+        return "Cupom '{$coupon->code}' ({$discountLabel}) ativado e campanha '{$campaign->title}' disparada ({$sent} envio(s) registrados).";
+    }
+
+    private function executeCreateSocialPost(array $payload): string
+    {
+        $platform = (string) ($payload['platform'] ?? 'instagram');
+        $postType = (string) ($payload['post_type'] ?? 'feed');
+        $title = Str::limit(trim((string) ($payload['title'] ?? 'Post do Cardápio')), 140);
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+
+        $post = SocialPost::create([
+            'platform' => $platform,
+            'post_type' => $postType,
+            'title' => $title,
+            'caption' => (string) ($payload['caption'] ?? ''),
+            'hashtags' => (string) ($payload['hashtags'] ?? '#delivery #pedidofeito'),
+            'cta_url' => "{$baseUrl}/menu?utm_source={$platform}&utm_campaign=ai_post",
+            'status' => 'scheduled',
+            'scheduled_for' => now()->addMinutes(30),
+        ]);
+
+        try {
+            $this->bannerGenerator->generateForSocialPost($post);
+        } catch (\Throwable) {
+            // Artwork generation is non-fatal when offline/testing
+        }
+
+        return "Post '{$post->title}' ({$platform} · {$postType}) salvo e agendado no calendário social.";
+    }
+
+    private function executeCreateMetaAdDraft(array $payload, StoreSetting $settings): string
+    {
+        $name = Str::limit(trim((string) ($payload['campaign_name'] ?? 'Campanha Delivery Local')), 100);
+        $budget = max(5.0, (float) ($payload['daily_budget'] ?? 20.0));
+        $radius = max(1, min(50, (int) ($payload['radius_km'] ?? 5)));
+        $slug = 'ai_meta_'.substr(md5($name.microtime()), 0, 6);
+
+        $adCamp = AdCampaign::create([
+            'name' => $name,
+            'platform' => 'meta_ads',
+            'utm_source' => 'meta_ads',
+            'utm_medium' => 'cpc',
+            'utm_campaign' => $slug,
+            'daily_budget' => $budget,
+            'weekly_management_fee' => 0,
+            'status' => 'paused',
+            'radius_km' => $radius,
+            'target_audience' => (string) ($payload['target_audience'] ?? "Raio de {$radius}km da loja"),
+        ]);
+
+        if ($this->metaAdsService->isConfigured($settings)) {
+            $adCamp = $this->metaAdsService->publishOrSyncCampaign($adCamp, $settings);
+        }
+
+        $suffix = $adCamp->meta_campaign_id
+            ? "sincronizada na Meta Ads (#{$adCamp->meta_campaign_id})"
+            : "salva em rascunho UTM (`/menu?utm_campaign={$adCamp->utm_campaign}`) — conecte sua conta Meta para veicular automaticamente";
+
+        return "Campanha '{$adCamp->name}' (R$ ".number_format($budget, 2, ',', '.')."/dia) {$suffix}.";
+    }
+
+    private function executeToggleHighDemand(array $payload, StoreSetting $settings): string
+    {
+        $active = (bool) ($payload['active'] ?? true);
+        $extraMinutes = max(5, min(120, (int) ($payload['extra_minutes'] ?? 20)));
+
+        $settings->update([
+            'high_demand_active' => $active,
+            'high_demand_extra_minutes' => $extraMinutes,
+        ]);
+
+        return $active
+            ? "Modo Alta Demanda ATIVADO (+{$extraMinutes} min extras no prazo do cardápio digital)."
+            : 'Modo Alta Demanda DESATIVADO (prazo de entrega voltou ao normal).';
+    }
+}
