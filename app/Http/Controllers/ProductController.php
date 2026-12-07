@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\CategoryStatus;
 use App\Models\ComplementGroup;
+use App\Models\Ingredient;
 use App\Models\MenuBanner;
+use App\Models\NfeImport;
 use App\Models\Product;
 use App\Models\StoreSetting;
 use App\Services\AvailabilityScheduleService;
 use App\Services\BannerGeneratorService;
+use App\Services\CmvRecipeService;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -16,7 +19,7 @@ use Inertia\Inertia;
 
 class ProductController extends Controller
 {
-    public function index(AvailabilityScheduleService $scheduleService)
+    public function index(AvailabilityScheduleService $scheduleService, CmvRecipeService $cmvService)
     {
         $products = Product::with('complementGroups:id,title')
             ->orderBy('category')
@@ -37,12 +40,20 @@ class ProductController extends Controller
             ->get();
 
         $settings = StoreSetting::current();
+        $ingredients = Ingredient::with('subRecipes.child')->orderBy('kind')->orderBy('name')->get();
+        $cmvSummary = $cmvService->getCatalogSummary();
+        $theoreticalConsumption = $cmvService->getTheoreticalConsumption(30);
+        $nfeImports = NfeImport::orderByDesc('created_at')->limit(10)->get();
 
         return Inertia::render('Products/Index', [
             'products' => $products,
             'categoryStatuses' => $categoryStatuses,
             'complementGroups' => $complementGroups,
             'categorySchedules' => is_array($settings?->category_schedules) ? $settings->category_schedules : [],
+            'ingredients' => $ingredients,
+            'cmvSummary' => $cmvSummary,
+            'theoreticalConsumption' => $theoreticalConsumption,
+            'nfeImports' => $nfeImports,
         ]);
     }
 

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class Product extends Model
 {
@@ -37,6 +38,11 @@ class Product extends Model
             ->withTimestamps()
             ->orderBy('complement_group_product.sort_order')
             ->orderBy('complement_groups.sort_order');
+    }
+
+    public function recipes(): MorphMany
+    {
+        return $this->morphMany(ProductRecipe::class, 'recipeable');
     }
 
     protected $appends = ['image_url'];

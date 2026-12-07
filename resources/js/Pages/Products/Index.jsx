@@ -7,6 +7,9 @@ import CustomNumberInput from '@/Components/CustomNumberInput';
 import TabComplementos from './Components/TabComplementos';
 import TabEstoque from './Components/TabEstoque';
 import ScheduleEditor from './Components/ScheduleEditor';
+import TabInsumos from './Components/TabInsumos';
+import TabConsumo from './Components/TabConsumo';
+import RecipeEditorSection from './Components/RecipeEditorSection';
 
 function Modal({ isOpen, onClose, title, children }) {
     if (!isOpen) return null;
@@ -28,7 +31,16 @@ function Modal({ isOpen, onClose, title, children }) {
     );
 }
 
-export default function Index({ products = [], categoryStatuses = {}, complementGroups = [], categorySchedules = {} }) {
+export default function Index({
+    products = [],
+    categoryStatuses = {},
+    complementGroups = [],
+    categorySchedules = {},
+    ingredients = [],
+    cmvSummary = {},
+    theoreticalConsumption = {},
+    nfeImports = [],
+}) {
     const { t } = useI18n();
     const { storeSetting } = usePage().props;
     const [activeTab, setActiveTab] = useState('products'); // products | complements | stock
@@ -238,6 +250,28 @@ export default function Index({ products = [], categoryStatuses = {}, complement
                             >
                                 Estoque
                             </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('ingredients')}
+                                className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                    activeTab === 'ingredients'
+                                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                                        : 'text-text-muted hover:text-text-main hover:bg-surface-hover'
+                                }`}
+                            >
+                                Insumos ({ingredients.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('consumption')}
+                                className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                    activeTab === 'consumption'
+                                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                                        : 'text-text-muted hover:text-text-main hover:bg-surface-hover'
+                                }`}
+                            >
+                                Consumo
+                            </button>
                             <Link href="/products/banners" className="h-7 px-2.5 rounded-md text-xs font-medium text-text-muted hover:text-text-main hover:bg-surface-hover inline-flex items-center">
                                 Banners
                             </Link>
@@ -283,6 +317,18 @@ export default function Index({ products = [], categoryStatuses = {}, complement
                 {activeTab === 'stock' && (
                     <div className="flex-1 overflow-y-auto p-5 max-w-[1440px] w-full mx-auto">
                         <TabEstoque products={products} />
+                    </div>
+                )}
+
+                {activeTab === 'ingredients' && (
+                    <div className="flex-1 overflow-y-auto p-5 max-w-[1440px] w-full mx-auto">
+                        <TabInsumos ingredients={ingredients} nfeImports={nfeImports} cmvSummary={cmvSummary} />
+                    </div>
+                )}
+
+                {activeTab === 'consumption' && (
+                    <div className="flex-1 overflow-y-auto p-5 max-w-[1440px] w-full mx-auto">
+                        <TabConsumo initialConsumption={theoreticalConsumption} />
                     </div>
                 )}
 
@@ -438,6 +484,19 @@ export default function Index({ products = [], categoryStatuses = {}, complement
                                                     )}
                                                     {product.schedule_summary && (
                                                         <span className="text-[10px] text-amber-600 font-semibold">• {product.schedule_summary}</span>
+                                                    )}
+                                                    {cmvSummary?.products?.[product.id]?.recipes_count > 0 && (
+                                                        <span
+                                                            className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                                                cmvSummary.products[product.id].has_unit_incompatibility
+                                                                    ? 'bg-red-500/15 text-red-600'
+                                                                    : 'bg-emerald-500/10 text-emerald-600'
+                                                            }`}
+                                                        >
+                                                            {cmvSummary.products[product.id].has_unit_incompatibility
+                                                                ? 'Ficha: Erro Unidade'
+                                                                : `CMV ${cmvSummary.products[product.id].cmv_percent}%`}
+                                                        </span>
                                                     )}
                                                 </div>
                                             </div>
@@ -744,6 +803,16 @@ export default function Index({ products = [], categoryStatuses = {}, complement
                             ))}
                         </div>
                     </div>
+
+                    <RecipeEditorSection
+                        recipeableType="product"
+                        recipeableId={editingId}
+                        itemName={data.name}
+                        itemDescription={data.description}
+                        salePrice={data.promotional_price || data.price}
+                        ingredients={ingredients}
+                        initialEvaluation={editingId ? cmvSummary?.products?.[editingId] : null}
+                    />
 
                     <div className="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                         <button type="button" onClick={() => setIsFormOpen(false)} className="h-8 px-3 rounded-lg text-xs font-semibold text-text-muted hover:text-text-main cursor-pointer">

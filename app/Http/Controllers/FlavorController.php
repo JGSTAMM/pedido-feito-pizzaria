@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Ingredient;
 use App\Models\PizzaFlavor;
+use App\Services\CmvRecipeService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -10,12 +12,16 @@ use Illuminate\Support\Facades\Storage;
 
 class FlavorController extends Controller
 {
-    public function index()
+    public function index(CmvRecipeService $cmvService)
     {
         $flavors = PizzaFlavor::orderBy('name')->get();
+        $ingredients = Ingredient::orderBy('name')->get();
+        $cmvSummary = $cmvService->getCatalogSummary();
 
         return Inertia::render('Flavors/Index', [
             'flavors' => $flavors,
+            'ingredients' => $ingredients,
+            'flavorCmvMap' => $cmvSummary['flavors'] ?? [],
         ]);
     }
 

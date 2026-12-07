@@ -4,6 +4,7 @@ import { norm } from '@/utils/normalize';
 import AppLayout from '@/Layouts/AppLayout';
 import useI18n from '@/hooks/useI18n';
 import CustomNumberInput from '@/Components/CustomNumberInput';
+import RecipeEditorSection from '@/Pages/Products/Components/RecipeEditorSection';
 
 function Modal({ isOpen, onClose, title, children }) {
     if (!isOpen) return null;
@@ -27,7 +28,7 @@ function Modal({ isOpen, onClose, title, children }) {
     );
 }
 
-export default function Index({ flavors = [] }) {
+export default function Index({ flavors = [], ingredients = [], flavorCmvMap = {} }) {
     const { t } = useI18n();
     const [searchTerm, setSearchTerm] = useState('');
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -184,7 +185,22 @@ export default function Index({ flavors = [] }) {
                                             <span className="material-symbols-outlined text-text-muted text-xl">image</span>
                                         )}
                                     </div>
-                                    <div className="font-semibold text-white truncate text-base">{flavor.name}</div>
+                                    <div className="font-semibold text-white truncate text-base">
+                                        {flavor.name}
+                                        {flavorCmvMap?.[flavor.id]?.recipes_count > 0 && (
+                                            <span
+                                                className={`ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                                    flavorCmvMap[flavor.id].has_unit_incompatibility
+                                                        ? 'bg-red-500/20 text-red-400'
+                                                        : 'bg-emerald-500/20 text-emerald-400'
+                                                }`}
+                                            >
+                                                {flavorCmvMap[flavor.id].has_unit_incompatibility
+                                                    ? 'Ficha: Erro Unidade'
+                                                    : `CMV ${flavorCmvMap[flavor.id].cmv_percent}%`}
+                                            </span>
+                                        )}
+                                    </div>
                                     <div className="font-mono font-bold text-emerald-400">{formatBRL(flavor.base_price)}</div>
                                     <div className="flex items-center gap-3">
                                         <button
@@ -351,6 +367,16 @@ export default function Index({ flavors = [] }) {
                             ))}
                         </div>
                     </div>
+
+                    <RecipeEditorSection
+                        recipeableType="pizza_flavor"
+                        recipeableId={editingId}
+                        itemName={data.name}
+                        itemDescription={(data.ingredients_json || []).map((i) => i.name).join(', ')}
+                        salePrice={data.base_price}
+                        ingredients={ingredients}
+                        initialEvaluation={editingId ? flavorCmvMap?.[editingId] : null}
+                    />
 
                     {/* Channel Visibility */}
                     <div className="bg-black/20 p-4 rounded-2xl border border-border-subtle flex flex-col gap-3">

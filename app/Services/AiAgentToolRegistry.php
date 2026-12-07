@@ -364,6 +364,9 @@ class AiAgentToolRegistry
         $cmvPct = $paidRevenue > 0 ? round(($cmvTotal / $paidRevenue) * 100, 1) : 0.0;
 
         $openRegister = CashRegister::where('status', 'open')->latest()->first();
+        $cmvSvc = app(CmvRecipeService::class);
+        $catalogCmv = $cmvSvc->getCatalogSummary();
+        $consumption30d = $cmvSvc->getTheoreticalConsumption(30);
 
         return [
             'period' => $period,
@@ -372,6 +375,11 @@ class AiAgentToolRegistry
             'estimated_net_after_expenses_brl' => round($paidRevenue - $expenses, 2),
             'cmv_total_brl' => round($cmvTotal, 2),
             'cmv_percent' => $cmvPct,
+            'technical_sheet_configured_items' => $catalogCmv['configured_items_count'] ?? 0,
+            'technical_sheet_average_cmv_percent' => $catalogCmv['average_cmv_percent'] ?? 0.0,
+            'technical_sheet_unit_warnings' => $catalogCmv['incompatible_items_count'] ?? 0,
+            'theoretical_consumption_30d_cost_brl' => $consumption30d['total_estimated_cost_brl'] ?? 0.0,
+            'top_consumed_ingredients_30d' => array_slice($consumption30d['items'] ?? [], 0, 5),
             'cash_register_open' => (bool) $openRegister,
             'cash_register_opening_balance_brl' => $openRegister ? (float) $openRegister->opening_balance : 0.0,
         ];

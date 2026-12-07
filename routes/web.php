@@ -3,6 +3,7 @@
 use App\Http\Controllers\AiAgentsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CashRegisterController;
+use App\Http\Controllers\CmvRecipeController;
 use App\Http\Controllers\ComplementGroupController;
 use App\Http\Controllers\CourierController;
 use App\Http\Controllers\CustomerController;
@@ -197,6 +198,14 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/products/complement-groups/{complementGroup}/status', [ComplementGroupController::class, 'toggleStatus'])->name('products.complement-groups.status');
         Route::delete('/products/complement-groups/{complementGroup}', [ComplementGroupController::class, 'destroy'])->name('products.complement-groups.destroy');
         Route::post('/products/category-schedules', [ProductController::class, 'updateCategorySchedules'])->name('products.category-schedules');
+        Route::post('/products/ingredients', [CmvRecipeController::class, 'storeIngredient'])->name('products.ingredients.store');
+        Route::put('/products/ingredients/{ingredient}', [CmvRecipeController::class, 'updateIngredient'])->name('products.ingredients.update');
+        Route::delete('/products/ingredients/{ingredient}', [CmvRecipeController::class, 'destroyIngredient'])->name('products.ingredients.destroy');
+        Route::post('/products/recipes', [CmvRecipeController::class, 'saveRecipe'])->name('products.recipes.save');
+        Route::post('/products/recipes/suggest-ai', [CmvRecipeController::class, 'suggestWithAi'])->name('products.recipes.suggest-ai');
+        Route::post('/products/nfe/preview', [CmvRecipeController::class, 'previewNfeXml'])->name('products.nfe.preview');
+        Route::post('/products/nfe/apply', [CmvRecipeController::class, 'applyNfeXml'])->name('products.nfe.apply');
+        Route::get('/products/cmv/consumption', [CmvRecipeController::class, 'consumption'])->name('products.cmv.consumption');
         Route::post('/products', [ProductController::class, 'store']);
         Route::post('/products/toggle-category', [ProductController::class, 'toggleCategoryStatus'])->name('products.toggle-category');
         Route::post('/products/remove-category-discounts', [ProductController::class, 'removeCategoryDiscounts'])->name('products.remove-category-discounts');
