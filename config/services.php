@@ -46,6 +46,12 @@ return [
         'support_number' => env('WHATSAPP_SUPPORT_NUMBER'),
     ],
 
+    'whatsapp_bridge' => [
+        'url' => env('WHATSAPP_BRIDGE_URL', 'http://127.0.0.1:3010'),
+        'secret' => env('WHATSAPP_BRIDGE_SECRET'),
+        'webhook_base_url' => env('WHATSAPP_BRIDGE_WEBHOOK_BASE_URL', env('APP_URL')),
+    ],
+
     'coexy' => [
         'base_url' => env('COEXY_BASE_URL', 'https://api.coexy.com.br/functions/v1'),
         'meta_proxy_url' => env('COEXY_META_PROXY_URL', 'https://api.coexy.com.br/functions/v1/meta-proxy'),

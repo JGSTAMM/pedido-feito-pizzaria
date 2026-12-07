@@ -6,6 +6,7 @@ import TabSeguranca from './Components/TabSeguranca';
 import TabEntregas from './Components/TabEntregas';
 import TabImpressoras from './Components/TabImpressoras';
 import TimeInput24 from '@/Components/TimeInput24';
+import WhatsAppQrConnectCard from '@/Components/WhatsAppQrConnectCard';
 
 /* ── Tiny Modal Shell ── */
 function Modal({ isOpen, onClose, title, children }) {
@@ -104,7 +105,7 @@ function resolveSettingsTab(urlStr = '') {
 /* ═══════════════════════════════════════════════════════════════════
    MAIN COMPONENT
    ═══════════════════════════════════════════════════════════════════ */
-export default function Index({ settings, printers = [], neighborhoods = [], deliveryFeeSecurity = {}, printAgent = {}, supervisorSecurity = {} }) {
+export default function Index({ settings, printers = [], neighborhoods = [], deliveryFeeSecurity = {}, printAgent = {}, supervisorSecurity = {}, whatsappBridge = null }) {
     const { t } = useI18n();
     const { url = '', props: pageProps = {} } = usePage();
     const { flash, isSaasHqMode = false, activeTenant = null } = pageProps;
@@ -177,7 +178,7 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
                         )}
                         {activeTab === 'recibos' && <TabRecibos settings={settings} />}
                         {activeTab === 'impressoras' && <TabImpressoras printers={printers} printAgent={printAgent} />}
-                        {activeTab === 'integracoes' && <TabIntegracoes settings={settings} isSaasHqMode={isSaasHqMode} activeTenant={activeTenant} />}
+                        {activeTab === 'integracoes' && <TabIntegracoes settings={settings} isSaasHqMode={isSaasHqMode} activeTenant={activeTenant} whatsappBridge={whatsappBridge} />}
                         {activeTab === 'seguranca' && supervisorSecurity?.can_manage && (
                             <TabSeguranca supervisorSecurity={supervisorSecurity} />
                         )}
@@ -807,7 +808,7 @@ function TabRecibos({ settings }) {
 /* ═══════════════════════════════════════════════════════════════════
    TAB: INTEGRAÇÕES
    ═══════════════════════════════════════════════════════════════════ */
-function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null }) {
+function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null, whatsappBridge = null }) {
     const tenantSlug = activeTenant?.slug || 'pedido-feito-hq';
     const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://www.pedidofeito.tech';
     const coexyWebhookUrl = `${originUrl}/api/webhooks/coexy/${tenantSlug}`;
@@ -895,7 +896,7 @@ function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null })
             });
             const json = await res.json();
             setTestMessage(json.message || 'Conexão validada!');
-            if (provider === 'whatsapp' && json.wa_me_url && json.delivered_via !== 'api_gateway') {
+            if (provider === 'whatsapp' && json.wa_me_url && !['api_gateway', 'coexy_meta_proxy', 'whatsapp_bridge'].includes(json.delivered_via)) {
                 window.open(json.wa_me_url, '_blank', 'noopener,noreferrer');
             }
         } catch {
@@ -1430,6 +1431,15 @@ function TabIntegracoes({ settings, isSaasHqMode = false, activeTenant = null })
                     ✓ {testMessage}
                 </div>
             )}
+
+            <WhatsAppQrConnectCard
+                initialBridge={whatsappBridge}
+                onConnected={(phone) => {
+                    if (phone && !data.whatsapp_phone_number) {
+                        setData('whatsapp_phone_number', phone);
+                    }
+                }}
+            />
 
             <div className="mb-5 p-4 rounded-xl bg-purple-500/10 border border-purple-500/25 space-y-2 text-xs">
                 <p className="font-bold text-white flex items-center gap-1.5">

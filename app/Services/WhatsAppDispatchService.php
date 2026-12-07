@@ -74,6 +74,301 @@ class WhatsAppDispatchService
     }
 
     /**
+     * Checks whether the self-hosted local WhatsApp QR Bridge is configured on this server.
+     */
+    public function isBridgeConfigured(): bool
+    {
+        return trim((string) config('services.whatsapp_bridge.url', '')) !== ''
+            && trim((string) config('services.whatsapp_bridge.secret', '')) !== '';
+    }
+
+    /**
+     * Resolves a safe, isolated tenant key for the local WhatsApp QR Bridge.
+     */
+    public function resolveBridgeTenantKey(?string $tenantId = null): string
+    {
+        $raw = trim((string) ($tenantId ?: app(TenantContext::class)->id() ?: 'default'));
+        $clean = preg_replace('/[^a-zA-Z0-9_-]/', '', $raw);
+
+        return $clean !== '' ? substr($clean, 0, 64) : 'default';
+    }
+
+    /**
+     * Verifies HMAC-SHA256 signature sent by whatsapp-bridge/server.mjs in X-Bridge-Signature.
+     */
+    public static function verifyBridgeSignature(string $rawBody, string $signatureHeader, ?string $secret = null): bool
+    {
+        $secret = trim((string) ($secret ?? config('services.whatsapp_bridge.secret', '')));
+        $provided = strtolower(trim($signatureHeader));
+        if ($secret === '' || $provided === '') {
+            return false;
+        }
+        if (str_starts_with($provided, 'sha256=')) {
+            $provided = substr($provided, 7);
+        }
+
+        $expected = hash_hmac('sha256', $rawBody, $secret);
+
+        return hash_equals($expected, $provided);
+    }
+
+    /**
+     * Queries the local WhatsApp QR Bridge for this tenant's connection status and QR code.
+     *
+     * @return array<string, mixed>
+     */
+    public function getBridgeStatus(?string $tenantId = null): array
+    {
+        if (! $this->isBridgeConfigured()) {
+            return [
+                'configured' => false,
+                'status' => 'not_configured',
+                'connected' => false,
+                'phone_number' => null,
+                'qr_data_url' => null,
+                'last_error' => null,
+            ];
+        }
+
+        $baseUrl = rtrim((string) config('services.whatsapp_bridge.url'), '/');
+        $secret = (string) config('services.whatsapp_bridge.secret');
+        $tenantKey = $this->resolveBridgeTenantKey($tenantId);
+
+        try {
+            $res = Http::timeout(4)
+                ->withHeaders(['X-Bridge-Secret' => $secret])
+                ->acceptJson()
+                ->get("{$baseUrl}/sessions/{$tenantKey}/status");
+
+            if ($res->successful()) {
+                $json = $res->json() ?? [];
+
+                return [
+                    'configured' => true,
+                    'status' => (string) ($json['status'] ?? 'disconnected'),
+                    'connected' => (bool) ($json['connected'] ?? false),
+                    'phone_number' => $json['phone_number'] ?? null,
+                    'qr_data_url' => $json['qr_data_url'] ?? null,
+                    'qr_updated_at' => $json['qr_updated_at'] ?? null,
+                    'last_error' => $json['last_error'] ?? null,
+                ];
+            }
+
+            return [
+                'configured' => true,
+                'status' => 'error',
+                'connected' => false,
+                'phone_number' => null,
+                'qr_data_url' => null,
+                'last_error' => $res->json('error') ?? 'HTTP '.$res->status(),
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'configured' => true,
+                'status' => 'unreachable',
+                'connected' => false,
+                'phone_number' => null,
+                'qr_data_url' => null,
+                'last_error' => 'Serviço WhatsApp Bridge indisponível no momento.',
+            ];
+        }
+    }
+
+    /**
+     * Starts or resumes a WhatsApp QR session for the active tenant.
+     *
+     * @return array<string, mixed>
+     */
+    public function connectBridgeSession(?string $tenantId = null, ?string $tenantSlug = null): array
+    {
+        if (! $this->isBridgeConfigured()) {
+            return [
+                'configured' => false,
+                'status' => 'not_configured',
+                'connected' => false,
+                'last_error' => 'WHATSAPP_BRIDGE_URL / WHATSAPP_BRIDGE_SECRET não configurados no servidor.',
+            ];
+        }
+
+        $baseUrl = rtrim((string) config('services.whatsapp_bridge.url'), '/');
+        $secret = (string) config('services.whatsapp_bridge.secret');
+        $tenantKey = $this->resolveBridgeTenantKey($tenantId);
+        $slug = trim((string) ($tenantSlug ?: app(TenantContext::class)->tenant()?->slug ?: ''));
+        $webhookBase = rtrim((string) config('services.whatsapp_bridge.webhook_base_url', config('app.url', 'https://www.pedidofeito.tech')), '/');
+        $webhookUrl = $slug !== ''
+            ? "{$webhookBase}/api/webhooks/omnichannel/".rawurlencode($slug)
+            : "{$webhookBase}/api/webhooks/omnichannel";
+
+        try {
+            $res = Http::timeout(12)
+                ->withHeaders(['X-Bridge-Secret' => $secret])
+                ->acceptJson()
+                ->post("{$baseUrl}/sessions/{$tenantKey}/connect", [
+                    'tenant_slug' => $slug ?: null,
+                    'webhook_url' => $webhookUrl,
+                ]);
+
+            if ($res->successful()) {
+                $json = $res->json() ?? [];
+
+                return [
+                    'configured' => true,
+                    'status' => (string) ($json['status'] ?? 'connecting'),
+                    'connected' => (bool) ($json['connected'] ?? false),
+                    'phone_number' => $json['phone_number'] ?? null,
+                    'qr_data_url' => $json['qr_data_url'] ?? null,
+                    'qr_updated_at' => $json['qr_updated_at'] ?? null,
+                    'last_error' => $json['last_error'] ?? null,
+                ];
+            }
+
+            return [
+                'configured' => true,
+                'status' => 'error',
+                'connected' => false,
+                'last_error' => $res->json('error') ?? 'HTTP '.$res->status(),
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'configured' => true,
+                'status' => 'unreachable',
+                'connected' => false,
+                'last_error' => 'Não foi possível comunicar com o serviço WhatsApp Bridge: '.$e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Logs out and clears the persisted WhatsApp QR session for the active tenant.
+     *
+     * @return array<string, mixed>
+     */
+    public function disconnectBridgeSession(?string $tenantId = null): array
+    {
+        if (! $this->isBridgeConfigured()) {
+            return ['configured' => false, 'status' => 'not_configured', 'connected' => false];
+        }
+
+        $baseUrl = rtrim((string) config('services.whatsapp_bridge.url'), '/');
+        $secret = (string) config('services.whatsapp_bridge.secret');
+        $tenantKey = $this->resolveBridgeTenantKey($tenantId);
+
+        try {
+            $res = Http::timeout(8)
+                ->withHeaders(['X-Bridge-Secret' => $secret])
+                ->acceptJson()
+                ->post("{$baseUrl}/sessions/{$tenantKey}/disconnect");
+
+            return [
+                'configured' => true,
+                'status' => (string) ($res->json('status') ?? 'disconnected'),
+                'connected' => false,
+                'phone_number' => null,
+                'qr_data_url' => null,
+                'last_error' => null,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'configured' => true,
+                'status' => 'error',
+                'connected' => false,
+                'last_error' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Dispatches one or more sequential WhatsApp messages (e.g. order summary + raw PIX Copia e Cola).
+     *
+     * @param  array<int, string>  $messages
+     */
+    public function sendMessages(
+        string $phone,
+        array $messages,
+        ?StoreSetting $settings = null,
+        ?string $idempotencyKey = null,
+        ?string $explicitJid = null
+    ): array {
+        $cleanMessages = array_values(array_filter(array_map(
+            fn ($m) => trim((string) $m),
+            $messages
+        )));
+
+        if ($cleanMessages === []) {
+            return [
+                'delivered_via' => 'none',
+                'status' => 'skipped_empty',
+                'phone' => $this->normalizePhone($phone),
+            ];
+        }
+
+        $settings = $settings ?? StoreSetting::first();
+        $cleanPhone = $this->normalizePhone($phone);
+        $waMeUrl = $this->buildWaMeUrl($cleanPhone, implode("\n\n", $cleanMessages));
+
+        // Prefer single atomic multi-message call on local bridge when connected and Coexy isn't configured
+        $coexy = $this->resolveCoexyCredentials($settings);
+        if (! $coexy && $this->isBridgeConfigured() && ($cleanPhone !== '' || ! empty($explicitJid))) {
+            $bridgeResult = $this->sendViaBridge($cleanPhone, $cleanMessages, $explicitJid, $waMeUrl);
+            if ($bridgeResult !== null) {
+                return $bridgeResult;
+            }
+        }
+
+        $lastResult = null;
+        foreach ($cleanMessages as $idx => $part) {
+            $partKey = $idempotencyKey ? "{$idempotencyKey}-{$idx}" : null;
+            $lastResult = $this->sendMessage($phone, $part, $settings, $partKey, $explicitJid);
+        }
+
+        return $lastResult ?? [
+            'delivered_via' => 'direct_whatsapp',
+            'status' => 'sent',
+            'phone' => $cleanPhone,
+            'wa_me_url' => $waMeUrl,
+        ];
+    }
+
+    /**
+     * Sends message(s) through the local WhatsApp QR Bridge if the tenant session is active.
+     *
+     * @param  array<int, string>  $messages
+     */
+    private function sendViaBridge(string $cleanPhone, array $messages, ?string $explicitJid, string $waMeUrl): ?array
+    {
+        $baseUrl = rtrim((string) config('services.whatsapp_bridge.url'), '/');
+        $secret = (string) config('services.whatsapp_bridge.secret');
+        $tenantKey = $this->resolveBridgeTenantKey();
+
+        try {
+            $res = Http::timeout(10)
+                ->withHeaders(['X-Bridge-Secret' => $secret])
+                ->acceptJson()
+                ->post("{$baseUrl}/sessions/{$tenantKey}/send", [
+                    'phone' => $cleanPhone,
+                    'jid' => $explicitJid,
+                    'messages' => $messages,
+                ]);
+
+            if ($res->successful() && $res->json('ok')) {
+                return [
+                    'delivered_via' => 'whatsapp_bridge',
+                    'status' => 'delivered',
+                    'phone' => $cleanPhone,
+                    'jid' => $res->json('jid'),
+                    'message_ids' => $res->json('message_ids', []),
+                    'wa_me_url' => $waMeUrl,
+                    'gateway_http_code' => $res->status(),
+                ];
+            }
+        } catch (\Throwable) {
+            // Fall through cleanly to next gateway or wa.me fallback
+        }
+
+        return null;
+    }
+
+    /**
      * Resolves Coexy Meta Proxy configuration from StoreSetting or server config/services.php (.env).
      */
     public function resolveCoexyCredentials(?StoreSetting $settings = null): ?array
@@ -170,7 +465,8 @@ class WhatsAppDispatchService
         string $phone,
         string $message,
         ?StoreSetting $settings = null,
-        ?string $idempotencyKey = null
+        ?string $idempotencyKey = null,
+        ?string $explicitJid = null
     ): array {
         $settings = $settings ?? StoreSetting::first();
         $cleanPhone = $this->normalizePhone($phone);
@@ -223,6 +519,14 @@ class WhatsAppDispatchService
                 ];
             } catch (\Throwable $e) {
                 // Fall through gracefully to wa.me deep link
+            }
+        }
+
+        // 1b. Self-hosted local WhatsApp QR Code Bridge (Baileys)
+        if (! $coexy && $this->isBridgeConfigured() && ($cleanPhone !== '' || ! empty($explicitJid))) {
+            $bridgeResult = $this->sendViaBridge($cleanPhone, [$message], $explicitJid, $waMeUrl);
+            if ($bridgeResult !== null) {
+                return $bridgeResult;
             }
         }
 

@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use MercadoPago\Client\Common\RequestOptions;
 use MercadoPago\Client\Payment\PaymentClient;
 use MercadoPago\Client\Payment\PaymentRefundClient;
+use MercadoPago\Client\Preference\PreferenceClient;
 use MercadoPago\Exceptions\MPApiException;
 use MercadoPago\MercadoPagoConfig;
 
@@ -24,6 +25,102 @@ class PaymentGatewayService
     public function __construct()
     {
         $this->syncAccessToken();
+    }
+
+    public function hasConfiguredAccessToken(): bool
+    {
+        $dbToken = trim((string) (StoreSetting::first()?->mercadopago_access_token ?? ''));
+        $envToken = trim((string) config('services.mercadopago.access_token', ''));
+
+        return $dbToken !== '' || $envToken !== '';
+    }
+
+    /**
+     * Create a Mercado Pago Checkout Pro preference link (for online card / PIX hosted checkout).
+     *
+     * @return array{success: bool, data?: array<string, mixed>, error?: string}
+     */
+    public function createCheckoutPreference(Order $order, string $returnUrl): array
+    {
+        $this->syncAccessToken();
+        $storeName = StoreSetting::first()?->store_name ?: 'Pedido Feito';
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+
+        try {
+            $client = new PreferenceClient;
+            $requestBody = [
+                'items' => [[
+                    'id' => (string) $order->id,
+                    'title' => "Pedido #{$shortCode} - {$storeName}",
+                    'quantity' => 1,
+                    'currency_id' => 'BRL',
+                    'unit_price' => round((float) $order->total_amount, 2),
+                ]],
+                'payer' => [
+                    'name' => (string) ($order->customer_name ?: 'Cliente'),
+                    'email' => (string) ($order->payer_email ?: 'cliente@pedidofeito.tech'),
+                ],
+                'external_reference' => (string) $order->id,
+                'back_urls' => [
+                    'success' => $returnUrl,
+                    'pending' => $returnUrl,
+                    'failure' => $returnUrl,
+                ],
+                'auto_return' => 'approved',
+                'payment_methods' => [
+                    'excluded_payment_types' => [
+                        ['id' => 'ticket'],
+                    ],
+                ],
+            ];
+
+            $webhookUrl = $this->resolveNotificationUrl();
+            if ($webhookUrl !== null) {
+                $requestBody['notification_url'] = $webhookUrl;
+            }
+
+            $preference = $client->create($requestBody);
+            $checkoutUrl = (string) ($preference->init_point ?: $preference->sandbox_init_point ?: '');
+
+            if ($checkoutUrl === '') {
+                return [
+                    'success' => false,
+                    'error' => 'Não foi possível gerar o link de pagamento no Mercado Pago.',
+                ];
+            }
+
+            // Allow Checkout Pro webhook to bind the resulting payment_id cleanly
+            $order->update([
+                'payment_method_online' => 'checkout_pro',
+                'payment_gateway_id' => null,
+                'online_payment_status' => Order::ONLINE_PAYMENT_PENDING,
+            ]);
+
+            return [
+                'success' => true,
+                'data' => [
+                    'preference_id' => $preference->id,
+                    'init_point' => $checkoutUrl,
+                ],
+            ];
+        } catch (MPApiException $e) {
+            Log::error("Mercado Pago Checkout Pro error for order #{$order->id}", [
+                'status' => $e->getApiResponse()->getStatusCode(),
+                'content' => $e->getApiResponse()->getContent(),
+            ]);
+
+            return [
+                'success' => false,
+                'error' => 'Não foi possível gerar o link de pagamento com cartão no momento.',
+            ];
+        } catch (\Throwable $e) {
+            Log::error("Error creating Checkout Pro preference for order #{$order->id}: ".$e->getMessage());
+
+            return [
+                'success' => false,
+                'error' => 'Erro interno ao gerar link de pagamento com cartão.',
+            ];
+        }
     }
 
     private function syncAccessToken(): void
@@ -720,6 +817,7 @@ class PaymentGatewayService
 
         $order->update([
             'status' => $nextStatus,
+            'payment_gateway_id' => $order->payment_gateway_id ?: ($gatewayPaymentId !== null ? (string) $gatewayPaymentId : null),
             'online_payment_status' => Order::ONLINE_PAYMENT_APPROVED,
             'paid_at' => $order->paid_at ?? now(),
         ]);
@@ -762,6 +860,12 @@ class PaymentGatewayService
                 app(LoyaltyService::class)->creditForOrder($order);
             } catch (\Throwable $loyaltyEx) {
                 Log::warning('Loyalty credit failed after online payment: '.$loyaltyEx->getMessage());
+            }
+
+            try {
+                app(OrderNotificationService::class)->notifyPaymentApproved($order->fresh());
+            } catch (\Throwable $notifyEx) {
+                Log::warning('WhatsApp payment confirmation failed: '.$notifyEx->getMessage());
             }
         }
     }

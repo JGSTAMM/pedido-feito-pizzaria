@@ -586,6 +586,12 @@ class AiAgentsController extends Controller
     private function handleWebhookOmnichannel(Request $request): JsonResponse
     {
         $rawBody = $request->getContent();
+
+        // 00. Local Self-Hosted WhatsApp QR Code Bridge (Baileys)
+        if ($request->input('source') === 'whatsapp_bridge') {
+            return $this->handleLocalWhatsAppBridgeWebhook($request, $rawBody);
+        }
+
         $hmacSecret = trim((string) config('services.coexy.hmac_secret', ''));
         $signatureHeader = (string) $request->header('X-Coexy-Signature', '');
 
@@ -824,10 +830,13 @@ class AiAgentsController extends Controller
 
                         $outboundDelivery = null;
                         $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
-                        if (! $skipExternal && $result['bot_message'] && ! empty($conversation->customer_phone)) {
+                        $outboundPayload = ! empty($result['outbound_messages'])
+                            ? $result['outbound_messages']
+                            : ($result['bot_message'] ? [$result['bot_message']->content] : []);
+                        if (! $skipExternal && $outboundPayload !== [] && ! empty($conversation->customer_phone)) {
                             $outboundDelivery = $this->omnichannelDispatch->sendReply(
                                 $conversation,
-                                $result['bot_message']->content,
+                                count($outboundPayload) > 1 ? $outboundPayload : $outboundPayload[0],
                                 false,
                                 null,
                                 $wamid ? "reply-{$wamid}" : null
@@ -896,14 +905,162 @@ class AiAgentsController extends Controller
 
         $outboundDelivery = null;
         $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
-        if (! $skipExternal && $result['bot_message']) {
-            $outboundDelivery = $this->omnichannelDispatch->sendReply($conversation, $result['bot_message']->content, false);
+        $outboundPayload = ! empty($result['outbound_messages'])
+            ? $result['outbound_messages']
+            : ($result['bot_message'] ? [$result['bot_message']->content] : []);
+        if (! $skipExternal && $outboundPayload !== []) {
+            $outboundDelivery = $this->omnichannelDispatch->sendReply(
+                $conversation,
+                count($outboundPayload) > 1 ? $outboundPayload : $outboundPayload[0],
+                false
+            );
         }
 
         return response()->json([
             'success' => true,
             'conversation_id' => $conversation->id,
             'reply' => $result['bot_message']?->content,
+            'outbound_messages' => $outboundPayload,
+            'draft_cart' => $result['conversation']->draft_cart,
+            'order_created_id' => $result['order_created']?->id,
+            'outbound_delivery' => $outboundDelivery,
+        ]);
+    }
+
+    /**
+     * Handles signed events forwarded by whatsapp-bridge/server.mjs (QR Code Baileys daemon).
+     */
+    private function handleLocalWhatsAppBridgeWebhook(Request $request, string $rawBody): JsonResponse
+    {
+        $bridgeSecret = trim((string) config('services.whatsapp_bridge.secret', ''));
+        $signatureHeader = (string) $request->header('X-Bridge-Signature', '');
+
+        if ($bridgeSecret !== '' && ! WhatsAppDispatchService::verifyBridgeSignature($rawBody, $signatureHeader, $bridgeSecret)) {
+            return response()->json(['success' => false, 'error' => 'Invalid X-Bridge-Signature'], 401);
+        }
+
+        $event = (string) $request->input('event', 'inbound_message');
+
+        if ($event === 'bridge_connected') {
+            $phoneNumber = preg_replace('/\D+/', '', (string) $request->input('phone_number', ''));
+            if ($phoneNumber !== '') {
+                $settings = StoreSetting::first();
+                if ($settings) {
+                    $settings->update(['whatsapp_phone_number' => $phoneNumber]);
+                }
+            }
+
+            return response()->json(['success' => true, 'event' => 'bridge_connected']);
+        }
+
+        if ($event === 'bridge_disconnected') {
+            return response()->json(['success' => true, 'event' => 'bridge_disconnected']);
+        }
+
+        $phone = preg_replace('/\D+/', '', (string) $request->input('phone', ''));
+        $remoteJid = trim((string) $request->input('remote_jid', '')) ?: null;
+        $messageId = trim((string) $request->input('message_id', ''));
+        $customerName = trim((string) $request->input('customer_name', '')) ?: 'Cliente WhatsApp';
+
+        if ($event === 'human_takeover') {
+            $conversation = AiConversation::where('channel', 'whatsapp')
+                ->where(function ($q) use ($phone, $remoteJid) {
+                    if ($phone !== '') {
+                        $q->where('customer_phone', $phone);
+                    }
+                    if ($remoteJid !== null) {
+                        $q->orWhere('external_recipient_id', $remoteJid);
+                    }
+                })
+                ->first();
+
+            if ($conversation) {
+                $this->omnichannelService->markHumanTakeoverFromPhone($conversation, 30);
+            }
+
+            return response()->json(['success' => true, 'event' => 'human_takeover']);
+        }
+
+        if ($messageId !== '' && ! Cache::add('wa_bridge_msg:'.$messageId, true, now()->addDays(7))) {
+            return response()->json(['success' => true, 'deduplicated' => true]);
+        }
+
+        // Respect blocked contacts list
+        if ($phone !== '' && BlockedContact::where('phone', $phone)->exists()) {
+            return response()->json(['success' => true, 'ignored' => 'blocked_contact']);
+        }
+
+        $settings = StoreSetting::first();
+        $aiGloballyEnabled = (bool) ($settings?->whatsapp_ai_enabled ?? true);
+
+        $conversation = AiConversation::where('channel', 'whatsapp')
+            ->where(function ($q) use ($phone, $remoteJid) {
+                if ($phone !== '') {
+                    $q->where('customer_phone', $phone);
+                }
+                if ($remoteJid !== null) {
+                    $q->orWhere('external_recipient_id', $remoteJid);
+                }
+            })
+            ->first();
+
+        if (! $conversation) {
+            $conversation = AiConversation::create([
+                'channel' => 'whatsapp',
+                'customer_name' => $customerName,
+                'customer_phone' => $phone ?: '51999990000',
+                'external_recipient_id' => $remoteJid,
+                'status' => $aiGloballyEnabled ? 'bot_attending' : 'human_takeover',
+                'ai_enabled' => $aiGloballyEnabled,
+                'last_message_at' => now(),
+            ]);
+        } elseif ($remoteJid !== null && $conversation->external_recipient_id !== $remoteJid) {
+            $conversation->update(['external_recipient_id' => $remoteJid]);
+        }
+
+        $messageText = trim((string) $request->input('message', ''));
+        $mediaType = trim((string) $request->input('media_type', ''));
+
+        if ($messageText === '' && in_array($mediaType, ['audio', 'image'], true)) {
+            $fallbackReply = $mediaType === 'audio'
+                ? 'Recebi seu áudio! 🎙️ No momento consigo anotar seu pedido por texto — pode me escrever o tamanho e os sabores da pizza ou o produto que você deseja?'
+                : 'Recebi sua imagem! 📷 Pode me escrever por texto o que você gostaria de pedir?';
+
+            $result = $this->omnichannelService->recordMediaFallback($conversation, $mediaType, [
+                'status' => 'bridge_media_fallback',
+                'provider' => 'none',
+                'mime_type' => $request->input('media_mime_type'),
+                'fallback_reply' => $fallbackReply,
+            ]);
+        } else {
+            if ($messageText === '') {
+                return response()->json(['success' => true, 'ignored' => 'empty_message']);
+            }
+            $result = $this->omnichannelService->processIncomingMessage($conversation, $messageText);
+        }
+
+        $outboundDelivery = null;
+        $skipExternal = ! app()->isProduction() && $request->header('X-Skip-External-Dispatch') === '1';
+        $outboundPayload = ! empty($result['outbound_messages'])
+            ? $result['outbound_messages']
+            : ($result['bot_message'] ? [$result['bot_message']->content] : []);
+
+        if (! $skipExternal && $outboundPayload !== [] && $aiGloballyEnabled) {
+            $outboundDelivery = $this->omnichannelDispatch->sendReply(
+                $conversation,
+                count($outboundPayload) > 1 ? $outboundPayload : $outboundPayload[0],
+                false,
+                $settings,
+                $messageId !== '' ? "bridge-reply-{$messageId}" : null
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'source' => 'whatsapp_bridge',
+            'conversation_id' => $conversation->id,
+            'reply' => $result['bot_message']?->content,
+            'outbound_messages' => $outboundPayload,
             'draft_cart' => $result['conversation']->draft_cart,
             'order_created_id' => $result['order_created']?->id,
             'outbound_delivery' => $outboundDelivery,
@@ -997,6 +1154,7 @@ class AiAgentsController extends Controller
                 'coexy_phone_id' => $coexy['phone_number_id'] ?? null,
                 'meta_configured' => $metaAds->isConfigured($settings),
             ],
+            'whatsappBridge' => $this->dispatchService->getBridgeStatus(),
         ]);
     }
 

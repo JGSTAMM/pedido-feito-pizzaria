@@ -95,6 +95,9 @@ class SettingsController extends Controller
                 'current_user_id' => $currentUser?->id,
                 'supervisors' => $supervisors,
             ],
+            'whatsappBridge' => $isAdmin
+                ? app(WhatsAppDispatchService::class)->getBridgeStatus()
+                : ['configured' => false, 'status' => 'restricted', 'connected' => false],
         ]);
     }
 
@@ -436,7 +439,7 @@ class SettingsController extends Controller
                 $settings
             );
 
-            $isDirectGateway = in_array($res['delivered_via'], ['coexy_meta_proxy', 'api_gateway'], true);
+            $isDirectGateway = in_array($res['delivered_via'], ['coexy_meta_proxy', 'api_gateway', 'whatsapp_bridge'], true);
 
             return response()->json([
                 'success' => true,
@@ -445,11 +448,12 @@ class SettingsController extends Controller
                 'wamid' => $res['wamid'] ?? null,
                 'wa_me_url' => $res['wa_me_url'],
                 'channel_health' => $health,
-                'message' => $res['delivered_via'] === 'coexy_meta_proxy'
-                    ? 'Mensagem entregue ao vivo via Coexy WhatsApp Cloud API! (wamid: '.($res['wamid'] ?? 'ok').')'
-                    : ($isDirectGateway
-                        ? 'Mensagem enviada com sucesso via API Gateway do WhatsApp!'
-                        : 'Canal WhatsApp validado! Link direto wa.me pronto para envio.'),
+                'message' => match ($res['delivered_via']) {
+                    'coexy_meta_proxy' => 'Mensagem entregue ao vivo via Coexy WhatsApp Cloud API! (wamid: '.($res['wamid'] ?? 'ok').')',
+                    'whatsapp_bridge' => 'Mensagem entregue ao vivo pelo seu WhatsApp conectado via QR Code!',
+                    'api_gateway' => 'Mensagem enviada com sucesso via API Gateway do WhatsApp!',
+                    default => 'Canal WhatsApp validado! Link direto wa.me pronto para envio.',
+                },
             ]);
         }
 
@@ -813,5 +817,36 @@ class SettingsController extends Controller
         $user->save();
 
         return redirect()->back()->with('success', 'PIN do supervisor removido com sucesso.');
+    }
+
+    // ── Local WhatsApp QR Code Bridge Management ──
+    public function whatsappBridgeStatus(WhatsAppDispatchService $dispatchService)
+    {
+        $status = $dispatchService->getBridgeStatus();
+        if (! empty($status['connected']) && ! empty($status['phone_number'])) {
+            $settings = StoreSetting::current();
+            if ($settings->whatsapp_phone_number !== $status['phone_number']) {
+                $settings->update(['whatsapp_phone_number' => $status['phone_number']]);
+            }
+        }
+
+        return response()->json($status);
+    }
+
+    public function connectWhatsAppBridge(WhatsAppDispatchService $dispatchService)
+    {
+        $status = $dispatchService->connectBridgeSession();
+        if (! empty($status['connected']) && ! empty($status['phone_number'])) {
+            StoreSetting::current()->update(['whatsapp_phone_number' => $status['phone_number']]);
+        }
+
+        return response()->json($status);
+    }
+
+    public function disconnectWhatsAppBridge(WhatsAppDispatchService $dispatchService)
+    {
+        $status = $dispatchService->disconnectBridgeSession();
+
+        return response()->json($status);
     }
 }

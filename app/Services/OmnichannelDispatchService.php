@@ -23,16 +23,21 @@ class OmnichannelDispatchService
      */
     public function sendReply(
         AiConversation $conversation,
-        string $messageText,
+        string|array $messageText,
         bool $isHuman = false,
         ?StoreSetting $settings = null,
         ?string $idempotencyKey = null
     ): array {
         $settings ??= StoreSetting::current();
         $channel = strtolower(trim((string) $conversation->channel));
+        $messages = is_array($messageText)
+            ? array_values(array_filter(array_map(fn ($m) => trim((string) $m), $messageText)))
+            : [trim($messageText)];
+        $joinedText = implode("\n\n", $messages);
 
         if ($channel === 'whatsapp') {
-            if (empty($conversation->customer_phone)) {
+            $explicitJid = trim((string) ($conversation->external_recipient_id ?? '')) ?: null;
+            if (empty($conversation->customer_phone) && $explicitJid === null) {
                 return [
                     'delivered' => false,
                     'provider' => 'whatsapp',
@@ -40,13 +45,26 @@ class OmnichannelDispatchService
                 ];
             }
 
+            if (count($messages) > 1) {
+                return $this->whatsAppDispatchService->sendMessages(
+                    (string) $conversation->customer_phone,
+                    $messages,
+                    $settings,
+                    $idempotencyKey,
+                    $explicitJid
+                );
+            }
+
             return $this->whatsAppDispatchService->sendMessage(
                 (string) $conversation->customer_phone,
-                $messageText,
+                $joinedText,
                 $settings,
-                $idempotencyKey
+                $idempotencyKey,
+                $explicitJid
             );
         }
+
+        $messageText = $joinedText;
 
         if ($channel === 'instagram') {
             $creds = $this->metaAdsService->resolveCredentials($settings);

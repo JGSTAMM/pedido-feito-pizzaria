@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Head, router, Link, usePage } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import WhatsAppQrConnectCard from '@/Components/WhatsAppQrConnectCard';
 
 const VALID_ATTENDANCE_TABS = new Set([
     'configuracoes',
@@ -29,6 +30,7 @@ export default function AttendanceIndex({
     blockedContacts = [],
     conversations = [],
     whatsappConfig = {},
+    whatsappBridge = null,
 }) {
     const { url = '' } = usePage();
     const [currentTab, setCurrentTab] = useState(() => resolveAttendanceTab(tab, url));
@@ -460,6 +462,7 @@ export default function AttendanceIndex({
                 {currentTab === 'conexoes' && (
                     <div className="max-w-2xl bg-surface border border-border-subtle rounded-2xl p-6 shadow-xl space-y-4 text-xs">
                         <h2 className="text-sm font-bold text-white">Conexões dos Canais de Atendimento & Webhooks</h2>
+                        <WhatsAppQrConnectCard initialBridge={whatsappBridge} />
                         <div className="space-y-3">
                             <div className="p-4 rounded-xl bg-surface-card border border-border-subtle flex items-center justify-between gap-3">
                                 <div className="flex items-center gap-3">

@@ -13,6 +13,33 @@ class OrderNotificationService
         private readonly WhatsAppDispatchService $dispatchService,
     ) {}
 
+    public function notifyPaymentApproved(Order $order): void
+    {
+        $settings = StoreSetting::current();
+        if (! ($settings->whatsapp_order_updates_enabled ?? true) || empty($order->customer_phone)) {
+            return;
+        }
+
+        $storeName = $settings->store_name ?: 'Pedido Feito';
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+        $totalFormatted = number_format((float) $order->total_amount, 2, ',', '.');
+
+        $message = "✅ *Pagamento confirmado, {$order->customer_name}!*\n\n"
+            ."Recebemos seu pagamento de *R$ {$totalFormatted}* para o pedido *#{$shortCode}*.\n"
+            ."Seu pedido já entrou na fila da cozinha da *{$storeName}*! Assim que for para o forno e sair para entrega eu te aviso por aqui. 🍕";
+
+        try {
+            $this->dispatchService->sendMessage(
+                (string) $order->customer_phone,
+                $message,
+                $settings,
+                "order_{$order->id}_paid_online"
+            );
+        } catch (\Throwable $e) {
+            Log::warning("OrderNotificationService payment approved notify failed for #{$order->id}: ".$e->getMessage());
+        }
+    }
+
     public function notifyStatusChange(Order $order, string $newStatus, ?Courier $courier = null): void
     {
         $settings = StoreSetting::current();

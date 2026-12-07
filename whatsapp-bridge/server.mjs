@@ -1,0 +1,712 @@
+/**
+ * Pedido Feito 2.0 — Multi-Tenant WhatsApp QR Code Bridge (Baileys)
+ * Desenvolvido por Pixirica Tecnologias
+ *
+ * Listens strictly on 127.0.0.1 (never exposed publicly), authenticated via X-Bridge-Secret.
+ * Forwards inbound messages & human-takeover signals to Laravel webhooks signed with HMAC-SHA256.
+ */
+
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import makeWASocket, {
+    DisconnectReason,
+    downloadMediaMessage,
+    fetchLatestBaileysVersion,
+    useMultiFileAuthState,
+} from '@whiskeysockets/baileys';
+import pino from 'pino';
+import QRCode from 'qrcode';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Auto-load parent Laravel .env values for any variables not already provided by Supervisor
+(function loadParentEnv() {
+    const envPath = path.join(__dirname, '..', '.env');
+    if (!fs.existsSync(envPath)) return;
+    try {
+        const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith('#')) continue;
+            const eqIdx = line.indexOf('=');
+            if (eqIdx <= 0) continue;
+            const key = line.slice(0, eqIdx).trim();
+            if (!key || process.env[key] !== undefined) continue;
+            let val = line.slice(eqIdx + 1).trim();
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1);
+            }
+            process.env[key] = val;
+        }
+    } catch {
+        // Ignore unreadable .env
+    }
+})();
+
+const HOST = process.env.WHATSAPP_BRIDGE_HOST || '127.0.0.1';
+const PORT = Number(process.env.WHATSAPP_BRIDGE_PORT || 3010);
+const SECRET = String(process.env.WHATSAPP_BRIDGE_SECRET || '').trim();
+const WEBHOOK_BASE_URL = String(
+    process.env.WHATSAPP_BRIDGE_WEBHOOK_BASE_URL || process.env.APP_URL || 'https://www.pedidofeito.tech'
+).replace(/\/+$/, '');
+const SESSIONS_ROOT = path.resolve(
+    process.env.WHATSAPP_SESSIONS_DIR || path.join(__dirname, '..', 'storage', 'app', 'private', 'whatsapp-sessions')
+);
+
+const SAFE_TENANT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const MAX_BODY_BYTES = 1_048_576; // 1 MB
+const MAX_MEDIA_BYTES = 6 * 1024 * 1024; // 6 MB
+const MAX_MESSAGE_AGE_SECONDS = 120;
+const SENT_ID_TTL_MS = 5 * 60 * 1000;
+
+if (!fs.existsSync(SESSIONS_ROOT)) {
+    fs.mkdirSync(SESSIONS_ROOT, { recursive: true, mode: 0o700 });
+}
+
+const silentLogger = pino({ level: 'silent' });
+const sessions = new Map();
+
+function log(msg, level = 'INFO') {
+    const ts = new Date().toISOString();
+    console.log(`[${ts}] [wa-bridge] [${level}] ${msg}`);
+}
+
+function timingSafeSecretMatch(provided) {
+    if (!SECRET || !provided) return false;
+    const a = Buffer.from(SECRET, 'utf8');
+    const b = Buffer.from(String(provided), 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
+function signPayload(rawBody) {
+    if (!SECRET) return '';
+    return crypto.createHmac('sha256', SECRET).update(rawBody, 'utf8').digest('hex');
+}
+
+function sanitizeTenantId(raw) {
+    const clean = String(raw || '').trim();
+    if (!SAFE_TENANT_ID_RE.test(clean)) {
+        return null;
+    }
+    return clean;
+}
+
+function getSessionDir(tenantId) {
+    return path.join(SESSIONS_ROOT, tenantId);
+}
+
+function readMeta(tenantId) {
+    const metaPath = path.join(getSessionDir(tenantId), 'meta.json');
+    try {
+        if (fs.existsSync(metaPath)) {
+            return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        }
+    } catch {
+        // Ignore corrupt metadata
+    }
+    return {};
+}
+
+function writeMeta(tenantId, data) {
+    const dir = getSessionDir(tenantId);
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    const existing = readMeta(tenantId);
+    const merged = { ...existing, ...data, updated_at: new Date().toISOString() };
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(merged, null, 2), { mode: 0o600 });
+}
+
+function createEmptySessionState(tenantId, meta = {}) {
+    return {
+        tenantId,
+        tenantSlug: meta.tenant_slug || null,
+        webhookUrl: meta.webhook_url || null,
+        sock: null,
+        status: 'disconnected', // disconnected | connecting | qr_ready | connected
+        qrDataUrl: null,
+        qrUpdatedAt: null,
+        phoneNumber: meta.phone_number || null,
+        lastError: null,
+        reconnectAttempts: 0,
+        reconnectTimer: null,
+        manualDisconnect: false,
+        sentMessageIds: new Map(),
+    };
+}
+
+function pruneSentIds(state) {
+    const cutoff = Date.now() - SENT_ID_TTL_MS;
+    for (const [id, ts] of state.sentMessageIds.entries()) {
+        if (ts < cutoff) {
+            state.sentMessageIds.delete(id);
+        }
+    }
+}
+
+function recordSentId(state, id) {
+    if (!id) return;
+    pruneSentIds(state);
+    state.sentMessageIds.set(String(id), Date.now());
+}
+
+function extractPhoneFromJid(jid) {
+    if (!jid) return '';
+    const left = String(jid).split('@')[0] || '';
+    const withoutDevice = left.split(':')[0] || '';
+    return withoutDevice.replace(/\D+/g, '');
+}
+
+function extractInboundText(message) {
+    if (!message || typeof message !== 'object') return '';
+    if (message.conversation) return String(message.conversation);
+    if (message.extendedTextMessage?.text) return String(message.extendedTextMessage.text);
+    if (message.imageMessage?.caption) return String(message.imageMessage.caption);
+    if (message.videoMessage?.caption) return String(message.videoMessage.caption);
+    if (message.buttonsResponseMessage?.selectedDisplayText) {
+        return String(message.buttonsResponseMessage.selectedDisplayText);
+    }
+    if (message.listResponseMessage?.title) {
+        return String(message.listResponseMessage.title);
+    }
+    if (message.templateButtonReplyMessage?.selectedDisplayText) {
+        return String(message.templateButtonReplyMessage.selectedDisplayText);
+    }
+    return '';
+}
+
+async function postToLaravelWebhook(state, payload) {
+    const slug = state.tenantSlug ? encodeURIComponent(state.tenantSlug) : '';
+    const targetUrl = state.webhookUrl
+        || (slug ? `${WEBHOOK_BASE_URL}/api/webhooks/omnichannel/${slug}` : `${WEBHOOK_BASE_URL}/api/webhooks/omnichannel`);
+
+    const rawBody = JSON.stringify({
+        source: 'whatsapp_bridge',
+        tenant_id: state.tenantId,
+        ...payload,
+    });
+
+    const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+    };
+    const sig = signPayload(rawBody);
+    if (sig) {
+        headers['X-Bridge-Signature'] = sig;
+    }
+
+    try {
+        const res = await fetch(targetUrl, {
+            method: 'POST',
+            headers,
+            body: rawBody,
+            signal: AbortSignal.timeout(25000),
+        });
+        if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            log(`Webhook ${targetUrl} returned HTTP ${res.status}: ${text.slice(0, 200)}`, 'WARN');
+        }
+    } catch (err) {
+        log(`Webhook error (${targetUrl}): ${err.message}`, 'ERROR');
+    }
+}
+
+async function startSession(tenantId, options = {}) {
+    let state = sessions.get(tenantId);
+    if (!state) {
+        state = createEmptySessionState(tenantId, readMeta(tenantId));
+        sessions.set(tenantId, state);
+    }
+
+    if (options.tenantSlug) state.tenantSlug = options.tenantSlug;
+    if (options.webhookUrl) state.webhookUrl = options.webhookUrl;
+    writeMeta(tenantId, {
+        tenant_slug: state.tenantSlug,
+        webhook_url: state.webhookUrl,
+    });
+
+    if (state.reconnectTimer) {
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = null;
+    }
+
+    if (state.sock && (state.status === 'connected' || state.status === 'connecting' || state.status === 'qr_ready')) {
+        return state;
+    }
+
+    state.manualDisconnect = false;
+    state.status = 'connecting';
+    state.lastError = null;
+
+    const sessionDir = getSessionDir(tenantId);
+    const { state: authState, saveCreds } = await useMultiFileAuthState(sessionDir);
+
+    let version;
+    try {
+        const fetched = await fetchLatestBaileysVersion();
+        version = fetched.version;
+    } catch {
+        version = undefined;
+    }
+
+    const sock = makeWASocket({
+        ...(version ? { version } : {}),
+        auth: authState,
+        printQRInTerminal: false,
+        browser: ['Pedido Feito 2.0', 'Chrome', '1.0.0'],
+        logger: silentLogger,
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+        generateHighQualityLinkPreview: false,
+    });
+
+    state.sock = sock;
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+            try {
+                state.qrDataUrl = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+                state.qrUpdatedAt = new Date().toISOString();
+                state.status = 'qr_ready';
+                state.lastError = null;
+                log(`QR Code generated for tenant ${tenantId}`);
+            } catch (qrErr) {
+                state.lastError = `Falha ao gerar QR Code: ${qrErr.message}`;
+            }
+        }
+
+        if (connection === 'open') {
+            const phone = extractPhoneFromJid(sock.user?.id || '');
+            state.status = 'connected';
+            state.phoneNumber = phone || state.phoneNumber;
+            state.qrDataUrl = null;
+            state.qrUpdatedAt = null;
+            state.lastError = null;
+            state.reconnectAttempts = 0;
+
+            writeMeta(tenantId, {
+                phone_number: state.phoneNumber,
+                connected_at: new Date().toISOString(),
+            });
+
+            log(`Tenant ${tenantId} connected as ${state.phoneNumber || 'unknown'}`);
+            await postToLaravelWebhook(state, {
+                event: 'bridge_connected',
+                phone_number: state.phoneNumber,
+            });
+        }
+
+        if (connection === 'close') {
+            state.sock = null;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const reasonMsg = lastDisconnect?.error?.message || `status=${statusCode || 'unknown'}`;
+
+            if (state.manualDisconnect || statusCode === DisconnectReason.loggedOut) {
+                state.status = 'disconnected';
+                state.qrDataUrl = null;
+                state.phoneNumber = null;
+                state.lastError = state.manualDisconnect ? null : 'Sessão desconectada no aparelho. Gere um novo QR Code.';
+                log(`Tenant ${tenantId} logged out (${reasonMsg})`);
+
+                try {
+                    fs.rmSync(sessionDir, { recursive: true, force: true });
+                } catch {
+                    // Ignore cleanup error
+                }
+
+                await postToLaravelWebhook(state, {
+                    event: 'bridge_disconnected',
+                    reason: reasonMsg,
+                });
+                return;
+            }
+
+            state.status = 'connecting';
+            state.lastError = `Reconectando (${reasonMsg})...`;
+            state.reconnectAttempts += 1;
+            const delayMs = Math.min(30_000, 2000 * Math.pow(2, Math.min(state.reconnectAttempts - 1, 4)));
+            log(`Tenant ${tenantId} disconnected (${reasonMsg}); retrying in ${delayMs}ms`, 'WARN');
+
+            state.reconnectTimer = setTimeout(() => {
+                startSession(tenantId).catch((err) => {
+                    state.status = 'disconnected';
+                    state.lastError = err.message;
+                    log(`Reconnect failed for tenant ${tenantId}: ${err.message}`, 'ERROR');
+                });
+            }, delayMs);
+        }
+    });
+
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify' || !Array.isArray(messages)) return;
+
+        for (const msg of messages) {
+            try {
+                const remoteJid = String(msg?.key?.remoteJid || '');
+                if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') {
+                    continue;
+                }
+
+                const messageId = String(msg?.key?.id || '');
+                const msgTs = Number(msg?.messageTimestamp || 0);
+                if (msgTs > 0 && Math.floor(Date.now() / 1000) - msgTs > MAX_MESSAGE_AGE_SECONDS) {
+                    continue;
+                }
+
+                // Prefer real phone JID when Baileys provides remoteJidAlt for @lid contacts
+                const effectiveJid = String(msg?.key?.remoteJidAlt || remoteJid);
+                const phone = extractPhoneFromJid(effectiveJid) || extractPhoneFromJid(remoteJid);
+
+                if (msg.key.fromMe) {
+                    pruneSentIds(state);
+                    if (messageId && state.sentMessageIds.has(messageId)) {
+                        continue; // Bot's own message — ignore
+                    }
+
+                    // Manual reply sent by store staff from the WhatsApp phone -> pause AI
+                    await postToLaravelWebhook(state, {
+                        event: 'human_takeover',
+                        phone,
+                        remote_jid: remoteJid,
+                        message_id: messageId,
+                        customer_name: msg.pushName || null,
+                    });
+                    continue;
+                }
+
+                const unwrapped = msg.message?.ephemeralMessage?.message
+                    || msg.message?.viewOnceMessage?.message
+                    || msg.message?.viewOnceMessageV2?.message
+                    || msg.message;
+
+                if (!unwrapped) continue;
+
+                const text = extractInboundText(unwrapped).trim();
+                const audioMsg = unwrapped.audioMessage || null;
+                const imageMsg = unwrapped.imageMessage || null;
+
+                let mediaType = null;
+                let mediaBase64 = null;
+                let mediaMimeType = null;
+
+                if (audioMsg) {
+                    mediaType = 'audio';
+                    mediaMimeType = audioMsg.mimetype || 'audio/ogg';
+                    try {
+                        const buf = await downloadMediaMessage(msg, 'buffer', {}, {
+                            logger: silentLogger,
+                            reuploadRequest: sock.updateMediaMessage,
+                        });
+                        if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_MEDIA_BYTES) {
+                            mediaBase64 = buf.toString('base64');
+                        }
+                    } catch (dlErr) {
+                        log(`Audio download failed for tenant ${tenantId}: ${dlErr.message}`, 'WARN');
+                    }
+                } else if (imageMsg && !text) {
+                    mediaType = 'image';
+                    mediaMimeType = imageMsg.mimetype || 'image/jpeg';
+                }
+
+                if (!text && !mediaType) {
+                    continue;
+                }
+
+                await postToLaravelWebhook(state, {
+                    event: 'inbound_message',
+                    channel: 'whatsapp',
+                    phone,
+                    remote_jid: remoteJid,
+                    message_id: messageId,
+                    customer_name: msg.pushName || 'Cliente WhatsApp',
+                    message: text,
+                    media_type: mediaType,
+                    media_base64: mediaBase64,
+                    media_mime_type: mediaMimeType,
+                });
+            } catch (msgErr) {
+                log(`Error processing inbound message for ${tenantId}: ${msgErr.message}`, 'ERROR');
+            }
+        }
+    });
+
+    return state;
+}
+
+async function disconnectSession(tenantId) {
+    const state = sessions.get(tenantId);
+    const sessionDir = getSessionDir(tenantId);
+
+    if (state) {
+        state.manualDisconnect = true;
+        if (state.reconnectTimer) {
+            clearTimeout(state.reconnectTimer);
+            state.reconnectTimer = null;
+        }
+        if (state.sock) {
+            try {
+                await state.sock.logout();
+            } catch {
+                try {
+                    state.sock.end();
+                } catch {
+                    // Ignore close error
+                }
+            }
+            state.sock = null;
+        }
+        state.status = 'disconnected';
+        state.qrDataUrl = null;
+        state.qrUpdatedAt = null;
+        state.phoneNumber = null;
+        state.lastError = null;
+    }
+
+    try {
+        fs.rmSync(sessionDir, { recursive: true, force: true });
+    } catch {
+        // Ignore cleanup failure
+    }
+}
+
+async function resolveTargetJid(sock, phone, explicitJid) {
+    if (explicitJid && String(explicitJid).includes('@')) {
+        return String(explicitJid);
+    }
+
+    const digits = String(phone || '').replace(/\D+/g, '');
+    if (!digits) {
+        throw new Error('Número de telefone inválido para envio.');
+    }
+
+    // Check exact registration on WhatsApp (handles Brazilian 9th-digit variation cleanly)
+    const candidates = [digits];
+    if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
+        candidates.push(digits.slice(0, 4) + digits.slice(5));
+    } else if (digits.startsWith('55') && digits.length === 12) {
+        candidates.push(digits.slice(0, 4) + '9' + digits.slice(4));
+    }
+
+    for (const candidate of candidates) {
+        try {
+            const results = await sock.onWhatsApp(`${candidate}@s.whatsapp.net`);
+            if (Array.isArray(results) && results[0]?.exists && results[0]?.jid) {
+                return results[0].jid;
+            }
+        } catch {
+            // Fall through to standard JID
+        }
+    }
+
+    return `${digits}@s.whatsapp.net`;
+}
+
+async function sendMessagesForTenant(tenantId, { phone, jid, text, messages }) {
+    const state = sessions.get(tenantId);
+    if (!state || !state.sock || state.status !== 'connected') {
+        throw new Error('WhatsApp não está conectado para esta loja.');
+    }
+
+    const list = Array.isArray(messages) && messages.length > 0
+        ? messages.map((m) => String(m || '').trim()).filter(Boolean)
+        : (text ? [String(text).trim()] : []);
+
+    if (list.length === 0) {
+        throw new Error('Mensagem vazia.');
+    }
+
+    const targetJid = await resolveTargetJid(state.sock, phone, jid);
+    const messageIds = [];
+
+    for (let i = 0; i < list.length; i += 1) {
+        try {
+            await state.sock.sendPresenceUpdate('composing', targetJid);
+        } catch {
+            // Presence update is optional
+        }
+
+        if (i > 0) {
+            await new Promise((r) => setTimeout(r, 700));
+        }
+
+        const sent = await state.sock.sendMessage(targetJid, { text: list[i] });
+        const sentId = sent?.key?.id || null;
+        if (sentId) {
+            recordSentId(state, sentId);
+            messageIds.push(sentId);
+        }
+    }
+
+    try {
+        await state.sock.sendPresenceUpdate('paused', targetJid);
+    } catch {
+        // Optional
+    }
+
+    return { ok: true, jid: targetJid, message_ids: messageIds };
+}
+
+function serializeState(state) {
+    if (!state) {
+        return {
+            status: 'disconnected',
+            connected: false,
+            phone_number: null,
+            qr_data_url: null,
+            qr_updated_at: null,
+            last_error: null,
+        };
+    }
+
+    return {
+        status: state.status,
+        connected: state.status === 'connected',
+        phone_number: state.phoneNumber,
+        qr_data_url: state.qrDataUrl,
+        qr_updated_at: state.qrUpdatedAt,
+        last_error: state.lastError,
+    };
+}
+
+function readJsonBody(req) {
+    return new Promise((resolve, reject) => {
+        const chunks = [];
+        let size = 0;
+        req.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > MAX_BODY_BYTES) {
+                reject(new Error('Payload too large'));
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on('end', () => {
+            if (chunks.length === 0) {
+                resolve({});
+                return;
+            }
+            try {
+                resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+            } catch {
+                reject(new Error('Invalid JSON body'));
+            }
+        });
+        req.on('error', reject);
+    });
+}
+
+function sendJson(res, statusCode, payload) {
+    const body = JSON.stringify(payload);
+    res.writeHead(statusCode, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+    });
+    res.end(body);
+}
+
+const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+    const pathname = url.pathname;
+
+    if (req.method === 'GET' && pathname === '/health') {
+        return sendJson(res, 200, {
+            ok: true,
+            active_sessions: sessions.size,
+            connected_sessions: Array.from(sessions.values()).filter((s) => s.status === 'connected').length,
+        });
+    }
+
+    if (!timingSafeSecretMatch(req.headers['x-bridge-secret'])) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+    }
+
+    const match = pathname.match(/^\/sessions\/([^/]+)\/(connect|status|disconnect|send)$/);
+    if (!match) {
+        return sendJson(res, 404, { ok: false, error: 'Not found' });
+    }
+
+    const tenantId = sanitizeTenantId(decodeURIComponent(match[1]));
+    const action = match[2];
+    if (!tenantId) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid tenant id' });
+    }
+
+    try {
+        if (action === 'status' && req.method === 'GET') {
+            return sendJson(res, 200, { ok: true, ...serializeState(sessions.get(tenantId)) });
+        }
+
+        if (action === 'connect' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            const state = await startSession(tenantId, {
+                tenantSlug: body.tenant_slug || null,
+                webhookUrl: body.webhook_url || null,
+            });
+
+            // Wait briefly (up to 4.5s) for QR code or immediate reconnect so first UI response already shows it
+            const deadline = Date.now() + 4500;
+            while (state.status === 'connecting' && !state.qrDataUrl && Date.now() < deadline) {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+
+            return sendJson(res, 200, { ok: true, ...serializeState(state) });
+        }
+
+        if (action === 'disconnect' && req.method === 'POST') {
+            await disconnectSession(tenantId);
+            return sendJson(res, 200, { ok: true, ...serializeState(sessions.get(tenantId)) });
+        }
+
+        if (action === 'send' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            const result = await sendMessagesForTenant(tenantId, body);
+            return sendJson(res, 200, result);
+        }
+
+        return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+    } catch (err) {
+        log(`Request error [${action}] for tenant ${tenantId}: ${err.message}`, 'ERROR');
+        return sendJson(res, 500, { ok: false, error: err.message });
+    }
+});
+
+async function restorePersistedSessions() {
+    try {
+        const entries = fs.readdirSync(SESSIONS_ROOT, { withFileTypes: true });
+        for (const entry of entries) {
+            if (!entry.isDirectory()) continue;
+            const tenantId = sanitizeTenantId(entry.name);
+            if (!tenantId) continue;
+            const credsPath = path.join(SESSIONS_ROOT, tenantId, 'creds.json');
+            if (!fs.existsSync(credsPath)) continue;
+
+            const meta = readMeta(tenantId);
+            log(`Restoring persisted WhatsApp session for tenant ${tenantId}...`);
+            startSession(tenantId, {
+                tenantSlug: meta.tenant_slug || null,
+                webhookUrl: meta.webhook_url || null,
+            }).catch((err) => {
+                log(`Failed to restore session ${tenantId}: ${err.message}`, 'ERROR');
+            });
+        }
+    } catch (err) {
+        log(`Error scanning persisted sessions: ${err.message}`, 'WARN');
+    }
+}
+
+server.listen(PORT, HOST, () => {
+    log(`WhatsApp QR Bridge listening on http://${HOST}:${PORT}`);
+    if (!SECRET) {
+        log('WARNING: WHATSAPP_BRIDGE_SECRET is empty — all protected endpoints will return 401!', 'WARN');
+    }
+    restorePersistedSessions();
+});

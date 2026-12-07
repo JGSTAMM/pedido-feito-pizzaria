@@ -15,6 +15,7 @@ use App\Http\Controllers\LandingController;
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\NeighborhoodController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PublicOrderPaymentController;
 use App\Http\Controllers\PartnerRestaurantController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProductController;
@@ -210,6 +211,9 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/settings/branding', [SettingsController::class, 'updateBranding']);
             Route::post('/settings/integrations', [SettingsController::class, 'updateIntegrations']);
             Route::post('/settings/integrations/test', [SettingsController::class, 'testIntegration'])->name('settings.integrations.test');
+            Route::get('/settings/whatsapp/status', [SettingsController::class, 'whatsappBridgeStatus'])->name('settings.whatsapp.status');
+            Route::post('/settings/whatsapp/connect', [SettingsController::class, 'connectWhatsAppBridge'])->name('settings.whatsapp.connect');
+            Route::post('/settings/whatsapp/disconnect', [SettingsController::class, 'disconnectWhatsAppBridge'])->name('settings.whatsapp.disconnect');
             Route::post('/settings/printers', [SettingsController::class, 'storePrinter']);
             Route::put('/settings/printers/{printer}', [SettingsController::class, 'updatePrinter']);
             Route::delete('/settings/printers/{printer}', [SettingsController::class, 'destroyPrinter']);
@@ -305,4 +309,10 @@ Route::prefix('{storeSlug}')
         Route::get('/cart', [CustomerMenuController::class, 'cartBySlug'])->name('customer-menu.slug.cart');
         Route::get('/store-profile', [CustomerMenuController::class, 'storeProfileBySlug'])->name('customer-menu.slug.store-profile');
         Route::get('/order/{order}/status', [CustomerMenuController::class, 'statusBySlug'])->name('customer-menu.slug.status');
+        Route::get('/pagar/{order}', [PublicOrderPaymentController::class, 'show'])->name('public.order.pay');
+        Route::middleware('signed')->group(function () {
+            Route::get('/pagar/{order}/status', [PublicOrderPaymentController::class, 'status'])->name('public.order.pay.status');
+            Route::post('/pagar/{order}/pix', [PublicOrderPaymentController::class, 'generatePix'])->name('public.order.pay.pix');
+            Route::post('/pagar/{order}/card-link', [PublicOrderPaymentController::class, 'createCardLink'])->name('public.order.pay.card');
+        });
     });

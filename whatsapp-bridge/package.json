@@ -1,0 +1,15 @@
+{
+  "name": "pedido-feito-whatsapp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local multi-tenant WhatsApp QR Code bridge for Pedido Feito 2.0 (Pixirica Tecnologias)",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.16",
+    "pino": "^9.5.0",
+    "qrcode": "^1.5.4"
+  }
+}
