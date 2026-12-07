@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import TabQualidade from './Components/TabQualidade';
+import TabClientesCsvModal from './Components/TabClientesCsvModal';
 
 function GlassPanel({ children, className = '' }) {
     return (
@@ -91,15 +93,18 @@ export default function Index({
     selectedDate = '',
     selectedDay = null,
     dailyHistory = [],
+    qualityStats = {},
+    customersDirectory = [],
 }) {
     const { url } = usePage();
+    const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
 
     const queryTab = useMemo(() => {
         try {
             const query = url.includes('?') ? url.split('?')[1] : '';
             const params = new URLSearchParams(query);
             const t = params.get('tab');
-            if (t && ['vendas', 'cmv', 'clientes', 'produtos'].includes(t)) {
+            if (t && ['vendas', 'cmv', 'clientes', 'produtos', 'qualidade'].includes(t)) {
                 return t;
             }
         } catch {
@@ -267,6 +272,7 @@ export default function Index({
                             { key: 'vendas', label: 'Diário & Vendas' },
                             { key: 'cmv', label: 'Calculadora de CMV' },
                             { key: 'clientes', label: 'Clientes & Retenção' },
+                            { key: 'qualidade', label: 'Qualidade ⭐' },
                             { key: 'produtos', label: 'Produtos' },
                         ].map((tab) => (
                             <button
@@ -758,10 +764,96 @@ export default function Index({
                     )}
 
                     {activeTab === 'clientes' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
-                            <StatBox icon="person_add" label="Novos Clientes (1 pedido)" value={stats.new_customers ?? 0} color="text-blue-500" />
-                            <StatBox icon="favorite" label="Clientes Recorrentes (2+ pedidos)" value={stats.recurring_customers ?? 0} color="text-emerald-500" />
+                        <div className="space-y-6">
+                            <div className="flex flex-wrap items-center justify-between gap-4">
+                                <div>
+                                    <h2 className="text-lg font-bold text-white">Clientes &amp; Base de Contatos</h2>
+                                    <p className="text-xs text-text-muted">Importe clientes via planilha CSV sem spam (disparos ativam após conversa) ou exporte sua base atual.</p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <a
+                                        href="/reports/customers/csv-export"
+                                        className="h-9 px-3.5 rounded-xl bg-surface border border-border-subtle text-xs font-bold text-white hover:bg-surface-hover inline-flex items-center gap-1.5"
+                                    >
+                                        <span className="material-symbols-outlined text-[16px]">download</span>
+                                        Exportar CSV
+                                    </a>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsCsvModalOpen(true)}
+                                        className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <span className="material-symbols-outlined text-[16px]">upload_file</span>
+                                        + Adicionar Clientes (CSV)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+                                <StatBox icon="person_add" label="Novos Clientes (1 pedido)" value={stats.new_customers ?? 0} color="text-blue-500" />
+                                <StatBox icon="favorite" label="Clientes Recorrentes (2+ pedidos)" value={stats.recurring_customers ?? 0} color="text-emerald-500" />
+                            </div>
+
+                            <div className="bg-surface border border-border-subtle rounded-2xl overflow-hidden">
+                                <div className="px-5 py-3 border-b border-border-subtle flex items-center justify-between">
+                                    <h3 className="text-xs font-bold text-white uppercase tracking-wider">Base de Clientes ({customersDirectory.length})</h3>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-xs border-collapse">
+                                        <thead>
+                                            <tr className="border-b border-border-subtle bg-white/5 text-[10px] uppercase text-text-muted">
+                                                <th className="p-3">Cliente</th>
+                                                <th className="p-3">Telefone</th>
+                                                <th className="p-3">Pedidos</th>
+                                                <th className="p-3">Cashback / Pontos</th>
+                                                <th className="p-3">Permissões</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border-subtle">
+                                            {customersDirectory.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={5} className="p-6 text-center text-text-muted">
+                                                        Nenhum cliente cadastrado ainda. Clique em "+ Adicionar Clientes (CSV)" para importar sua base.
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                customersDirectory.map((c) => (
+                                                    <tr key={c.id} className="hover:bg-white/[0.02]">
+                                                        <td className="p-3 font-semibold text-white">
+                                                            {c.name}
+                                                            {c.imported_from_csv && (
+                                                                <span className="ml-2 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 text-[9px] font-bold">CSV</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="p-3 font-mono text-text-muted">{c.phone}</td>
+                                                        <td className="p-3 font-mono text-white">{c.orders_count}</td>
+                                                        <td className="p-3 font-mono text-emerald-400">
+                                                            {formatBRL(c.cashback_brl)} · {c.points_balance} pts
+                                                        </td>
+                                                        <td className="p-3">
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${c.allow_ai_reply ? 'bg-emerald-500/15 text-emerald-400' : 'bg-white/5 text-text-muted'}`}>
+                                                                    {c.allow_ai_reply ? 'IA Ativa' : 'IA Pausada'}
+                                                                </span>
+                                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${c.allow_marketing_dispatch ? 'bg-blue-500/15 text-blue-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                                                                    {c.allow_marketing_dispatch ? 'Opt-in Disparos' : 'Aguardando Interação'}
+                                                                </span>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <TabClientesCsvModal isOpen={isCsvModalOpen} onClose={() => setIsCsvModalOpen(false)} />
                         </div>
+                    )}
+
+                    {activeTab === 'qualidade' && (
+                        <TabQualidade qualityStats={qualityStats} />
                     )}
 
                     {activeTab === 'produtos' && (

@@ -40,6 +40,7 @@ export default function Index({
     campaignDispatches = [],
     loyalty = {},
     smartBroadcasts = {},
+    chatRecoveryStats = {},
     abandonedCartStats = {},
     paidTraffic = {},
     prospectorLeads = [],
@@ -63,6 +64,20 @@ export default function Index({
     const [isAdCampaignModalOpen, setIsAdCampaignModalOpen] = useState(false);
     const [isDirectDispatchOpen, setIsDirectDispatchOpen] = useState(false);
     const [sendingDirect, setSendingDirect] = useState(false);
+    const [smartRulesState, setSmartRulesState] = useState(smartBroadcasts.smart_rules || []);
+    const [savingSmartRules, setSavingSmartRules] = useState(false);
+    const smartStrategies = smartBroadcasts.strategies || [];
+
+    const handleSaveSmartRules = (runNow = false) => {
+        setSavingSmartRules(true);
+        router.post('/marketing/smart-rules', {
+            rules: smartRulesState,
+            run_now: runNow,
+        }, {
+            preserveScroll: true,
+            onFinish: () => setSavingSmartRules(false),
+        });
+    };
     const [directForm, setDirectForm] = useState({
         customer_name: '',
         phone: '',
@@ -330,8 +345,96 @@ export default function Index({
                         <div className="space-y-5">
                             <div>
                                 <h2 className="text-base font-bold text-text-main">Disparos Inteligentes Automatizados</h2>
-                                <p className="text-xs text-text-muted">Campanhas segmentadas que identificam clientes novos, recorrentes e inativos para incentivar recompra.</p>
+                                <p className="text-xs text-text-muted">Campanhas segmentadas com 5 níveis de incentivo, teto semanal de cupons e produtos com divulgação liberada ({smartBroadcasts.promo_products_count ?? 0}).</p>
                             </div>
+
+                            {/* 3 Campanhas Fixas Autônomas (Estilo Brendi) */}
+                            {smartRulesState.length > 0 && (
+                                <div className="space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="text-xs font-bold uppercase tracking-wider text-text-main">
+                                            Automações Inteligentes por Ciclo de Vida (3 Campanhas Fixas)
+                                        </h3>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={savingSmartRules}
+                                                onClick={() => handleSaveSmartRules(false)}
+                                                className="h-8 px-3 rounded-lg bg-surface border border-border-subtle text-xs font-bold text-text-main hover:bg-surface-hover cursor-pointer"
+                                            >
+                                                Salvar Regras
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={savingSmartRules}
+                                                onClick={() => handleSaveSmartRules(true)}
+                                                className="h-8 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 pf-keep-white text-white text-xs font-bold cursor-pointer"
+                                            >
+                                                Salvar &amp; Executar Agora
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                                        {smartRulesState.map((rule) => (
+                                            <div key={rule.key} className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div>
+                                                        <h4 className="text-sm font-bold text-text-main">{rule.title}</h4>
+                                                        <p className="text-[11px] text-text-muted mt-0.5">{rule.subtitle}</p>
+                                                    </div>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(rule.enabled)}
+                                                        onChange={(e) => setSmartRulesState((prev) => prev.map((r) => (r.key === rule.key ? { ...r, enabled: e.target.checked } : r)))}
+                                                        className="w-4 h-4 rounded text-purple-600 cursor-pointer shrink-0 mt-1"
+                                                        aria-label={`Ativar ${rule.title}`}
+                                                    />
+                                                </div>
+
+                                                <div className="space-y-2 text-xs">
+                                                    <div>
+                                                        <label className="text-[10px] font-bold uppercase text-text-muted block mb-1">Estratégia de Incentivo (1 a 5)</label>
+                                                        <select
+                                                            value={rule.strategy}
+                                                            onChange={(e) => setSmartRulesState((prev) => prev.map((r) => (r.key === rule.key ? { ...r, strategy: Number(e.target.value) } : r)))}
+                                                            className="w-full bg-surface-card border border-border-subtle rounded-lg px-2.5 py-1.5 text-text-main"
+                                                        >
+                                                            {smartStrategies.map((st) => (
+                                                                <option key={st.level} value={st.level}>
+                                                                    {st.level}. {st.name} ({st.label})
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        <div>
+                                                            <label className="text-[10px] font-bold uppercase text-text-muted block mb-1">Cupom</label>
+                                                            <input
+                                                                type="text"
+                                                                value={rule.coupon_code}
+                                                                onChange={(e) => setSmartRulesState((prev) => prev.map((r) => (r.key === rule.key ? { ...r, coupon_code: e.target.value.toUpperCase() } : r)))}
+                                                                className="w-full bg-surface-card border border-border-subtle rounded-lg px-2.5 py-1.5 text-text-main font-mono uppercase"
+                                                            />
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-[10px] font-bold uppercase text-text-muted block mb-1">Teto/Semana</label>
+                                                            <input
+                                                                type="number"
+                                                                min="1"
+                                                                max="1000"
+                                                                value={rule.weekly_limit}
+                                                                onChange={(e) => setSmartRulesState((prev) => prev.map((r) => (r.key === rule.key ? { ...r, weekly_limit: Number(e.target.value) } : r)))}
+                                                                className="w-full bg-surface-card border border-border-subtle rounded-lg px-2.5 py-1.5 text-text-main font-mono"
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Cards de Métricas */}
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -510,8 +613,28 @@ export default function Index({
                     {activeTab === 'recovery' && (
                         <div className="space-y-5">
                             <div>
-                                <h2 className="text-base font-bold text-text-main">Recuperador de Conversas & Carrinhos Abandonados</h2>
-                                <p className="text-xs text-text-muted">Acompanhe quem começou a pedir no cardápio mas não concluiu. Reative com 1 clique via WhatsApp.</p>
+                                <h2 className="text-base font-bold text-text-main">Recuperador de Conversas WhatsApp &amp; Carrinhos Abandonados</h2>
+                                <p className="text-xs text-text-muted">Acompanhe conversas paradas retomadas pela Maya (30 dias) e carrinhos abandonados do cardápio digital.</p>
+                            </div>
+
+                            {/* KPIs 30d do Recuperador de Conversas WhatsApp */}
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                <div className="bg-surface border border-border-subtle rounded-xl p-4">
+                                    <p className="text-[10px] uppercase font-bold text-text-muted">Conversas Retomadas (30d)</p>
+                                    <p className="text-xl font-black font-mono text-text-main mt-1">{chatRecoveryStats.resumed_30d ?? 0}</p>
+                                </div>
+                                <div className="bg-surface border border-border-subtle rounded-xl p-4">
+                                    <p className="text-[10px] uppercase font-bold text-text-muted">Conversas Recuperadas (30d)</p>
+                                    <p className="text-xl font-black font-mono text-emerald-500 mt-1">{chatRecoveryStats.recovered_30d ?? 0}</p>
+                                </div>
+                                <div className="bg-surface border border-border-subtle rounded-xl p-4">
+                                    <p className="text-[10px] uppercase font-bold text-text-muted">Receita das Retomadas</p>
+                                    <p className="text-xl font-black font-mono text-emerald-500 mt-1">{formatBRL(chatRecoveryStats.recovered_value_30d ?? 0)}</p>
+                                </div>
+                                <div className="bg-surface border border-border-subtle rounded-xl p-4">
+                                    <p className="text-[10px] uppercase font-bold text-text-muted">Conversão Conversas %</p>
+                                    <p className="text-xl font-black font-mono text-purple-500 mt-1">{chatRecoveryStats.conversion_rate_30d ?? 0}%</p>
+                                </div>
                             </div>
 
                             {/* Termômetro e Estatísticas */}

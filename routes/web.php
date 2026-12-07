@@ -112,6 +112,12 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/reports', [ReportController::class, 'index']);
         Route::post('/reports/cmv', [ReportController::class, 'saveCmv'])->name('reports.cmv.save');
         Route::get('/reports/export', [ReportController::class, 'export']);
+        Route::post('/reports/quality/story', [ReportController::class, 'generateReviewsStory'])->name('reports.quality.story');
+        Route::post('/reports/quality/{review}/resolve', [ReportController::class, 'markReviewResolved'])->name('reports.quality.resolve');
+        Route::get('/reports/customers/csv-template', [ReportController::class, 'downloadCustomersCsvTemplate'])->name('reports.customers.csv-template');
+        Route::get('/reports/customers/csv-export', [ReportController::class, 'exportCustomersCsv'])->name('reports.customers.csv-export');
+        Route::post('/reports/customers/csv-preview', [ReportController::class, 'previewCustomersCsv'])->name('reports.customers.csv-preview');
+        Route::post('/reports/customers/csv-import', [ReportController::class, 'commitCustomersCsv'])->name('reports.customers.csv-import');
 
         Route::get('/couriers', [CourierController::class, 'index'])->name('couriers.index');
         Route::post('/couriers', [CourierController::class, 'store'])->name('couriers.store');
@@ -119,6 +125,8 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/couriers/{courier}', [CourierController::class, 'destroy'])->name('couriers.destroy');
 
         Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
+        Route::post('/marketing/smart-rules', [MarketingController::class, 'saveSmartRules'])->name('marketing.smart-rules.save');
+        Route::post('/marketing/chat-recovery', [MarketingController::class, 'saveChatRecoverySettings'])->name('marketing.chat-recovery.save');
         Route::post('/marketing/campaigns', [MarketingController::class, 'storeCampaign'])->name('marketing.campaigns.store');
         Route::post('/marketing/campaigns/{campaign}/toggle', [MarketingController::class, 'toggleCampaign'])->name('marketing.campaigns.toggle');
         Route::post('/marketing/campaigns/{campaign}/dispatch', [MarketingController::class, 'triggerDispatch'])->name('marketing.campaigns.dispatch');
@@ -166,6 +174,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/attendance/block-contact', [AiAgentsController::class, 'blockContact'])->name('attendance.block-contact');
         Route::delete('/attendance/blocked-contacts/{blockedContact}', [AiAgentsController::class, 'unblockContact'])->name('attendance.unblock-contact');
         Route::post('/attendance/recovery-coupon', [AiAgentsController::class, 'updateRecoveryCoupon'])->name('attendance.recovery-coupon');
+        Route::post('/attendance/customers/{customer}/flags', [AiAgentsController::class, 'toggleCustomerFlags'])->name('attendance.customers.flags');
+        Route::post('/attendance/automations', [AiAgentsController::class, 'saveAttendanceAutomations'])->name('attendance.automations.save');
 
         Route::get('/cash-register', [CashRegisterController::class, 'index']);
         Route::post('/cash-register/open', [CashRegisterController::class, 'open']);
@@ -185,6 +195,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/products/remove-category-discounts', [ProductController::class, 'removeCategoryDiscounts'])->name('products.remove-category-discounts');
         Route::put('/products/{product}', [ProductController::class, 'update']);
         Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus']);
+        Route::patch('/products/{product}/toggle-promotion', [ProductController::class, 'togglePromotion'])->name('products.toggle-promotion');
         Route::delete('/products/{product}', [ProductController::class, 'destroy']);
 
         Route::get('/flavors', [FlavorController::class, 'index'])->name('flavors');

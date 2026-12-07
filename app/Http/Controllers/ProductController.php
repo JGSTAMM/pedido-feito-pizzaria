@@ -33,6 +33,7 @@ class ProductController extends Controller
             'promotional_price' => 'nullable|numeric|min:0',
             'is_active_delivery' => 'boolean',
             'is_active_pos' => 'boolean',
+            'allow_promotion' => 'nullable|boolean',
             'show_on_digital_menu' => 'boolean',
             'variations' => 'nullable|array',
             'variations.*.name' => 'required|string|max:255',
@@ -60,6 +61,7 @@ class ProductController extends Controller
             'promotional_price' => 'nullable|numeric|min:0',
             'is_active_delivery' => 'boolean',
             'is_active_pos' => 'boolean',
+            'allow_promotion' => 'nullable|boolean',
             'show_on_digital_menu' => 'boolean',
             'variations' => 'nullable|array',
             'variations.*.name' => 'required|string|max:255',
@@ -101,6 +103,17 @@ class ProductController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Status do produto alterado com sucesso.');
+    }
+
+    public function togglePromotion(Product $product)
+    {
+        $next = ! (bool) ($product->allow_promotion ?? true);
+        $product->update(['allow_promotion' => $next]);
+
+        return redirect()->back()->with(
+            'success',
+            $next ? "Produto '{$product->name}' liberado para divulgação automática." : "Produto '{$product->name}' ocultado das divulgações automáticas."
+        );
     }
 
     public function toggleCategoryStatus(Request $request)

@@ -10,6 +10,8 @@ use App\Models\AgentChatMessage;
 use App\Models\AiPendingAction;
 use App\Models\BlockedContact;
 use App\Models\Coupon;
+use App\Models\Customer;
+use App\Models\Order;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
 use App\Models\TrialLead;
@@ -1228,6 +1230,8 @@ class AiAgentsController extends Controller
 
         $coexy = $this->dispatchService->resolveCoexyCredentials($settings);
         $metaAds = app(MetaAdsService::class);
+        $contacts = Customer::orderByDesc('orders_count')->orderBy('name')->limit(150)->get(['id', 'name', 'phone', 'orders_count', 'allow_ai_reply', 'allow_marketing_dispatch', 'imported_from_csv']);
+        $couponsList = Coupon::where('is_active', true)->orderBy('code')->get(['id', 'code', 'discount_type', 'discount_value']);
 
         return Inertia::render('Attendance/Index', [
             'tab' => $tab,
@@ -1237,6 +1241,24 @@ class AiAgentsController extends Controller
             'recoveredValue' => $recoveredValue,
             'blockedContacts' => $blockedContacts,
             'conversations' => $conversations,
+            'contacts' => $contacts,
+            'couponsList' => $couponsList,
+            'reviewSettings' => [
+                'review_enabled' => (bool) ($settings->review_enabled ?? false),
+                'review_frequency' => $settings->review_frequency ?: 'balanced',
+                'review_delay_minutes' => (int) ($settings->review_delay_minutes ?: 45),
+                'review_skip_when_closed' => (bool) ($settings->review_skip_when_closed ?? true),
+                'review_ai_reply_policy' => $settings->review_ai_reply_policy ?: 'all',
+                'review_message_format' => $settings->review_message_format ?: 'auto',
+                'google_maps_place_url' => $settings->google_maps_place_url ?: '',
+            ],
+            'chatRecoverySettings' => [
+                'chat_recovery_enabled' => (bool) ($settings->chat_recovery_enabled ?? false),
+                'chat_recovery_delay_minutes' => (int) ($settings->chat_recovery_delay_minutes ?: 30),
+                'chat_recovery_coupon_id' => $settings->chat_recovery_coupon_id,
+                'chat_recovery_weekly_limit' => (int) ($settings->chat_recovery_weekly_limit ?: 50),
+                'chat_recovery_skip_when_closed' => (bool) ($settings->chat_recovery_skip_when_closed ?? true),
+            ],
             'whatsappConfig' => [
                 'enabled' => (bool) ($settings->whatsapp_ai_enabled ?? true),
                 'agent_name' => $settings->whatsapp_ai_agent_name ?: 'Maya',
@@ -1312,5 +1334,49 @@ class AiAgentsController extends Controller
         );
 
         return response()->json(['success' => true, 'coupon' => $coupon]);
+    }
+
+    public function toggleCustomerFlags(Request $request, Customer $customer): JsonResponse
+    {
+        $activeTenantId = app(TenantContext::class)->id();
+        if ($activeTenantId !== null && (string) $customer->saas_tenant_id !== (string) $activeTenantId) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'allow_ai_reply' => ['nullable', 'boolean'],
+            'allow_marketing_dispatch' => ['nullable', 'boolean'],
+        ]);
+
+        $customer->update($validated);
+
+        return response()->json(['success' => true, 'customer' => $customer->fresh()]);
+    }
+
+    public function saveAttendanceAutomations(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'review_enabled' => ['nullable', 'boolean'],
+            'review_frequency' => ['nullable', 'string', 'in:low,balanced,high'],
+            'review_delay_minutes' => ['nullable', 'integer', 'min:5', 'max:720'],
+            'review_skip_when_closed' => ['nullable', 'boolean'],
+            'review_ai_reply_policy' => ['nullable', 'string', 'in:all,positive_only,none'],
+            'review_message_format' => ['nullable', 'string', 'in:auto,text,buttons,external_link'],
+            'google_maps_place_url' => ['nullable', 'string', 'max:1000'],
+            'chat_recovery_enabled' => ['nullable', 'boolean'],
+            'chat_recovery_delay_minutes' => ['nullable', 'integer', 'in:10,30,60'],
+            'chat_recovery_coupon_id' => ['nullable', 'uuid', 'exists:coupons,id'],
+            'chat_recovery_weekly_limit' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            'chat_recovery_skip_when_closed' => ['nullable', 'boolean'],
+        ]);
+
+        $settings = StoreSetting::current();
+        $settings->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Automações de Avaliações e Recuperação salvas com sucesso!',
+            'settings' => $settings->fresh(),
+        ]);
     }
 }

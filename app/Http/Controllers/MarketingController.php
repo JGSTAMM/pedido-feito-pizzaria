@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AbandonedCart;
 use App\Models\AdCampaign;
+use App\Models\AiConversation;
 use App\Models\CampaignDispatch;
 use App\Models\Coupon;
 use App\Models\Customer;
@@ -16,6 +17,7 @@ use App\Services\BannerGeneratorService;
 use App\Services\LeadProspectorService;
 use App\Services\LoyaltyService;
 use App\Services\MetaAdsService;
+use App\Services\SmartDispatchRulesService;
 use App\Services\WhatsAppDispatchService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -119,8 +121,26 @@ class MarketingController extends Controller
         $abandonedAmount = (float) AbandonedCart::where('status', 'abandoned')->sum('total_amount');
 
         $paidOrdersCount = Order::whereNotNull('paid_at')->count();
-        $topProducts = Product::where('is_active_delivery', true)->limit(4)->get(['id', 'name', 'price', 'promotional_price', 'category', 'image']);
+        $topProducts = Product::where('is_active_delivery', true)->limit(4)->get(['id', 'name', 'price', 'promotional_price', 'category', 'image', 'allow_promotion']);
         $isHq = app(TenantContext::class)->isHq();
+
+        $smartRulesService = app(SmartDispatchRulesService::class);
+        $smartRules = $smartRulesService->resolveRules($settings);
+        $resumed30d = AiConversation::whereNotNull('recovery_sent_at')
+            ->where('recovery_sent_at', '>=', now()->subDays(30))
+            ->get();
+        $recoveredConvOrders = Order::whereIn('id', $resumed30d->pluck('last_order_id')->filter()->all())->get();
+        $chatRecoveryStats = [
+            'enabled' => (bool) ($settings->chat_recovery_enabled ?? false),
+            'delay_minutes' => (int) ($settings->chat_recovery_delay_minutes ?: 30),
+            'coupon_id' => $settings->chat_recovery_coupon_id,
+            'weekly_limit' => (int) ($settings->chat_recovery_weekly_limit ?: 50),
+            'skip_when_closed' => (bool) ($settings->chat_recovery_skip_when_closed ?? true),
+            'resumed_30d' => $resumed30d->count(),
+            'recovered_30d' => $recoveredConvOrders->count(),
+            'recovered_value_30d' => round((float) $recoveredConvOrders->sum('total_amount'), 2),
+            'conversion_rate_30d' => $resumed30d->count() > 0 ? round(($recoveredConvOrders->count() / $resumed30d->count()) * 100, 1) : 0.0,
+        ];
 
         $prospectorLeads = $isHq
             ? TrialLead::orderByDesc('created_at')->limit(120)->get()->map(fn (TrialLead $l) => [
@@ -176,7 +196,11 @@ class MarketingController extends Controller
                 'coupon_orders_count' => $totalOrdersWithCoupon,
                 'inactive_customers' => $inactiveCustomers,
                 'campaigns' => $campaigns,
+                'smart_rules' => array_values($smartRules),
+                'strategies' => array_values(SmartDispatchRulesService::STRATEGIES),
+                'promo_products_count' => Product::where('is_active_delivery', true)->where('allow_promotion', true)->count(),
             ],
+            'chatRecoveryStats' => $chatRecoveryStats,
             'abandonedCartStats' => [
                 'abandoned_count' => $abandonedCount,
                 'recovered_count' => $recoveredCount,
@@ -762,5 +786,61 @@ class MarketingController extends Controller
             'success' => true,
             'image_url' => $imageUrl,
         ]);
+    }
+
+    public function saveSmartRules(Request $request, SmartDispatchRulesService $rulesService)
+    {
+        $validated = $request->validate([
+            'rules' => ['required', 'array'],
+            'rules.*.key' => ['required', 'string', 'in:new_customers,frequency_boost,winback_90d'],
+            'rules.*.enabled' => ['required', 'boolean'],
+            'rules.*.strategy' => ['required', 'integer', 'min:1', 'max:5'],
+            'rules.*.coupon_code' => ['required', 'string', 'max:30'],
+            'rules.*.weekly_limit' => ['required', 'integer', 'min:1', 'max:1000'],
+            'rules.*.min_order_amount' => ['nullable', 'numeric', 'min:0'],
+            'run_now' => ['nullable', 'boolean'],
+        ]);
+
+        $settings = StoreSetting::current();
+        $existing = $rulesService->resolveRules($settings);
+        foreach ($validated['rules'] as $item) {
+            $key = $item['key'];
+            $existing[$key] = array_merge($existing[$key] ?? [], [
+                'enabled' => (bool) $item['enabled'],
+                'strategy' => (int) $item['strategy'],
+                'coupon_code' => strtoupper(trim((string) $item['coupon_code'])),
+                'weekly_limit' => (int) $item['weekly_limit'],
+                'min_order_amount' => (float) ($item['min_order_amount'] ?? 40),
+            ]);
+        }
+
+        $settings->update(['smart_dispatch_rules' => $existing]);
+
+        $dispatched = 0;
+        if ($request->boolean('run_now')) {
+            $dispatched = $rulesService->runSmartBroadcastsForCurrentTenant($settings->fresh(), true);
+        }
+
+        return redirect()->back()->with(
+            'success',
+            $request->boolean('run_now')
+                ? "Disparos inteligentes salvos e executados ({$dispatched} envio(s))."
+                : 'Regras dos Disparos Inteligentes salvas com sucesso!'
+        );
+    }
+
+    public function saveChatRecoverySettings(Request $request)
+    {
+        $validated = $request->validate([
+            'chat_recovery_enabled' => ['required', 'boolean'],
+            'chat_recovery_delay_minutes' => ['required', 'integer', 'in:10,30,60'],
+            'chat_recovery_coupon_id' => ['nullable', 'uuid', 'exists:coupons,id'],
+            'chat_recovery_weekly_limit' => ['required', 'integer', 'min:1', 'max:1000'],
+            'chat_recovery_skip_when_closed' => ['required', 'boolean'],
+        ]);
+
+        StoreSetting::current()->update($validated);
+
+        return redirect()->back()->with('success', 'Configurações do Recuperador de Conversas salvas com sucesso!');
     }
 }

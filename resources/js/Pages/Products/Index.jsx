@@ -41,6 +41,7 @@ export default function Index({ products = [], categoryStatuses = {} }) {
         description: '',
         is_active_delivery: true,
         is_active_pos: true,
+        allow_promotion: true,
         variations: [],
         image: null,
         clear_image: false,
@@ -79,6 +80,7 @@ export default function Index({ products = [], categoryStatuses = {} }) {
             description: product.description || '',
             is_active_delivery: Boolean(product.is_active_delivery ?? true),
             is_active_pos: Boolean(product.is_active_pos ?? true),
+            allow_promotion: Boolean(product.allow_promotion ?? true),
             variations: Array.isArray(product.variations) ? product.variations : [],
             image: null,
             clear_image: false,
@@ -139,6 +141,7 @@ export default function Index({ products = [], categoryStatuses = {} }) {
             description: data.description,
             is_active_delivery: data.is_active_delivery,
             is_active_pos: data.is_active_pos,
+            allow_promotion: Boolean(data.allow_promotion ?? true),
             variations: data.variations,
             image: data.image,
             clear_image: data.clear_image,
@@ -509,7 +512,7 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                         </div>
                     </div>
 
-                    <div className="flex gap-6 p-3 rounded-xl border border-border-subtle bg-surface">
+                    <div className="flex flex-wrap gap-5 p-3 rounded-xl border border-border-subtle bg-surface">
                         <label className="flex items-center gap-2 cursor-pointer text-xs text-text-main">
                             <input
                                 type="checkbox"
@@ -527,6 +530,15 @@ export default function Index({ products = [], categoryStatuses = {} }) {
                                 className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
                             />
                             Ativo para Balcão / Salão
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-xs text-text-main">
+                            <input
+                                type="checkbox"
+                                checked={Boolean(data.allow_promotion ?? true)}
+                                onChange={(e) => setData('allow_promotion', e.target.checked)}
+                                className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
+                            />
+                            Permitir divulgação (Disparos IA &amp; Ads)
                         </label>
                     </div>
 

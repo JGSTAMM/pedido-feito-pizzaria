@@ -25,14 +25,22 @@ class Customer extends Model
         'total_spent',
         'last_order_at',
         'orders_count',
+        'allow_ai_reply',
+        'allow_marketing_dispatch',
+        'imported_from_csv',
+        'last_review_requested_at',
     ];
 
     protected $casts = [
         'last_order_at' => 'datetime',
+        'last_review_requested_at' => 'datetime',
         'cashback_balance' => 'integer',
         'points_balance' => 'integer',
         'total_spent' => 'integer',
         'orders_count' => 'integer',
+        'allow_ai_reply' => 'boolean',
+        'allow_marketing_dispatch' => 'boolean',
+        'imported_from_csv' => 'boolean',
     ];
 
     public function orders()

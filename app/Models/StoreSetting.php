@@ -112,6 +112,18 @@ class StoreSetting extends Model
         'smtp_encryption',
         'mail_from_address',
         'mail_from_name',
+        'review_enabled',
+        'review_frequency',
+        'review_delay_minutes',
+        'review_skip_when_closed',
+        'review_ai_reply_policy',
+        'review_message_format',
+        'chat_recovery_enabled',
+        'chat_recovery_delay_minutes',
+        'chat_recovery_coupon_id',
+        'chat_recovery_weekly_limit',
+        'chat_recovery_skip_when_closed',
+        'smart_dispatch_rules',
     ];
 
     protected $hidden = [
@@ -174,6 +186,14 @@ class StoreSetting extends Model
         'meta_available_assets' => 'array',
         'google_business_connected_at' => 'datetime',
         'google_business_available_locations' => 'array',
+        'review_enabled' => 'boolean',
+        'review_delay_minutes' => 'integer',
+        'review_skip_when_closed' => 'boolean',
+        'chat_recovery_enabled' => 'boolean',
+        'chat_recovery_delay_minutes' => 'integer',
+        'chat_recovery_weekly_limit' => 'integer',
+        'chat_recovery_skip_when_closed' => 'boolean',
+        'smart_dispatch_rules' => 'array',
     ];
 
     protected $appends = ['logo_url', 'cover_url'];

@@ -11,7 +11,9 @@ use App\Services\IfoodIntegrationService;
 use App\Services\IntegrationOAuthService;
 use App\Services\MetaAdsService;
 use App\Services\MetaSocialPublishService;
+use App\Services\OrderReviewService;
 use App\Services\SaasBillingService;
+use App\Services\SmartDispatchRulesService;
 use App\Services\WhatsAppDispatchService;
 use App\Support\TenantContext;
 use Illuminate\Console\Command;
@@ -191,6 +193,23 @@ class RunStoreAutomationsCommand extends Command
         if (! $isHq && $ifoodService->isConfigured($settings)) {
             $pollResult = $ifoodService->pollAndProcessEvents($settings);
             $ifoodImported = (int) ($pollResult['orders_imported'] ?? 0);
+        }
+
+        // 6. Onda 1 Retention Automations: Stalled chat recovery, Smart broadcasts & Post-delivery 1-5 reviews
+        if (! $isHq) {
+            try {
+                $smartService = app(SmartDispatchRulesService::class);
+                $cartsRecovered += $smartService->runChatRecoveryForCurrentTenant($settings);
+
+                $smartLockKey = app(TenantContext::class)->cacheKey('pf_smart_dispatch_lock');
+                if ($this->option('force-sync') || Cache::add($smartLockKey, true, now()->addMinutes(30))) {
+                    $campaignsSent += $smartService->runSmartBroadcastsForCurrentTenant($settings);
+                }
+
+                app(OrderReviewService::class)->sendDueOrderReviews($settings);
+            } catch (\Throwable $e) {
+                Log::warning('Onda 1 retention automation warning: '.$e->getMessage());
+            }
         }
 
         return [

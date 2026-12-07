@@ -13,12 +13,13 @@ class Product extends Model
     use BelongsToTenant, HasFactory, HasUuids;
 
     protected $fillable = ['saas_tenant_id',
-        'name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'variations', 'show_on_digital_menu', 'image'];
+        'name', 'description', 'price', 'promotional_price', 'category', 'is_active', 'is_active_delivery', 'is_active_pos', 'allow_promotion', 'variations', 'show_on_digital_menu', 'image'];
 
     protected $casts = [
         'is_active' => 'boolean',
         'is_active_delivery' => 'boolean',
         'is_active_pos' => 'boolean',
+        'allow_promotion' => 'boolean',
         'variations' => 'array',
         'show_on_digital_menu' => 'boolean',
     ];

@@ -8,6 +8,8 @@ const VALID_ATTENDANCE_TABS = new Set([
     'conexoes',
     'informacoes',
     'recuperador',
+    'contatos',
+    'automacoes',
     'bloqueio',
     'notificacoes',
 ]);
@@ -29,6 +31,10 @@ export default function AttendanceIndex({
     recoveredValue = 0,
     blockedContacts = [],
     conversations = [],
+    contacts = [],
+    couponsList = [],
+    reviewSettings = {},
+    chatRecoverySettings = {},
     whatsappConfig = {},
     whatsappBridge = null,
 }) {
@@ -63,6 +69,65 @@ export default function AttendanceIndex({
     });
     const [savingConfig, setSavingConfig] = useState(false);
     const [configFeedback, setConfigFeedback] = useState(null);
+
+    const [contactList, setContactList] = useState(contacts || []);
+    const [automationsForm, setAutomationsForm] = useState({
+        review_enabled: Boolean(reviewSettings?.review_enabled ?? false),
+        review_frequency: reviewSettings?.review_frequency || 'balanced',
+        review_delay_minutes: Number(reviewSettings?.review_delay_minutes || 45),
+        review_skip_when_closed: Boolean(reviewSettings?.review_skip_when_closed ?? true),
+        review_ai_reply_policy: reviewSettings?.review_ai_reply_policy || 'all',
+        review_message_format: reviewSettings?.review_message_format || 'auto',
+        google_maps_place_url: reviewSettings?.google_maps_place_url || '',
+        chat_recovery_enabled: Boolean(chatRecoverySettings?.chat_recovery_enabled ?? false),
+        chat_recovery_delay_minutes: Number(chatRecoverySettings?.chat_recovery_delay_minutes || 30),
+        chat_recovery_coupon_id: chatRecoverySettings?.chat_recovery_coupon_id || '',
+        chat_recovery_weekly_limit: Number(chatRecoverySettings?.chat_recovery_weekly_limit || 50),
+        chat_recovery_skip_when_closed: Boolean(chatRecoverySettings?.chat_recovery_skip_when_closed ?? true),
+    });
+    const [savingAutomations, setSavingAutomations] = useState(false);
+    const [automationsFeedback, setAutomationsFeedback] = useState(null);
+
+    const handleToggleCustomerFlag = async (customerId, field, value) => {
+        setContactList((prev) => prev.map((c) => (c.id === customerId ? { ...c, [field]: value } : c)));
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        await fetch(`/attendance/customers/${customerId}/flags`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+            },
+            body: JSON.stringify({ [field]: value }),
+        });
+    };
+
+    const handleSaveAutomations = async (e) => {
+        e.preventDefault();
+        setSavingAutomations(true);
+        setAutomationsFeedback(null);
+        try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const res = await fetch('/attendance/automations', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+                body: JSON.stringify({
+                    ...automationsForm,
+                    chat_recovery_coupon_id: automationsForm.chat_recovery_coupon_id || null,
+                }),
+            });
+            const json = await res.json();
+            setAutomationsFeedback(json.message || 'Automações salvas!');
+        } catch {
+            setAutomationsFeedback('Erro ao salvar automações.');
+        } finally {
+            setSavingAutomations(false);
+        }
+    };
 
     const handleSaveConfig = async (e) => {
         e.preventDefault();
@@ -172,6 +237,8 @@ export default function AttendanceIndex({
                         { key: 'conexoes', label: 'Conexões' },
                         { key: 'informacoes', label: 'Informações' },
                         { key: 'recuperador', label: 'Recuperador de conversas' },
+                        { key: 'contatos', label: `Contatos (${contactList.length})` },
+                        { key: 'automacoes', label: 'Automações (Avaliações & Retomada)' },
                         { key: 'bloqueio', label: 'Lista de bloqueio' },
                         { key: 'notificacoes', label: `Notificações (${notificationsCount})` },
                     ].map((item) => {
@@ -317,6 +384,246 @@ export default function AttendanceIndex({
                             </div>
                         </div>
                     </div>
+                )}
+
+                {/* 1b. CONTATOS (OPT-IN IA & DISPAROS) */}
+                {currentTab === 'contatos' && (
+                    <div className="space-y-4">
+                        <div>
+                            <h2 className="text-base font-bold text-white">Contatos &amp; Permissões Anti-Spam</h2>
+                            <p className="text-xs text-text-muted">
+                                Controle por cliente se a Maya pode responder mensagens automáticas (`Atender IA`) e se está liberado para campanhas (`Enviar disparos`).
+                            </p>
+                        </div>
+
+                        <div className="bg-surface border border-border-subtle rounded-2xl overflow-hidden shadow-lg">
+                            <table className="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr className="border-b border-border-subtle bg-surface-card text-text-muted font-bold uppercase text-[10px]">
+                                        <th className="p-3">Cliente</th>
+                                        <th className="p-3">Telefone</th>
+                                        <th className="p-3">Pedidos</th>
+                                        <th className="p-3">Atender IA</th>
+                                        <th className="p-3">Enviar Disparos</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border-subtle text-zinc-300">
+                                    {contactList.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={5} className="p-6 text-center text-text-muted">
+                                                Nenhum cliente encontrado ainda.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        contactList.map((c) => (
+                                            <tr key={c.id} className="hover:bg-surface-hover">
+                                                <td className="p-3 font-semibold text-white">{c.name}</td>
+                                                <td className="p-3 font-mono text-text-muted">{c.phone}</td>
+                                                <td className="p-3 font-mono">{c.orders_count ?? 0}</td>
+                                                <td className="p-3">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(c.allow_ai_reply ?? true)}
+                                                        onChange={(e) => handleToggleCustomerFlag(c.id, 'allow_ai_reply', e.target.checked)}
+                                                        className="w-4 h-4 rounded text-purple-600 cursor-pointer"
+                                                        aria-label={`Atender IA ${c.name}`}
+                                                    />
+                                                </td>
+                                                <td className="p-3">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(c.allow_marketing_dispatch ?? false)}
+                                                        onChange={(e) => handleToggleCustomerFlag(c.id, 'allow_marketing_dispatch', e.target.checked)}
+                                                        className="w-4 h-4 rounded text-emerald-600 cursor-pointer"
+                                                        aria-label={`Enviar disparos ${c.name}`}
+                                                    />
+                                                </td>
+                                            </tr>
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
+
+                {/* 1c. AUTOMAÇÕES (AVALIAÇÕES 1-5 & RECUPERADOR DE CONVERSAS) */}
+                {currentTab === 'automacoes' && (
+                    <form onSubmit={handleSaveAutomations} className="space-y-6 max-w-4xl text-xs">
+                        {automationsFeedback && (
+                            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
+                                ✓ {automationsFeedback}
+                            </div>
+                        )}
+
+                        <div className="bg-surface border border-border-subtle rounded-2xl p-6 space-y-4">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <h2 className="text-sm font-bold text-white">Pesquisa de Satisfação Pós-Entrega (1 a 5)</h2>
+                                    <p className="text-text-muted mt-0.5">Envia mensagem automática após o despacho e direciona notas 4–5 para o Google Meu Negócio.</p>
+                                </div>
+                                <label className="flex items-center gap-2 font-bold text-white cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={automationsForm.review_enabled}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, review_enabled: e.target.checked }))}
+                                        className="rounded text-purple-600"
+                                    />
+                                    <span>Ativar Pesquisa</span>
+                                </label>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Frequência por Cliente</label>
+                                    <select
+                                        value={automationsForm.review_frequency}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, review_frequency: e.target.value }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white"
+                                    >
+                                        <option value="low">Pouco (2x/mês)</option>
+                                        <option value="balanced">Equilibrado (4x/mês)</option>
+                                        <option value="high">Bastante (6x/mês)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Espera pós-entrega (min)</label>
+                                    <input
+                                        type="number"
+                                        min="5"
+                                        max="720"
+                                        value={automationsForm.review_delay_minutes}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, review_delay_minutes: Number(e.target.value) }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Política de Resposta IA</label>
+                                    <select
+                                        value={automationsForm.review_ai_reply_policy}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, review_ai_reply_policy: e.target.value }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white"
+                                    >
+                                        <option value="all">Responder Todas</option>
+                                        <option value="positive_only">Só Positivas (nota ≤ 3 pausa IA)</option>
+                                        <option value="none">Não responder automático</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Formato da Mensagem</label>
+                                    <select
+                                        value={automationsForm.review_message_format}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, review_message_format: e.target.value }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white"
+                                    >
+                                        <option value="auto">Texto Padrão IA</option>
+                                        <option value="external_link">Com Link Google Reviews</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Link Google Meu Negócio (Notas 4–5)</label>
+                                    <input
+                                        type="url"
+                                        value={automationsForm.google_maps_place_url}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, google_maps_place_url: e.target.value }))}
+                                        placeholder="https://g.page/r/..."
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white"
+                                    />
+                                </div>
+                                <label className="flex items-center gap-2 text-white font-semibold pt-4 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={automationsForm.review_skip_when_closed}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, review_skip_when_closed: e.target.checked }))}
+                                        className="rounded text-purple-600"
+                                    />
+                                    <span>Não enviar pesquisas com a loja fechada</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div className="bg-surface border border-border-subtle rounded-2xl p-6 space-y-4">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <h2 className="text-sm font-bold text-white">Recuperador Automático de Conversas Paradas</h2>
+                                    <p className="text-text-muted mt-0.5">Retoma conversas paradas no WhatsApp apenas com a loja aberta (cupom máx. 1x/mês por cliente).</p>
+                                </div>
+                                <label className="flex items-center gap-2 font-bold text-white cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={automationsForm.chat_recovery_enabled}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, chat_recovery_enabled: e.target.checked }))}
+                                        className="rounded text-emerald-600"
+                                    />
+                                    <span>Ativar Retomada</span>
+                                </label>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Delay após silêncio</label>
+                                    <select
+                                        value={automationsForm.chat_recovery_delay_minutes}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, chat_recovery_delay_minutes: Number(e.target.value) }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white"
+                                    >
+                                        <option value={10}>10 minutos</option>
+                                        <option value={30}>30 minutos (Recomendado)</option>
+                                        <option value={60}>60 minutos</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Cupom de Incentivo</label>
+                                    <select
+                                        value={automationsForm.chat_recovery_coupon_id}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, chat_recovery_coupon_id: e.target.value }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white"
+                                    >
+                                        <option value="">Sem cupom (lembrete amigável)</option>
+                                        {couponsList.map((cp) => (
+                                            <option key={cp.id} value={cp.id}>
+                                                {cp.code} ({cp.discount_value}{cp.discount_type === 'percentage' ? '%' : ' R$'})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-text-muted font-semibold mb-1">Teto Semanal de Envios</label>
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        max="1000"
+                                        value={automationsForm.chat_recovery_weekly_limit}
+                                        onChange={(e) => setAutomationsForm((p) => ({ ...p, chat_recovery_weekly_limit: Number(e.target.value) }))}
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl p-2.5 text-white font-mono"
+                                    />
+                                </div>
+                            </div>
+
+                            <label className="flex items-center gap-2 text-white font-semibold cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={automationsForm.chat_recovery_skip_when_closed}
+                                    onChange={(e) => setAutomationsForm((p) => ({ ...p, chat_recovery_skip_when_closed: e.target.checked }))}
+                                    className="rounded text-emerald-600"
+                                />
+                                <span>Disparar retomada apenas com a loja aberta</span>
+                            </label>
+                        </div>
+
+                        <div className="flex justify-end">
+                            <button
+                                type="submit"
+                                disabled={savingAutomations}
+                                className="h-9 px-5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold cursor-pointer disabled:opacity-50"
+                            >
+                                {savingAutomations ? 'Salvando...' : 'Salvar Automações'}
+                            </button>
+                        </div>
+                    </form>
                 )}
 
                 {/* 2. LISTA DE BLOQUEIO */}

@@ -31,6 +31,8 @@ class AiConversation extends Model
         'last_message_at',
         'external_recipient_id',
         'external_thread_id',
+        'recovery_sent_at',
+        'recovery_coupon_code',
     ];
 
     protected $casts = [
@@ -38,6 +40,7 @@ class AiConversation extends Model
         'draft_cart' => 'array',
         'delivery_fee' => 'float',
         'last_message_at' => 'datetime',
+        'recovery_sent_at' => 'datetime',
     ];
 
     public function messages(): HasMany

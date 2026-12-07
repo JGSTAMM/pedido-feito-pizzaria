@@ -78,6 +78,43 @@ class OmnichannelAiService
         // Auto-resume AI if a timed human_takeover window (30 min from phone reply) has expired
         $this->maybeResumeExpiredHumanTakeover($conversation);
 
+        // Grant marketing opt-in whenever customer initiates/replies on WhatsApp & respect allow_ai_reply toggle
+        app(SmartDispatchRulesService::class)->grantWhatsappOptIn($conversation->customer_phone);
+
+        if ($conversation->customer_phone) {
+            $normPhone = preg_replace('/\D+/', '', (string) $conversation->customer_phone);
+            $matchedCustomer = $conversation->customer ?? Customer::where('phone', $normPhone)
+                ->orWhere('phone', preg_replace('/^55/', '', $normPhone))
+                ->first();
+            if ($matchedCustomer && ! ($matchedCustomer->allow_ai_reply ?? true)) {
+                $conversation->update(['last_message_at' => now()]);
+
+                return [
+                    'client_message' => $clientMessage,
+                    'bot_message' => null,
+                    'outbound_messages' => [],
+                    'conversation' => $conversation->fresh(['messages']),
+                    'order_created' => null,
+                ];
+            }
+        }
+
+        // Check if message is answering a recent satisfaction survey (1-5)
+        $reviewHandled = app(OrderReviewService::class)->tryConsumeIncomingReviewReply($conversation, $messageText);
+        if ($reviewHandled !== null && ($reviewHandled['handled'] ?? false)) {
+            $conversation->update(['last_message_at' => now()]);
+            $outbound = ! empty($reviewHandled['reply']) ? [$reviewHandled['reply']] : [];
+
+            return [
+                'client_message' => $clientMessage,
+                'bot_message' => null,
+                'outbound_messages' => $outbound,
+                'conversation' => $conversation->fresh(['messages']),
+                'order_created' => null,
+                'review_handled' => $reviewHandled['review'],
+            ];
+        }
+
         $catalog = $this->catalog()->load();
 
         // Check explicit request to talk to a human attendant

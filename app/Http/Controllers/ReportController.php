@@ -6,9 +6,13 @@ use App\Application\Reports\BuildDailyReportAction;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Order;
+use App\Models\OrderReview;
 use App\Models\Product;
 use App\Models\StoreSetting;
+use App\Services\CustomerCsvImportService;
+use App\Services\ReviewStoriesGeneratorService;
 use App\Support\TenantContext;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -100,6 +104,40 @@ class ReportController extends Controller
         $settings = StoreSetting::current();
         $dailyReport = $this->buildDailyReportAction->execute($request->query('date'));
 
+        $answeredReviews = OrderReview::whereNotNull('rating')->orderByDesc('answered_at')->limit(100)->get();
+        $ratingBreakdown = [];
+        for ($star = 5; $star >= 1; $star--) {
+            $ratingBreakdown[$star] = $answeredReviews->where('rating', $star)->count();
+        }
+        $allReviews = OrderReview::orderByDesc('created_at')->limit(60)->get()->map(fn (OrderReview $r) => [
+            'id' => $r->id,
+            'customer_name' => $r->customer_name,
+            'customer_phone' => $r->customer_phone,
+            'rating' => $r->rating,
+            'comment' => $r->comment,
+            'source' => $r->source,
+            'ai_replied' => (bool) $r->ai_replied,
+            'needs_human_attention' => (bool) $r->needs_human_attention,
+            'sent_at_human' => $r->sent_at?->format('d/m H:i'),
+            'answered_at_human' => $r->answered_at?->format('d/m H:i'),
+        ]);
+
+        $customersDirectory = Customer::orderByDesc('orders_count')
+            ->orderByDesc('created_at')
+            ->limit(150)
+            ->get()
+            ->map(fn (Customer $c) => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'phone' => $c->phone,
+                'orders_count' => (int) ($c->orders_count ?? 0),
+                'cashback_brl' => round(((int) ($c->cashback_balance ?? 0)) / 100, 2),
+                'points_balance' => (int) ($c->points_balance ?? 0),
+                'allow_ai_reply' => (bool) ($c->allow_ai_reply ?? true),
+                'allow_marketing_dispatch' => (bool) ($c->allow_marketing_dispatch ?? false),
+                'imported_from_csv' => (bool) ($c->imported_from_csv ?? false),
+            ]);
+
         return Inertia::render('Reports/Index', [
             'stats' => [
                 'total_revenue' => $grossRevenue,
@@ -126,6 +164,16 @@ class ReportController extends Controller
             'selectedDate' => $dailyReport['selectedDate'],
             'selectedDay' => $dailyReport['selectedDay'],
             'dailyHistory' => $dailyReport['dailyHistory'],
+            'qualityStats' => [
+                'avg_rating' => $answeredReviews->count() > 0 ? round((float) $answeredReviews->avg('rating'), 1) : 0.0,
+                'total_answered' => $answeredReviews->count(),
+                'pending_count' => OrderReview::whereNull('rating')->count(),
+                'needs_attention_count' => OrderReview::where('needs_human_attention', true)->count(),
+                'breakdown' => $ratingBreakdown,
+                'reviews' => $allReviews,
+                'google_maps_place_url' => $settings->google_maps_place_url,
+            ],
+            'customersDirectory' => $customersDirectory,
         ]);
     }
 
@@ -226,5 +274,83 @@ class ReportController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    public function generateReviewsStory(ReviewStoriesGeneratorService $generator): JsonResponse
+    {
+        $story = $generator->generateCompiledStory();
+
+        return response()->json(array_merge(['success' => true], $story));
+    }
+
+    public function markReviewResolved(OrderReview $review): JsonResponse
+    {
+        $activeTenantId = app(TenantContext::class)->id();
+        if ($activeTenantId !== null && (string) $review->saas_tenant_id !== (string) $activeTenantId) {
+            abort(404);
+        }
+
+        $review->update(['needs_human_attention' => false]);
+
+        return response()->json(['success' => true, 'review' => $review->fresh()]);
+    }
+
+    public function downloadCustomersCsvTemplate(CustomerCsvImportService $csvService)
+    {
+        $content = $csvService->generateTemplateCsv();
+
+        return response()->streamDownload(function () use ($content): void {
+            echo $content;
+        }, 'modelo_clientes_pedido_feito.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    public function exportCustomersCsv(CustomerCsvImportService $csvService)
+    {
+        $content = $csvService->exportCustomersCsv();
+        $filename = 'clientes_'.now()->format('Y_m_d').'.csv';
+
+        return response()->streamDownload(function () use ($content): void {
+            echo $content;
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    public function previewCustomersCsv(Request $request, CustomerCsvImportService $csvService): JsonResponse
+    {
+        $request->validate([
+            'csv_file' => ['nullable', 'file', 'mimes:csv,txt', 'max:51200'],
+            'csv_text' => ['nullable', 'string', 'max:2000000'],
+        ]);
+
+        $raw = $request->hasFile('csv_file')
+            ? (string) $request->file('csv_file')->get()
+            : (string) $request->input('csv_text', '');
+
+        if (trim($raw) === '') {
+            return response()->json(['success' => false, 'message' => 'Envie um arquivo CSV válido ou cole o conteúdo.'], 422);
+        }
+
+        $preview = $csvService->parseAndValidate($raw);
+
+        return response()->json(array_merge(['success' => true], $preview));
+    }
+
+    public function commitCustomersCsv(Request $request, CustomerCsvImportService $csvService): JsonResponse
+    {
+        $validated = $request->validate([
+            'rows' => ['required', 'array', 'min:1'],
+            'rows.*.name' => ['nullable', 'string', 'max:150'],
+            'rows.*.phone' => ['nullable', 'string', 'max:30'],
+            'rows.*.cashback_brl' => ['nullable', 'numeric', 'min:0'],
+            'rows.*.points' => ['nullable', 'integer', 'min:0'],
+            'rows.*.orders_count' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $summary = $csvService->commitValidatedRows($validated['rows']);
+
+        return response()->json(array_merge(['success' => true], $summary));
     }
 }
