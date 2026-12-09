@@ -118,6 +118,7 @@ return [
 
     'seo' => [
         'google_site_verification' => env('GOOGLE_SITE_VERIFICATION'),
+        'google_ads_id' => env('GOOGLE_ADS_TAG_ID', 'AW-18593867153'),
         'ga4_measurement_id' => env('GA4_MEASUREMENT_ID'),
         'gtm_container_id' => env('GTM_CONTAINER_ID'),
         'gbp_maps_url' => env('GOOGLE_BUSINESS_MAPS_URL', 'https://share.google/lkUcH95lusGhLCYgf'),

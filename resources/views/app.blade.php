@@ -40,7 +40,10 @@
     $ogSquare = $baseUrl . '/images/og-square.jpg';
 
     $googleSiteVerification = config('services.seo.google_site_verification');
-    $ga4Id = config('services.seo.ga4_measurement_id');
+    $googleAdsId = trim((string) config('services.seo.google_ads_id', ''));
+    $ga4Id = trim((string) config('services.seo.ga4_measurement_id', ''));
+    $googleTagIds = array_values(array_unique(array_filter([$ga4Id, $googleAdsId])));
+    $primaryGoogleTagId = $googleTagIds[0] ?? null;
     $gbpMapsUrl = config('services.seo.gbp_maps_url');
     $gbpStreet = config('services.seo.gbp_street');
     $gbpPostalCode = config('services.seo.gbp_postal_code');
@@ -393,13 +396,16 @@
         <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
     </noscript>
 
-    @if ($isSeoIndexable && ! empty($ga4Id))
-        <script async src="https://www.googletagmanager.com/gtag/js?id={{ $ga4Id }}"></script>
+    @if (! empty($primaryGoogleTagId))
+        <!-- Google tag (gtag.js) -->
+        <script async src="https://www.googletagmanager.com/gtag/js?id={{ $primaryGoogleTagId }}"></script>
         <script>
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
-            gtag('config', '{{ $ga4Id }}', { send_page_view: true });
+            @foreach ($googleTagIds as $gTagId)
+                gtag('config', @js($gTagId));
+            @endforeach
             window.pfTrackEvent = function(eventName, params) {
                 try {
                     if (typeof window.gtag === 'function') {

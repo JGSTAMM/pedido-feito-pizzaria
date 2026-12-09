@@ -39,11 +39,11 @@ class SecurityHeaders
         $response->headers->set(
             'Content-Security-Policy',
             "default-src 'self' data: blob:{$viteHttp}; "
-            ."script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://sdk.mercadopago.com https://connect.facebook.net{$viteHttp}; "
+            ."script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://sdk.mercadopago.com https://connect.facebook.net{$viteHttp}; "
             ."style-src 'self' 'unsafe-inline' https://fonts.googleapis.com{$viteHttp}; "
             ."font-src 'self' https://fonts.gstatic.com data:; "
             ."img-src 'self' data: https: blob:; "
-            ."frame-src 'self' https://www.google.com https://*.google.com https://*.mercadopago.com https://*.mercadolivre.com https://*.mercadolibre.com; "
+            ."frame-src 'self' https://www.google.com https://*.google.com https://www.googletagmanager.com https://td.doubleclick.net https://*.mercadopago.com https://*.mercadolivre.com https://*.mercadolibre.com; "
             ."connect-src 'self' ws: wss: https:{$viteHttp}{$localWs};"
         );
 

@@ -181,4 +181,18 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
         $this->assertLessThan(250 * 1024, filesize($ogCover));
         $this->assertLessThan(150 * 1024, filesize($ogSquare));
     }
+
+    public function test_google_ads_gtag_and_csp_headers_are_installed_on_public_pages(): void
+    {
+        $response = $this->get('/');
+
+        $response->assertOk();
+        $response->assertSee('https://www.googletagmanager.com/gtag/js?id=AW-18593867153', false);
+        $response->assertSee("gtag('config', 'AW-18593867153');", false);
+
+        $csp = (string) $response->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString('https://www.googletagmanager.com', $csp);
+        $this->assertStringContainsString('https://www.googleadservices.com', $csp);
+        $this->assertStringContainsString('https://googleads.g.doubleclick.net', $csp);
+    }
 }
