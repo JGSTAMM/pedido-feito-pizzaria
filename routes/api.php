@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\MarketplaceWebhookController;
 use App\Http\Controllers\Api\OnlinePaymentController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PrintAgentController;
+use App\Http\Controllers\IntegrationOAuthController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\MarketingController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -60,6 +61,10 @@ Route::post('/webhooks/coexy/{tenantSlug?}', [AiAgentsController::class, 'webhoo
 
 Route::post('/webhooks/marketplace/{tenantSlug?}', [MarketplaceWebhookController::class, 'receive'])
     ->middleware('throttle:120,1');
+
+Route::post('/webhooks/meta/data-deletion', [IntegrationOAuthController::class, 'metaDataDeletionCallback'])
+    ->middleware('throttle:30,1')
+    ->name('webhooks.meta.data-deletion');
 
 // ═══════════════════════════════════════════
 // LOCAL PRINT AGENT API (ESC/POS RAW)

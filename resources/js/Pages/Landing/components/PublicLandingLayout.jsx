@@ -477,7 +477,18 @@ export default function PublicLandingLayout({
                         <span>
                             © 2026 PEDIDO FEITO 2.0 • PIXIRICA TECNOLOGIAS. TODOS OS DIREITOS RESERVADOS.
                         </span>
-                        <span>DESENVOLVIDO POR PIXIRICA TECNOLOGIAS</span>
+                        <div className="flex flex-wrap items-center gap-4">
+                            <Link href="/politica-de-privacidade" className="text-white/75 hover:text-white underline-offset-2 hover:underline">
+                                Privacidade
+                            </Link>
+                            <Link href="/termos-de-uso" className="text-white/75 hover:text-white underline-offset-2 hover:underline">
+                                Termos de Uso
+                            </Link>
+                            <Link href="/exclusao-de-dados" className="text-white/75 hover:text-white underline-offset-2 hover:underline">
+                                Exclusão de Dados
+                            </Link>
+                            <span>DESENVOLVIDO POR PIXIRICA TECNOLOGIAS</span>
+                        </div>
                     </div>
                 </div>
             </footer>

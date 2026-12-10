@@ -38,6 +38,9 @@ Route::get('/calcule-seu-cmv', [LandingController::class, 'cmvCalculator'])->nam
 Route::get('/integracoes', [LandingController::class, 'integrations'])->name('landing.integrations');
 Route::get('/sobre-nos', [LandingController::class, 'about'])->name('landing.about');
 Route::get('/parceiros', [LandingController::class, 'partners'])->name('landing.partners');
+Route::get('/politica-de-privacidade', [LandingController::class, 'privacyPolicy'])->name('landing.privacy');
+Route::get('/termos-de-uso', [LandingController::class, 'termsOfUse'])->name('landing.terms');
+Route::get('/exclusao-de-dados', [LandingController::class, 'dataDeletion'])->name('landing.data-deletion');
 Route::get('/funcionalidades/{slug}', [LandingController::class, 'feature'])
     ->where('slug', '[a-z0-9-]+')
     ->name('landing.feature');

@@ -8,6 +8,9 @@
         || request()->is('integracoes')
         || request()->is('sobre-nos')
         || request()->is('parceiros')
+        || request()->is('politica-de-privacidade')
+        || request()->is('termos-de-uso')
+        || request()->is('exclusao-de-dados')
         || request()->is('funcionalidades*')
     );
     $isAuthPage = request()->is('login') || request()->is('forgot-password') || request()->is('reset-password*');

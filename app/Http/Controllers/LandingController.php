@@ -107,6 +107,21 @@ class LandingController extends Controller
             'description' => 'Veja restaurantes e pizzarias que automatizaram salão e delivery com 0% de comissão usando o Pedido Feito 2.0 por Pixirica Tecnologias.',
             'keywords' => 'restaurantes parceiros pedido feito, sr e sra lucchese pizzaria torres, case sucesso delivery próprio, pizzarias usando pedido feito',
         ],
+        'privacy' => [
+            'title' => 'Política de Privacidade e LGPD | Pedido Feito 2.0 Brasil',
+            'description' => 'Conheça a Política de Privacidade, LGPD e uso de dados Google e Meta do Pedido Feito 2.0, sistema de delivery da Pixirica Tecnologias.',
+            'keywords' => 'politica de privacidade pedido feito, lgpd sistema delivery, google api limited use pedido feito, pixirica tecnologias privacidade',
+        ],
+        'terms' => [
+            'title' => 'Termos de Uso da Plataforma | Pedido Feito 2.0 no Brasil',
+            'description' => 'Leia os Termos de Uso do Pedido Feito 2.0 para restaurantes e pizzarias: plano único, integrações oficiais e suporte da Pixirica Tecnologias.',
+            'keywords' => 'termos de uso pedido feito, contrato sistema delivery, plano unico restaurante sem comissao, pixirica tecnologias termos',
+        ],
+        'data_deletion' => [
+            'title' => 'Exclusão de Dados e Revogação OAuth | Pedido Feito 2.0',
+            'description' => 'Saiba como revogar integrações Google, Meta e Mercado Pago ou solicitar a exclusão completa dos seus dados no Pedido Feito. Pixirica Tecnologias.',
+            'keywords' => 'exclusao de dados pedido feito, revogar oauth google meta, remover dados lgpd restaurante, pixirica tecnologias',
+        ],
     ];
 
     public function index(): Response
@@ -137,6 +152,30 @@ class LandingController extends Controller
     public function partners(): Response
     {
         return $this->renderLandingPage('Landing/Partners', self::PAGE_SEO['partners']);
+    }
+
+    public function privacyPolicy(): Response
+    {
+        return $this->renderLandingPage('Landing/LegalPage', self::PAGE_SEO['privacy'], [
+            'pageKey' => 'privacy',
+        ]);
+    }
+
+    public function termsOfUse(): Response
+    {
+        return $this->renderLandingPage('Landing/LegalPage', self::PAGE_SEO['terms'], [
+            'pageKey' => 'terms',
+        ]);
+    }
+
+    public function dataDeletion(Request $request): Response
+    {
+        $code = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $request->query('code', ''));
+
+        return $this->renderLandingPage('Landing/LegalPage', self::PAGE_SEO['data_deletion'], [
+            'pageKey' => 'data_deletion',
+            'confirmationCode' => $code !== '' ? $code : null,
+        ]);
     }
 
     public function feature(string $slug): Response

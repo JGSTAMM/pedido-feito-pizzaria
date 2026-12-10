@@ -6,8 +6,10 @@ use App\Application\Security\AdminPinAuthorizationService;
 use App\Models\StoreSetting;
 use App\Services\IntegrationOAuthService;
 use App\Support\TenantContext;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class IntegrationOAuthController extends Controller
 {
@@ -153,5 +155,55 @@ class IntegrationOAuthController extends Controller
         $this->oauthService->disconnectProvider($normalized, $settings);
 
         return redirect('/settings?tab=conexoes')->with('success', 'Conexão desconectada com segurança.');
+    }
+
+    /**
+     * Official Meta Data Deletion Callback (POST /api/webhooks/meta/data-deletion).
+     * Verifies HMAC-SHA256 signed_request, clears any stored Meta OAuth tokens,
+     * and returns the confirmation URL + code required by Meta App Review.
+     */
+    public function metaDataDeletionCallback(Request $request): JsonResponse
+    {
+        $signedRequest = trim((string) $request->input('signed_request', ''));
+        $appSecret = trim((string) config('services.meta.app_secret', ''));
+
+        if ($signedRequest === '' || ! str_contains($signedRequest, '.') || $appSecret === '') {
+            return response()->json(['error' => 'Invalid signed_request'], 403);
+        }
+
+        [$encodedSig, $encodedPayload] = explode('.', $signedRequest, 2);
+        $sig = base64_decode(strtr($encodedSig, '-_', '+/'), true);
+        $payloadJson = base64_decode(strtr($encodedPayload, '-_', '+/'), true);
+
+        if ($sig === false || $payloadJson === false) {
+            return response()->json(['error' => 'Malformed signed_request'], 403);
+        }
+
+        $expectedSig = hash_hmac('sha256', $encodedPayload, $appSecret, true);
+        if (! hash_equals($expectedSig, $sig)) {
+            return response()->json(['error' => 'Invalid signature'], 403);
+        }
+
+        $payload = json_decode($payloadJson, true);
+        $metaUserId = is_array($payload) ? trim((string) ($payload['user_id'] ?? '')) : '';
+
+        if ($metaUserId !== '') {
+            StoreSetting::withoutGlobalScopes()
+                ->where(function ($q) use ($metaUserId): void {
+                    $q->where('meta_ig_user_id', $metaUserId)
+                        ->orWhere('meta_user_name', $metaUserId);
+                })
+                ->each(function (StoreSetting $setting): void {
+                    $this->oauthService->disconnectProvider('meta', $setting);
+                });
+        }
+
+        $confirmationCode = 'PF-DEL-'.strtoupper(Str::random(10));
+        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+
+        return response()->json([
+            'url' => "{$baseUrl}/exclusao-de-dados?code={$confirmationCode}",
+            'confirmation_code' => $confirmationCode,
+        ]);
     }
 }

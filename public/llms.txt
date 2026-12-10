@@ -9,6 +9,9 @@
 - [Integrações Oficiais](https://www.pedidofeito.tech/integracoes): WhatsApp com IA, Mercado Pago PIX/Cartão, iFood Merchant API v1.0, impressoras térmicas ESC/POS e Meta Pixel.
 - [Sobre Nós & Identidade Visual](https://www.pedidofeito.tech/sobre-nos): História da plataforma desenvolvida pela Pixirica Tecnologias em Torres - RS.
 - [Restaurantes Parceiros](https://www.pedidofeito.tech/parceiros): Cases reais de estabelecimentos operando com canal próprio de delivery.
+- [Política de Privacidade e LGPD](https://www.pedidofeito.tech/politica-de-privacidade): Conformidade LGPD, Google API Limited Use e transparência de escopos OAuth.
+- [Termos de Uso](https://www.pedidofeito.tech/termos-de-uso): Condições do Plano Único 0% comissão, 15 dias grátis e integrações oficiais.
+- [Exclusão de Dados e Revogação OAuth](https://www.pedidofeito.tech/exclusao-de-dados): Instruções de desconexão 1-clique (Google, Meta, Mercado Pago) e exclusão LGPD.
 - [Documentação Completa para LLMs](https://www.pedidofeito.tech/llms-full.txt): Referência expandida de recursos, preços e perguntas frequentes.
 
 ## Funcionalidades

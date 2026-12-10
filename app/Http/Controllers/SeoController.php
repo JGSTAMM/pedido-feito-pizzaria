@@ -104,6 +104,9 @@ class SeoController extends Controller
                 ['loc' => "{$baseUrl}/integracoes", 'lastmod' => $today, 'changefreq' => 'weekly', 'priority' => '0.90'],
                 ['loc' => "{$baseUrl}/sobre-nos", 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.85'],
                 ['loc' => "{$baseUrl}/parceiros", 'lastmod' => $today, 'changefreq' => 'weekly', 'priority' => '0.85'],
+                ['loc' => "{$baseUrl}/politica-de-privacidade", 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.60'],
+                ['loc' => "{$baseUrl}/termos-de-uso", 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.60'],
+                ['loc' => "{$baseUrl}/exclusao-de-dados", 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.50'],
             ];
 
             foreach (array_keys(LandingController::FEATURE_SEO) as $slug) {
