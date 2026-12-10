@@ -142,14 +142,26 @@ export default function AgentAvatar({
         xl: 'w-20 h-20 rounded-2xl',
     };
 
+    const bodyAnimClass = !animated
+        ? ''
+        : key === 'otavio'
+          ? 'pf-anim-run'
+          : key === 'lorena' || key === 'davi'
+            ? 'pf-anim-jump'
+            : key === 'clara'
+              ? 'pf-anim-shake'
+              : key === 'theo'
+                ? 'pf-anim-shout'
+                : 'pf-anim-bob';
+
     const renderArticulatedRig = (imgRoundedClass = '') => (
         <div
             style={{
                 transformOrigin: choreography.origin || 'bottom center',
-                '--pf-dur': `${choreography.duration || 1.5}s`,
+                '--pf-dur': `${choreography.duration || 1.4}s`,
                 '--pf-delay': `${delay || 0}s`,
             }}
-            className={`relative z-10 w-full h-full ${animated ? 'pf-anim-bob' : ''} ${videoLoaded ? 'opacity-0' : 'opacity-100'}`}
+            className={`relative z-10 w-full h-full ${bodyAnimClass} ${videoLoaded ? 'opacity-0' : 'opacity-100'}`}
         >
             <img
                 src={bodySrc}
@@ -170,10 +182,12 @@ export default function AgentAvatar({
                     alt={part.alt}
                     style={{
                         transformOrigin: part.origin || 'center center',
-                        '--pf-dur': `${part.duration || choreography.duration || 1.3}s`,
+                        '--pf-dur': `${part.duration || choreography.duration || 1.2}s`,
                         '--pf-delay': `${delay || 0}s`,
                     }}
-                    className={`pointer-events-none absolute inset-0 w-full h-full object-contain ${animated ? 'pf-anim-part' : ''} ${imgRoundedClass}`}
+                    className={`pointer-events-none absolute inset-0 w-full h-full object-contain ${
+                        animated ? (part.key === 'receipt' ? 'pf-anim-part-feed' : 'pf-anim-part') : ''
+                    } ${imgRoundedClass}`}
                     loading="lazy"
                 />
             ))}

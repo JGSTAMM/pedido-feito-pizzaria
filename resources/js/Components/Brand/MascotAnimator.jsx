@@ -13,7 +13,16 @@ function MascotPropFx({ fx }) {
             );
         case 'delivery_rush':
             return (
-                <span className="pointer-events-none absolute bottom-1 left-2 z-20 w-2.5 h-2.5 rounded-full bg-purple-200/85 border border-purple-400 pf-anim-fx-rise" />
+                <>
+                    {[0, 1, 2].map((i) => (
+                        <span
+                            key={i}
+                            style={{ top: `${28 + i * 18}%`, '--pf-delay': `${i * 0.12}s` }}
+                            className="pointer-events-none absolute -left-2 z-20 w-6 h-0.5 rounded-full bg-purple-300 pf-anim-speed-line"
+                        />
+                    ))}
+                    <span className="pointer-events-none absolute bottom-1 left-2 z-20 w-2.5 h-2.5 rounded-full bg-purple-200/85 border border-purple-400 pf-anim-speed-line" />
+                </>
             );
         case 'dish_steam':
             return (
@@ -108,9 +117,9 @@ export default function MascotAnimator({
                     key={`${variant}-${boingCount}`}
                     style={{
                         transformOrigin: config.origin || 'bottom center',
-                        '--pf-dur': `${config.duration || 1.6}s`,
+                        '--pf-dur': `${config.duration || 1.45}s`,
                     }}
-                    className="relative w-full h-full pf-anim-bob"
+                    className={`relative w-full h-full ${variant === 'delivery' ? 'pf-anim-run' : 'pf-anim-bob'}`}
                 >
                     <img
                         src={config.src}
@@ -135,9 +144,11 @@ export default function MascotAnimator({
                                 alt={part.alt}
                                 style={{
                                     transformOrigin: part.origin || 'center center',
-                                    '--pf-dur': `${part.duration || 1.25}s`,
+                                    '--pf-dur': `${part.duration || 1.15}s`,
                                 }}
-                                className="pointer-events-none absolute inset-0 w-full h-full object-contain pf-anim-part"
+                                className={`pointer-events-none absolute inset-0 w-full h-full object-contain ${
+                                    part.key === 'dough' ? 'pf-anim-part-dough' : 'pf-anim-part'
+                                }`}
                             />
                         ))}
                 </div>

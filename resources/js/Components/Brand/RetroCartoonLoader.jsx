@@ -155,9 +155,13 @@ export default function RetroCartoonLoader({
                             return (
                                 <div
                                     key={agent.id}
-                                    style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                                    style={{
+                                        left: `${leftPct}%`,
+                                        top: `${topPct}%`,
+                                        '--pf-pop-delay': `${idx * 0.05}s`,
+                                    }}
                                     title={fxName}
-                                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group"
+                                    className="absolute flex flex-col items-center group pf-anim-pop-in"
                                 >
                                     {/* Live Work Action Bubble */}
                                     <span className="mb-0.5 px-2 py-0.5 rounded-full bg-[#13111C]/95 border border-purple-400/40 text-[9px] sm:text-[10px] font-mono font-bold text-purple-200 whitespace-nowrap shadow-md">
