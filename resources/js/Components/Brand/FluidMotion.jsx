@@ -1,23 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
-import { animate, motion, useInView } from 'framer-motion';
 
 const hasIntersectionObserver =
     typeof window !== 'undefined' && 'IntersectionObserver' in window;
 
 function LiveAnimatedCounter({ to, prefix, suffix, duration, className }) {
     const ref = useRef(null);
-    const inView = useInView(ref, { once: true, amount: 0.35 });
-    const [display, setDisplay] = useState(0);
+    const [display, setDisplay] = useState(to);
+    const startedRef = useRef(false);
 
     useEffect(() => {
-        if (!inView) return undefined;
-        const controls = animate(0, to, {
-            duration,
-            ease: [0.22, 1, 0.36, 1],
-            onUpdate: (latest) => setDisplay(Math.round(latest)),
-        });
-        return () => controls.stop();
-    }, [inView, to, duration]);
+        const el = ref.current;
+        if (!el || startedRef.current) return undefined;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (!entries[0]?.isIntersecting || startedRef.current) return;
+                startedRef.current = true;
+                observer.disconnect();
+
+                const durationMs = Math.max(200, (duration || 1.1) * 1000);
+                const start = performance.now();
+                const tick = (now) => {
+                    const progress = Math.min(1, (now - start) / durationMs);
+                    const eased = 1 - Math.pow(1 - progress, 3);
+                    setDisplay(Math.round(to * eased));
+                    if (progress < 1) {
+                        requestAnimationFrame(tick);
+                    }
+                };
+                requestAnimationFrame(tick);
+            },
+            { threshold: 0.35 }
+        );
+
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [to, duration]);
 
     return (
         <span ref={ref} className={className}>
@@ -52,96 +70,30 @@ export function AnimatedCounter({
 }
 
 /**
- * Staggered grid container + child wrapper for cascading section reveals.
+ * Lightweight grid container & item wrappers (zero JS layout measurement on mount).
  */
-export function StaggerGrid({ children, className = '', delay = 0 }) {
-    if (!hasIntersectionObserver) {
-        return <div className={className}>{children}</div>;
-    }
-
-    return (
-        <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.12, margin: '0px 0px -40px 0px' }}
-            variants={{
-                hidden: {},
-                visible: {
-                    transition: {
-                        staggerChildren: 0.06,
-                        delayChildren: delay,
-                    },
-                },
-            }}
-            className={className}
-        >
-            {children}
-        </motion.div>
-    );
+export function StaggerGrid({ children, className = '' }) {
+    return <div className={className}>{children}</div>;
 }
 
 export function StaggerItem({ children, className = '' }) {
-    if (!hasIntersectionObserver) {
-        return <div className={className}>{children}</div>;
-    }
-
-    return (
-        <motion.div
-            variants={{
-                hidden: { opacity: 0, y: 20, scale: 0.97 },
-                visible: {
-                    opacity: 1,
-                    y: 0,
-                    scale: 1,
-                    transition: { duration: 0.48, ease: [0.22, 1, 0.36, 1] },
-                },
-            }}
-            className={className}
-        >
-            {children}
-        </motion.div>
-    );
+    return <div className={className}>{children}</div>;
 }
 
 /**
- * Smooth scroll-triggered reveal that degrades gracefully in Vitest/JSDOM.
+ * Lightweight reveal wrapper (instant paint, zero forced reflow).
  */
-export function SmoothReveal({
-    children,
-    delay = 0,
-    y = 26,
-    className = '',
-}) {
-    if (!hasIntersectionObserver) {
-        return <div className={className}>{children}</div>;
-    }
-
-    return (
-        <motion.div
-            initial={{ opacity: 0, y, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: true, amount: 0.14, margin: '0px 0px -40px 0px' }}
-            transition={{
-                duration: 0.58,
-                delay,
-                ease: [0.22, 1, 0.36, 1],
-            }}
-            className={className}
-        >
-            {children}
-        </motion.div>
-    );
+export function SmoothReveal({ children, className = '' }) {
+    return <div className={className}>{children}</div>;
 }
 
 /**
- * Interactive card with a cursor-following radial purple spotlight (never clipped by box boundaries)
- * and smooth spring hover lift.
+ * Interactive card with a cursor-following radial purple spotlight and smooth CSS hover lift.
  */
 export function SpotlightCard({
     children,
     className = '',
     spotlightColor = 'rgba(124, 58, 237, 0.16)',
-    hoverLift = -6,
 }) {
     const cardRef = useRef(null);
     const [cursor, setCursor] = useState({ x: 0, y: 0, active: false });
@@ -157,13 +109,11 @@ export function SpotlightCard({
     };
 
     return (
-        <motion.div
+        <div
             ref={cardRef}
             onMouseMove={handleMouseMove}
             onMouseLeave={() => setCursor((prev) => ({ ...prev, active: false }))}
-            whileHover={{ y: hoverLift, scale: 1.012 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-            className={`relative min-w-0 overflow-visible ${className}`}
+            className={`relative min-w-0 overflow-visible transition-transform duration-300 hover:-translate-y-1.5 ${className}`}
         >
             {cursor.active && (
                 <div
@@ -177,12 +127,12 @@ export function SpotlightCard({
             <div className="relative z-10 h-full flex flex-col justify-between min-w-0">
                 {children}
             </div>
-        </motion.div>
+        </div>
     );
 }
 
 /**
- * Continuous GPU-accelerated horizontal marquee ticker for badges and integrations.
+ * Continuous GPU-accelerated pure-CSS horizontal marquee ticker for badges and integrations.
  */
 export function InfiniteTicker({ items = [], speedSeconds = 26 }) {
     if (!Array.isArray(items) || items.length === 0) return null;
@@ -193,14 +143,9 @@ export function InfiniteTicker({ items = [], speedSeconds = 26 }) {
             <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-12 bg-gradient-to-r from-white dark:from-[#0D0D12] to-transparent z-10" />
             <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-12 bg-gradient-to-l from-white dark:from-[#0D0D12] to-transparent z-10" />
 
-            <motion.div
-                animate={{ x: ['0%', '-50%'] }}
-                transition={{
-                    repeat: Infinity,
-                    duration: speedSeconds,
-                    ease: 'linear',
-                }}
-                className="flex items-center gap-3 w-max"
+            <div
+                style={{ '--pf-marquee-dur': `${speedSeconds}s` }}
+                className="flex items-center gap-3 w-max pf-anim-marquee"
             >
                 {doubled.map((item, idx) => (
                     <div
@@ -210,13 +155,13 @@ export function InfiniteTicker({ items = [], speedSeconds = 26 }) {
                         {item.icon && <span className="text-sm">{item.icon}</span>}
                         <span>{item.label || item.name}</span>
                         {item.badge && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-[#7C3AED]/15 text-[#7C3AED] dark:text-purple-300 text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#7C3AED]/15 text-[#5B21B6] dark:text-purple-300 text-[10px]">
                                 {item.badge}
                             </span>
                         )}
                     </div>
                 ))}
-            </motion.div>
+            </div>
         </div>
     );
 }

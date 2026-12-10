@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@inertiajs/react';
-import { AnimatePresence, motion } from 'framer-motion';
 import LandingIcon from '@/Components/Brand/LandingIcon';
 import MascotAnimator from '@/Components/Brand/MascotAnimator';
 import RetroCartoonLoader from '@/Components/Brand/RetroCartoonLoader';
@@ -108,15 +107,13 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                         </p>
 
                         <div className="flex flex-wrap items-center lg:justify-start justify-center gap-3 pt-1">
-                            <motion.button
+                            <button
                                 type="button"
-                                whileHover={{ scale: 1.04 }}
-                                whileTap={{ scale: 0.97 }}
                                 onClick={() => setTrialOpen(true)}
-                                className="h-12 px-6 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-lg shadow-purple-600/25"
+                                className="h-12 px-6 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-semibold inline-flex items-center gap-2 transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer shadow-lg shadow-purple-600/25"
                             >
                                 Testar grátis por 15 dias →
-                            </motion.button>
+                            </button>
                             <Link
                                 href="/funcionalidades/cardapio-digital"
                                 className="h-12 px-6 rounded-full border border-black/15 dark:border-white/15 hover:border-[#7C3AED] hover:text-[#7C3AED] text-sm font-semibold inline-flex items-center justify-center transition-colors"
@@ -140,23 +137,15 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
 
                     {/* Hero Animated Stage (ready for drop-in MP4 video + unboxed Mascot) */}
                     <div className="relative shrink-0 mx-auto lg:mx-0 p-2 sm:p-4">
-                        <motion.div
-                            animate={{ y: [0, -7, 0], rotate: [-2, 1.5, -2] }}
-                            transition={{ repeat: Infinity, duration: 2.3, ease: 'easeInOut' }}
-                            className="hidden sm:flex absolute -top-2 -left-6 z-20 px-3 py-1.5 rounded-2xl bg-[#111018] text-white border border-emerald-400/40 shadow-xl items-center gap-1.5 text-[10px] font-mono font-bold"
-                        >
+                        <div className="hidden sm:flex absolute -top-2 -left-6 z-20 px-3 py-1.5 rounded-2xl bg-[#111018] text-white border border-emerald-400/40 shadow-xl items-center gap-1.5 text-[10px] font-mono font-bold pf-anim-float-a">
                             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                             <span>⚡ PIX R$ 89,90 aprovado</span>
-                        </motion.div>
+                        </div>
 
-                        <motion.div
-                            animate={{ y: [0, 6, 0], rotate: [2, -1.5, 2] }}
-                            transition={{ repeat: Infinity, duration: 2.6, ease: 'easeInOut', delay: 0.4 }}
-                            className="absolute -bottom-2 -right-2 sm:-right-7 z-20 px-3 py-1.5 rounded-2xl bg-[#111018] text-white border border-purple-400/40 shadow-xl flex items-center gap-1.5 text-[10px] font-mono font-bold"
-                        >
+                        <div className="absolute -bottom-2 -right-2 sm:-right-7 z-20 px-3 py-1.5 rounded-2xl bg-[#111018] text-white border border-purple-400/40 shadow-xl flex items-center gap-1.5 text-[10px] font-mono font-bold pf-anim-float-b">
                             <span className="text-purple-300">💬 Maya IA:</span>
                             <span className="text-emerald-300">Pedido no KDS!</span>
-                        </motion.div>
+                        </div>
 
                         <div className="w-60 h-60 sm:w-68 sm:h-68 flex flex-col items-center justify-center relative overflow-visible">
                             <HeroMediaStage
@@ -217,32 +206,20 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                         onClick={() => setHeroSlide(idx)}
                                         className={`relative w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                                             isActive
-                                                ? 'text-[#7C3AED] dark:text-purple-200'
-                                                : 'text-black/65 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/5'
+                                                ? 'text-[#5B21B6] dark:text-purple-200 bg-[#F3E8FF] dark:bg-[#7C3AED]/25 border border-[#7C3AED]/20'
+                                                : 'text-black/65 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
                                         }`}
                                     >
-                                        {isActive && (
-                                            <motion.span
-                                                layoutId="hero-active-pill"
-                                                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                                                className="absolute inset-0 rounded-lg bg-[#F3E8FF] dark:bg-[#7C3AED]/25 border border-[#7C3AED]/20 z-0"
-                                            />
-                                        )}
                                         <span className="relative z-10">{s.label}</span>
                                     </button>
                                 );
                             })}
                         </div>
                         <div className="bg-white dark:bg-[#0D0D12] rounded-2xl border border-black/8 dark:border-white/10 p-6 min-h-[248px] overflow-hidden">
-                            <AnimatePresence mode="wait">
-                                <motion.div
-                                    key={activeHero.id}
-                                    initial={{ opacity: 0, x: 18 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    exit={{ opacity: 0, x: -18 }}
-                                    transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                                    className="flex flex-col md:flex-row gap-6 items-center justify-between"
-                                >
+                            <div
+                                key={activeHero.id}
+                                className="flex flex-col md:flex-row gap-6 items-center justify-between animate-scale-in"
+                            >
                                     <div className="flex-1 space-y-4 w-full min-w-0">
                                         <div className="flex items-center justify-between gap-2">
                                             <span className="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] text-[#7C3AED] text-[10px] font-mono font-bold uppercase">
@@ -275,8 +252,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     <div className="w-40 h-40 sm:w-44 sm:h-44 flex items-center justify-center shrink-0 overflow-visible">
                                         <MascotAnimator variant={activeHero.mascotVariant || 'hero'} className="w-36 h-36 sm:w-40 sm:h-40" />
                                     </div>
-                                </motion.div>
-                            </AnimatePresence>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -448,17 +424,12 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                         { to: 15, suffix: ' min', label: 'para colocar seu cardápio no ar', color: '' },
                     ].map((kpi, idx) => (
                         <StaggerItem key={kpi.label}>
-                            <motion.div
-                                whileHover={{ y: -4, scale: 1.02 }}
-                                animate={{ y: [0, -2.5, 0] }}
-                                transition={{ y: { repeat: Infinity, duration: 2.3, delay: idx * 0.2, ease: 'easeInOut' } }}
-                                className="p-4 rounded-2xl bg-[#F4F5F7]/70 dark:bg-white/[0.03] border border-black/5 dark:border-white/10 hover:border-[#7C3AED]/40 transition-all"
-                            >
+                            <div className="p-4 rounded-2xl bg-[#F4F5F7]/70 dark:bg-white/[0.03] border border-black/5 dark:border-white/10 hover:border-[#7C3AED]/40 hover:-translate-y-1 transition-all duration-200">
                                 <p className={`text-3xl font-black ${kpi.color}`}>
                                     <AnimatedCounter to={kpi.to} suffix={kpi.suffix} duration={1.1} />
                                 </p>
                                 <p className="text-xs text-black/65 dark:text-slate-400 mt-1">{kpi.label}</p>
-                            </motion.div>
+                            </div>
                         </StaggerItem>
                     ))}
                 </StaggerGrid>
@@ -510,15 +481,10 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                         </button>
                     </div>
 
-                    <AnimatePresence mode="wait">
-                        <motion.div
-                            key={activeTab.id}
-                            initial={{ opacity: 0, y: 14 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -14 }}
-                            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                            className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center"
-                        >
+                    <div
+                        key={activeTab.id}
+                        className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center animate-scale-in"
+                    >
                             <div className="bg-white text-black rounded-2xl p-6 shadow-lg flex flex-col sm:flex-row gap-5 items-center">
                                 <div className="w-36 h-36 flex items-center justify-center shrink-0 overflow-visible">
                                     <MascotAnimator variant={activeTab.mascotVariant || 'hero'} className="w-32 h-32" />
@@ -548,22 +514,17 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             </div>
 
                             <div className="space-y-2.5">
-                                {activeTab.cards.map((card, i) => (
-                                    <motion.div
+                                {activeTab.cards.map((card) => (
+                                    <div
                                         key={card.title}
-                                        initial={{ opacity: 0, x: 16 }}
-                                        animate={{ opacity: 1, x: 0 }}
-                                        transition={{ duration: 0.25, delay: i * 0.05 }}
-                                        whileHover={{ x: 4, backgroundColor: 'rgba(0,0,0,0.32)' }}
-                                        className="rounded-xl bg-black/20 border border-white/20 p-3.5 transition-colors"
+                                        className="rounded-xl bg-black/20 hover:bg-black/30 border border-white/20 p-3.5 transition-all duration-200 hover:translate-x-1"
                                     >
                                         <p className="text-sm font-bold text-white">{card.title}</p>
                                         <p className="text-xs text-white/95 mt-0.5">{card.desc}</p>
-                                    </motion.div>
+                                    </div>
                                 ))}
                             </div>
-                        </motion.div>
-                    </AnimatePresence>
+                    </div>
 
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                         {CORAL_TABS.map((tb, idx) => {
@@ -575,19 +536,12 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     onClick={() => setCoralTab(idx)}
                                     className={`relative w-10 h-10 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
                                         isActive
-                                            ? 'text-[#5B21B6] border-white shadow-md'
+                                            ? 'bg-white text-[#5B21B6] border-white shadow-md'
                                             : 'bg-black/20 text-white border-white/25 hover:bg-black/35'
                                     }`}
                                     title={tb.step}
                                     aria-label={tb.step}
                                 >
-                                    {isActive && (
-                                        <motion.span
-                                            layoutId="coral-active-tab"
-                                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                                            className="absolute inset-0 rounded-[11px] bg-white z-0"
-                                        />
-                                    )}
                                     <LandingIcon name={tb.icon} className="w-[18px] h-[18px] relative z-10" />
                                 </button>
                             );
@@ -727,30 +681,21 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                         className="w-full flex items-center justify-between gap-4 text-left font-bold text-sm cursor-pointer"
                                     >
                                         <span>{item.q}</span>
-                                        <motion.span
-                                            animate={{ rotate: isOpen ? 180 : 0 }}
-                                            transition={{ duration: 0.2 }}
-                                            className="w-6 h-6 rounded-full bg-[#7C3AED] text-white flex items-center justify-center text-xs shrink-0"
+                                        <span
+                                            className={`w-6 h-6 rounded-full bg-[#7C3AED] text-white flex items-center justify-center text-xs shrink-0 transition-transform duration-200 ${
+                                                isOpen ? 'rotate-180' : ''
+                                            }`}
                                         >
                                             {isOpen ? '−' : '+'}
-                                        </motion.span>
+                                        </span>
                                     </button>
-                                    <AnimatePresence initial={false}>
-                                        {isOpen && (
-                                            <motion.div
-                                                key="faq-answer"
-                                                initial={{ opacity: 0, height: 0 }}
-                                                animate={{ opacity: 1, height: 'auto' }}
-                                                exit={{ opacity: 0, height: 0 }}
-                                                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                                                className="overflow-hidden"
-                                            >
-                                                <p className="mt-2 text-xs text-black/70 dark:text-slate-300 leading-relaxed">
-                                                    {item.a}
-                                                </p>
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
+                                    {isOpen && (
+                                        <div className="overflow-hidden">
+                                            <p className="mt-2 text-xs text-black/70 dark:text-slate-300 leading-relaxed">
+                                                {item.a}
+                                            </p>
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}

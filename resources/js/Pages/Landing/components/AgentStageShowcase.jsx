@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Link } from '@inertiajs/react';
-import { motion } from 'framer-motion';
 import AgentAvatar from '@/Components/Brand/AgentAvatar';
 import { SmoothReveal } from '@/Components/Brand/FluidMotion';
 import { AI_AGENTS } from '../landingData';
@@ -74,17 +73,17 @@ export default function AgentStageShowcase() {
                         const ag = AI_AGENTS[slot.idx];
                         const isCenter = slot.offset === 0;
                         return (
-                            <motion.div
+                            <div
                                 key={`${ag.id}-${slot.offset}`}
-                                style={{ zIndex: slot.z, willChange: 'transform, opacity' }}
-                                animate={{
-                                    x: slot.x,
-                                    scale: slot.scale,
+                                style={{
+                                    zIndex: slot.z,
                                     opacity: slot.opacity,
+                                    transform: `translate3d(${slot.x}, 0, 0) scale(${slot.scale})`,
+                                    transition: 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+                                    willChange: 'transform, opacity',
                                 }}
-                                transition={{ type: 'spring', stiffness: 260, damping: 26 }}
                                 onClick={() => setActiveIdx(slot.idx)}
-                                className={`absolute w-[235px] sm:w-[270px] rounded-3xl p-4 cursor-pointer border transition-shadow ${
+                                className={`absolute w-[235px] sm:w-[270px] rounded-3xl p-4 cursor-pointer border ${
                                     isCenter
                                         ? 'bg-gradient-to-b from-[#6D28D9] to-[#4C1D95] text-white border-[#A78BFA]/70 shadow-[0_24px_60px_rgba(124,58,237,0.38)]'
                                         : 'bg-white/95 dark:bg-[#14141B]/95 text-black dark:text-white border-black/10 dark:border-white/10 shadow-xl hidden sm:block'
@@ -147,7 +146,7 @@ export default function AgentStageShowcase() {
                                         </div>
                                     )}
                                 </div>
-                            </motion.div>
+                            </div>
                         );
                     })}
                 </div>
@@ -157,15 +156,13 @@ export default function AgentStageShowcase() {
                     {AI_AGENTS.map((ag, idx) => {
                         const isSelected = idx === activeIdx;
                         return (
-                            <motion.button
+                            <button
                                 key={ag.id}
                                 type="button"
                                 onClick={() => setActiveIdx(idx)}
                                 onMouseEnter={() => setActiveIdx(idx)}
-                                whileHover={{ y: -6, scale: 1.06 }}
-                                whileTap={{ scale: 0.96 }}
                                 aria-label={`Selecionar agente ${ag.name}`}
-                                className={`group relative flex flex-col items-center gap-1 px-1.5 py-2 rounded-2xl transition-colors cursor-pointer ${
+                                className={`group relative flex flex-col items-center gap-1 px-1.5 py-2 rounded-2xl transition-all duration-200 hover:-translate-y-1.5 hover:scale-105 active:scale-95 cursor-pointer ${
                                     isSelected
                                         ? 'bg-[#7C3AED]/12 ring-1 ring-[#7C3AED]/45'
                                         : 'hover:bg-black/5 dark:hover:bg-white/5'
@@ -191,7 +188,7 @@ export default function AgentStageShowcase() {
                                 >
                                     {ag.name}
                                 </span>
-                            </motion.button>
+                            </button>
                         );
                     })}
                 </div>

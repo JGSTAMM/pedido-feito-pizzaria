@@ -287,3 +287,89 @@ html {
 .animate-film-flicker {
     animation: film-flicker 0.18s steps(2, end) infinite;
 }
+
+/* ── GPU-Composited Landing Animations (Zero JS Main-Thread Overhead) ── */
+@keyframes pf-bob {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-2.5deg) scale(1, 1); }
+    50% { transform: translate3d(0, -6px, 0) rotate(2.5deg) scale(1.03, 0.97); }
+}
+.pf-anim-bob {
+    animation: pf-bob var(--pf-dur, 1.6s) ease-in-out var(--pf-delay, 0s) infinite;
+    will-change: transform;
+}
+
+@keyframes pf-part-sway {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-10deg) scale(1); }
+    50% { transform: translate3d(0, -6px, 0) rotate(12deg) scale(1.06); }
+}
+.pf-anim-part {
+    animation: pf-part-sway var(--pf-dur, 1.3s) ease-in-out var(--pf-delay, 0s) infinite;
+    will-change: transform;
+}
+
+@keyframes pf-float-a {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-2deg); }
+    50% { transform: translate3d(0, -7px, 0) rotate(1.5deg); }
+}
+.pf-anim-float-a {
+    animation: pf-float-a 2.3s ease-in-out infinite;
+    will-change: transform;
+}
+
+@keyframes pf-float-b {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(2deg); }
+    50% { transform: translate3d(0, 6px, 0) rotate(-1.5deg); }
+}
+.pf-anim-float-b {
+    animation: pf-float-b 2.6s ease-in-out 0.4s infinite;
+    will-change: transform;
+}
+
+@keyframes pf-marquee {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-50%, 0, 0); }
+}
+.pf-anim-marquee {
+    animation: pf-marquee var(--pf-marquee-dur, 24s) linear infinite;
+    will-change: transform;
+}
+
+@keyframes pf-fx-rise {
+    0%, 100% { transform: translate3d(0, 2px, 0) scale(0.88); opacity: 0.45; }
+    50% { transform: translate3d(0, -8px, 0) scale(1.18); opacity: 1; }
+}
+.pf-anim-fx-rise {
+    animation: pf-fx-rise 1.35s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+@keyframes pf-dash-run {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-50%, 0, 0); }
+}
+.pf-anim-dash-run {
+    animation: pf-dash-run 0.45s linear infinite;
+    will-change: transform;
+}
+
+@keyframes pf-spin-slow {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+.pf-anim-spin-slow {
+    animation: pf-spin-slow 28s linear infinite;
+    will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pf-anim-bob,
+    .pf-anim-part,
+    .pf-anim-float-a,
+    .pf-anim-float-b,
+    .pf-anim-marquee,
+    .pf-anim-fx-rise,
+    .pf-anim-dash-run,
+    .pf-anim-spin-slow {
+        animation: none !important;
+    }
+}

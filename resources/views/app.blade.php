@@ -410,8 +410,7 @@
     @endif
 
     @if (! empty($primaryGoogleTagId))
-        <!-- Google tag (gtag.js) -->
-        <script async src="https://www.googletagmanager.com/gtag/js?id={{ $primaryGoogleTagId }}"></script>
+        <!-- Google tag (gtag.js) — queued immediately, script loaded on first interaction or idle after load to keep TBT near zero -->
         <script>
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
@@ -419,8 +418,27 @@
             @foreach ($googleTagIds as $gTagId)
                 gtag('config', @js($gTagId));
             @endforeach
+            (function() {
+                var loaded = false;
+                function loadGtagScript() {
+                    if (loaded) return;
+                    loaded = true;
+                    var s = document.createElement('script');
+                    s.async = true;
+                    s.src = 'https://www.googletagmanager.com/gtag/js?id={{ $primaryGoogleTagId }}';
+                    document.head.appendChild(s);
+                }
+                window.__pfLoadGtag = loadGtagScript;
+                ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove'].forEach(function(evt) {
+                    window.addEventListener(evt, loadGtagScript, { once: true, passive: true });
+                });
+                window.addEventListener('load', function() {
+                    setTimeout(loadGtagScript, 3500);
+                }, { once: true });
+            })();
             window.pfTrackEvent = function(eventName, params) {
                 try {
+                    if (typeof window.__pfLoadGtag === 'function') window.__pfLoadGtag();
                     if (typeof window.gtag === 'function') {
                         window.gtag('event', eventName, params || {});
                     }
@@ -431,6 +449,7 @@
             <!-- Google tag (gtag.js) event - Solicitar cotação & Assinatura conversion helpers -->
             <script>
                 function gtagSendEvent(url) {
+                    if (typeof window.__pfLoadGtag === 'function') window.__pfLoadGtag();
                     var callback = function () {
                         if (typeof url === 'string' && url) {
                             window.location = url;
@@ -444,6 +463,7 @@
                 }
 
                 function gtag_report_conversion(url) {
+                    if (typeof window.__pfLoadGtag === 'function') window.__pfLoadGtag();
                     var callback = function () {
                         if (typeof(url) !== 'undefined' && url) {
                             window.location = url;

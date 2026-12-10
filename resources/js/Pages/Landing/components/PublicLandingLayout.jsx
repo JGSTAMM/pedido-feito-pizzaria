@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import axios from 'axios';
-import { AnimatePresence, motion } from 'framer-motion';
 import ThemeToggle from '@/Components/ThemeToggle';
 import LandingIcon from '@/Components/Brand/LandingIcon';
 import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
@@ -222,15 +221,8 @@ export default function PublicLandingLayout({
                     </div>
 
                     {/* Mega-menu 3 colunas — todas as rotas públicas em /funcionalidades/{slug} */}
-                    <AnimatePresence>
-                        {megaMenuOpen && (
-                            <motion.div
-                                initial={{ opacity: 0, y: -8, scale: 0.985 }}
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                exit={{ opacity: 0, y: -8, scale: 0.985 }}
-                                transition={{ duration: 0.18 }}
-                                className="absolute left-0 right-0 top-16 rounded-3xl bg-white dark:bg-[#14141B] border border-black/10 dark:border-white/10 shadow-2xl p-6 z-50"
-                            >
+                    {megaMenuOpen && (
+                        <div className="absolute left-0 right-0 top-16 rounded-3xl bg-white dark:bg-[#14141B] border border-black/10 dark:border-white/10 shadow-2xl p-6 z-50 animate-scale-in">
                                 <div className="text-center mb-5 space-y-1.5">
                                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4F5F7] dark:bg-white/5 text-[10px] font-mono uppercase tracking-widest text-[#7C3AED]">
                                         • FUNCIONALIDADES
@@ -298,9 +290,8 @@ export default function PublicLandingLayout({
                                         Testar grátis por 15 dias →
                                     </button>
                                 </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
+                        </div>
+                    )}
 
                     {/* Mobile Navigation Drawer */}
                     {mobileMenuOpen && (

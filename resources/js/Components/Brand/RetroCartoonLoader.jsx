@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import AgentAvatar from './AgentAvatar';
 import MascotAnimator from './MascotAnimator';
 import { AGENT_CHOREOGRAPHY } from './characterChoreography';
@@ -95,21 +94,14 @@ export default function RetroCartoonLoader({
               ? 'SINCRONIZANDO WHATSAPP, KDS, SALÃO & MOTOBOYS...'
               : 'BLINDANDO O CAIXA • 0% DE COMISSÃO PRONTO!';
 
+    if (!isVisible) return null;
+
     return (
-        <AnimatePresence>
-            {isVisible && (
-                <motion.div
+                <div
                     key="retro-cartoon-loader"
                     role="dialog"
                     aria-label="Abertura animada anos 30 Pedido Feito com mascote correndo e 11 IAs trabalhando"
-                    initial={{ clipPath: 'circle(150% at 50% 50%)', opacity: 1 }}
-                    animate={{ clipPath: 'circle(150% at 50% 50%)', opacity: 1 }}
-                    exit={{
-                        clipPath: 'circle(0% at 50% 50%)',
-                        opacity: 0,
-                        transition: { duration: 0.55, ease: [0.65, 0, 0.35, 1] },
-                    }}
-                    className="fixed inset-0 z-[100] bg-[#07060B] text-white flex flex-col items-center justify-between p-4 sm:p-6 overflow-hidden select-none"
+                    className="fixed inset-0 z-[100] bg-[#07060B] text-white flex flex-col items-center justify-between p-4 sm:p-6 overflow-hidden select-none animate-scale-in"
                 >
                     {/* 1930s Vintage Projector Sunburst & Vignette */}
                     <div
@@ -121,10 +113,8 @@ export default function RetroCartoonLoader({
                     />
 
                     {/* Rotating 1930s Title-Card Rays */}
-                    <motion.div
-                        animate={{ rotate: 360 }}
-                        transition={{ repeat: Infinity, duration: 28, ease: 'linear' }}
-                        className="pointer-events-none absolute w-[920px] h-[920px] opacity-15"
+                    <div
+                        className="pointer-events-none absolute w-[920px] h-[920px] opacity-15 pf-anim-spin-slow"
                         style={{
                             background:
                                 'repeating-conic-gradient(from 0deg, rgba(167,139,250,0.45) 0deg 10deg, transparent 10deg 24deg)',
@@ -163,12 +153,9 @@ export default function RetroCartoonLoader({
                             const fxName = AGENT_CHOREOGRAPHY[agent.id]?.actionLabel || agent.badge;
 
                             return (
-                                <motion.div
+                                <div
                                     key={agent.id}
                                     style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                                    initial={{ opacity: 0, scale: 0.4 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    transition={{ duration: 0.35, delay: idx * 0.04 }}
                                     title={fxName}
                                     className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group"
                                 >
@@ -190,7 +177,7 @@ export default function RetroCartoonLoader({
                                     <span className="text-[9.5px] sm:text-[10.5px] font-black tracking-tight text-white bg-black/60 px-1.5 rounded">
                                         {agent.name}
                                     </span>
-                                </motion.div>
+                                </div>
                             );
                         })}
 
@@ -203,15 +190,11 @@ export default function RetroCartoonLoader({
                             />
                             {/* Scrolling 1930s rubber-hose road dashes beneath the runner */}
                             <div className="w-32 h-1.5 rounded-full overflow-hidden bg-white/10 mt-0.5 flex items-center">
-                                <motion.div
-                                    animate={{ x: ['0%', '-50%'] }}
-                                    transition={{ repeat: Infinity, duration: 0.45, ease: 'linear' }}
-                                    className="flex gap-2 w-max"
-                                >
+                                <div className="flex gap-2 w-max pf-anim-dash-run">
                                     {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
                                         <span key={i} className="w-4 h-0.5 rounded-full bg-purple-300/70 shrink-0" />
                                     ))}
-                                </motion.div>
+                                </div>
                             </div>
                             <span className="mt-1.5 px-3 py-0.5 rounded-full bg-[#7C3AED] text-white text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-widest shadow-lg">
                                 PEDIDO-FEITO • EM CORRIDA
@@ -226,16 +209,12 @@ export default function RetroCartoonLoader({
                             <span className="text-emerald-400 ml-2 shrink-0">{progress}%</span>
                         </div>
                         <div className="h-2.5 w-full rounded-full bg-white/10 border border-white/15 overflow-hidden p-0.5">
-                            <motion.div
-                                initial={{ width: '0%' }}
-                                animate={{ width: `${progress}%` }}
-                                transition={{ duration: 0.1 }}
-                                className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] via-[#A78BFA] to-emerald-400"
+                            <div
+                                style={{ width: `${progress}%` }}
+                                className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] via-[#A78BFA] to-emerald-400 transition-[width] duration-100"
                             />
                         </div>
                     </div>
-                </motion.div>
-            )}
-        </AnimatePresence>
+                </div>
     );
 }
