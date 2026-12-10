@@ -218,17 +218,20 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     <button
                                         key={s.id}
                                         type="button"
-                                        onClick={() => setHeroSlide(idx)}
+                                        onClick={() => {
+                                            setHeroSlide(idx);
+                                            setHeroPaused(true);
+                                        }}
                                         className={`relative shrink-0 lg:w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                                             isActive
                                                 ? 'text-[#5B21B6] dark:text-purple-200 bg-[#F3E8FF] dark:bg-[#7C3AED]/25 border border-[#7C3AED]/30 shadow-xs'
-                                                : 'text-slate-700 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
+                                                : 'text-slate-800 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
                                         }`}
                                     >
                                         <span className="relative z-10 block">{s.label}</span>
                                         <span
                                             className={`relative z-10 hidden lg:block text-[10px] font-mono mt-0.5 ${
-                                                isActive ? 'text-[#6D28D9] dark:text-purple-300' : 'text-slate-500 dark:text-slate-400'
+                                                isActive ? 'text-[#5B21B6] dark:text-purple-200' : 'text-slate-700 dark:text-slate-300'
                                             }`}
                                         >
                                             {s.badge}
@@ -280,7 +283,8 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     sizes="(max-width: 1024px) 92vw, 760px"
                                     width="760"
                                     height="445"
-                                    loading="lazy"
+                                    loading="eager"
+                                    fetchPriority={heroSlide === 0 ? 'high' : 'auto'}
                                     decoding="async"
                                     alt={activeHero.screenAlt}
                                     className="w-full h-full object-cover object-top block transition-transform duration-300 group-hover:scale-[1.015]"

@@ -376,6 +376,19 @@
     <meta name="apple-mobile-web-app-title" content="{{ $appleTitle }}" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
+    @if (request()->is('/'))
+        {{-- Preload Desktop LCP real-system screenshot immediately with high fetchpriority --}}
+        <link
+            rel="preload"
+            as="image"
+            href="/images/screens/gestor-sm.webp"
+            imagesrcset="/images/screens/gestor-sm.webp 760w, /images/screens/gestor.webp 1200w"
+            imagesizes="(max-width: 1024px) 92vw, 760px"
+            media="(min-width: 1024px)"
+            fetchpriority="high"
+        />
+    @endif
+
     {{-- Non-blocking Google Fonts (Material Symbols only loaded outside public landing & auth pages to save 1.12 MB) --}}
     <link href="https://fonts.googleapis.com" rel="preconnect" />
     <link crossorigin href="https://fonts.gstatic.com" rel="preconnect" />
