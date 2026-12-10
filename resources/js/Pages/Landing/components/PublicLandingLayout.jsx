@@ -3,6 +3,7 @@ import { Link } from '@inertiajs/react';
 import axios from 'axios';
 import { AnimatePresence, motion } from 'framer-motion';
 import ThemeToggle from '@/Components/ThemeToggle';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 import { AmbientParallaxOrbs } from '@/Components/Brand/FluidMotion';
 import { trackEvent, trackGoogleAdsQuote, trackGoogleAdsSubscription } from '@/utils/analytics';
@@ -171,9 +172,10 @@ export default function PublicLandingLayout({
                             }`}
                         >
                             <span>Funcionalidades</span>
-                            <span className="material-symbols-outlined text-[16px]">
-                                {megaMenuOpen ? 'expand_less' : 'expand_more'}
-                            </span>
+                            <LandingIcon
+                                name={megaMenuOpen ? 'expand_less' : 'expand_more'}
+                                className="w-4 h-4"
+                            />
                         </button>
 
                         {NAV_LINKS.slice(1).map((item) => (
@@ -212,9 +214,10 @@ export default function PublicLandingLayout({
                             aria-label="Abrir menu de páginas"
                             className="lg:hidden w-9 h-9 rounded-full border border-black/10 dark:border-white/10 flex items-center justify-center cursor-pointer"
                         >
-                            <span className="material-symbols-outlined text-[18px]">
-                                {mobileMenuOpen ? 'close' : 'menu'}
-                            </span>
+                            <LandingIcon
+                                name={mobileMenuOpen ? 'close' : 'menu'}
+                                className="w-[18px] h-[18px]"
+                            />
                         </button>
                     </div>
 
@@ -247,10 +250,8 @@ export default function PublicLandingLayout({
                                     {MEGA_MENU_COLUMNS.map((col) => (
                                         <div key={col.title} className="space-y-2">
                                             <div className="flex items-center gap-2 px-2 pb-1">
-                                                <span className="w-7 h-7 rounded-xl bg-[#F3E8FF] dark:bg-[#7C3AED]/20 text-[#7C3AED] flex items-center justify-center shrink-0">
-                                                    <span className="material-symbols-outlined text-[16px]">
-                                                        {col.icon}
-                                                    </span>
+                                                <span className="w-7 h-7 rounded-xl bg-[#F3E8FF] dark:bg-[#7C3AED]/20 text-[#6D28D9] dark:text-purple-300 flex items-center justify-center shrink-0">
+                                                    <LandingIcon name={col.icon} className="w-4 h-4" />
                                                 </span>
                                                 <p className="font-bold text-sm">{col.title}</p>
                                             </div>
@@ -261,10 +262,8 @@ export default function PublicLandingLayout({
                                                     onClick={() => setMegaMenuOpen(false)}
                                                     className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-[#F4F5F7] dark:hover:bg-white/5 transition-colors group"
                                                 >
-                                                    <span className="w-7 h-7 rounded-lg bg-[#F4F5F7] dark:bg-white/5 group-hover:bg-[#7C3AED] group-hover:text-white text-black/55 dark:text-slate-300 flex items-center justify-center shrink-0 transition-colors mt-0.5">
-                                                        <span className="material-symbols-outlined text-[15px]">
-                                                            {item.icon}
-                                                        </span>
+                                                    <span className="w-7 h-7 rounded-lg bg-[#F4F5F7] dark:bg-white/5 group-hover:bg-[#7C3AED] group-hover:text-white text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 transition-colors mt-0.5">
+                                                        <LandingIcon name={item.icon} className="w-[15px] h-[15px]" />
                                                     </span>
                                                     <span className="min-w-0">
                                                         <span className="font-semibold block group-hover:text-[#7C3AED] transition-colors">
@@ -344,9 +343,9 @@ export default function PublicLandingLayout({
 
             {/* Purple Final CTA Banner */}
             <section className="max-w-6xl w-full mx-auto px-5 py-10 relative z-10">
-                <div className="rounded-[32px] bg-gradient-to-br from-[#6D28D9] via-[#7C3AED] to-[#5B21B6] text-white p-8 sm:p-12 shadow-2xl grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-8 items-center">
+                <div className="rounded-[32px] bg-gradient-to-br from-[#5B21B6] via-[#6D28D9] to-[#4C1D95] text-white p-8 sm:p-12 shadow-2xl grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-8 items-center">
                     <div className="space-y-4">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[10px] font-mono uppercase tracking-wider">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/25 text-white text-[10px] font-mono uppercase tracking-wider">
                             • COMECE HOJE
                         </span>
                         <h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight">
@@ -355,7 +354,7 @@ export default function PublicLandingLayout({
                                 começa agora.
                             </span>
                         </h2>
-                        <p className="text-sm text-white/85 max-w-xl leading-relaxed">
+                        <p className="text-sm text-white/95 max-w-xl leading-relaxed">
                             15 dias grátis com todos os recursos, 11 agentes de IA e 0% de comissão por pedido no seu canal próprio.
                         </p>
                         <div className="flex flex-wrap gap-3 pt-1">
@@ -393,19 +392,19 @@ export default function PublicLandingLayout({
                             <PedidoFeitoMark size="md" lightWordmark />
                             <p className="text-lg font-bold">
                                 Delivery{' '}
-                                <span className="font-editorial italic text-[#7C3AED]">
+                                <span className="font-editorial italic text-[#A78BFA]">
                                     que é seu.
                                 </span>{' '}
                                 Sonho também.
                             </p>
-                            <p className="text-white/60 pt-1">
+                            <p className="text-white/75 pt-1">
                                 Desenvolvido com excelência por{' '}
                                 <strong className="text-white">Pixirica Tecnologias</strong>
                             </p>
                         </div>
 
                         <div className="space-y-2">
-                            <p className="font-mono text-[10px] text-[#7C3AED] uppercase">
+                            <p className="font-mono text-[10px] text-[#A78BFA] uppercase">
                                 • PÁGINAS
                             </p>
                             <Link href="/" className="block text-white/75 hover:text-white">
@@ -426,7 +425,7 @@ export default function PublicLandingLayout({
                         </div>
 
                         <div className="space-y-2">
-                            <p className="font-mono text-[10px] text-[#7C3AED] uppercase">
+                            <p className="font-mono text-[10px] text-[#A78BFA] uppercase">
                                 • FUNCIONALIDADES
                             </p>
                             <Link
@@ -462,7 +461,7 @@ export default function PublicLandingLayout({
                         </div>
 
                         <div className="space-y-2">
-                            <p className="font-mono text-[10px] text-[#7C3AED] uppercase">
+                            <p className="font-mono text-[10px] text-[#A78BFA] uppercase">
                                 • CONTATO &amp; ACESSO
                             </p>
                             <p className="text-white/75">Torres, Rio Grande do Sul - BR</p>
@@ -483,7 +482,7 @@ export default function PublicLandingLayout({
                         </div>
                     </div>
 
-                    <div className="pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-white/50">
+                    <div className="pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-white/75">
                         <span>
                             © 2026 PEDIDO FEITO 2.0 • PIXIRICA TECNOLOGIAS. TODOS OS DIREITOS RESERVADOS.
                         </span>
@@ -517,9 +516,7 @@ export default function PublicLandingLayout({
 
                         {trialSent ? (
                             <div className="py-6 text-center space-y-3.5">
-                                <span className="material-symbols-outlined text-4xl text-emerald-500">
-                                    check_circle
-                                </span>
+                                <LandingIcon name="check_circle" className="w-10 h-10 text-emerald-500 mx-auto" />
                                 <h3 className="text-xl font-bold">Cadastro recebido!</h3>
                                 <p className="text-xs text-black/70 dark:text-slate-300">
                                     Seu ambiente <strong>{trialResult?.tenant?.restaurant_name || trialForm.company_name}</strong> foi provisionado com 15 dias grátis

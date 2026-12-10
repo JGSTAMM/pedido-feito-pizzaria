@@ -2,49 +2,35 @@
 
 > Plataforma Pedido Feito (Pedido Feito 2.0): sistema SaaS multi-tenant para restaurantes, pizzarias, hamburguerias e delivery com cardápio digital próprio (0% de comissão), atendimento automatizado por IA no WhatsApp 24h (texto, áudio e imagem), PDV frente de caixa com blindagem (Box Lock), mapa de salão, App do Garçom, KDS na cozinha, despacho de motoboys com rota Google Maps via WhatsApp e calculadora de CMV — desenvolvida por Pixirica Tecnologias.
 
-## Proposta de Valor
-- Canal próprio de vendas com 0% de comissão por pedido, substituindo taxas de 12% a 27% dos marketplaces.
-- Cardápio digital próprio em `https://www.pedidofeito.tech/{slug}` trilíngue (Português, Inglês e Espanhol) com montador de pizzas (até 3 sabores), cupons de desconto, cashback automático, pagamento PIX/Cartão Mercado Pago por loja e pedido agendado.
-- Atendimento automático 24h no WhatsApp via Maya IA (Coexy / Meta Cloud API): interpreta texto, áudio (Gemini/OpenAI) e imagens, sugere adicionais, envia PIX dinâmico Mercado Pago e lança o pedido no Kanban e KDS.
-- Gestor de Pedidos Kanban em 5 etapas integrado ao KDS, impressão térmica não fiscal ESC/POS (58mm/80mm) e despacho em 1 clique no WhatsApp com link da rota Google Maps para motoboys.
-- Integração oficial iFood Merchant API v1.0 (OAuth2 + polling) e webhook integrável para 99Food/Rappi. Emissão fiscal NFC-e/SEFAZ prevista para versões futuras (não inclusa na v2.0).
-- Blindagem Financeira de Caixa (Box Lock) com sangria, suprimento, fechamento cego e calculadora inteligente de CMV.
-- Time completo de 11 Agentes de IA operando do atendimento ao financeiro.
+## Páginas Principais
+- [Home Comercial — Pedido Feito](https://www.pedidofeito.tech/): Visão geral do sistema de delivery 0% comissão, salão, PDV, KDS e 11 agentes de IA.
+- [Planos e Preços (Plano Único)](https://www.pedidofeito.tech/planos): Simulador transparente de mensalidade por faturamento (piso R$ 120/mês, 4% intermediário, teto R$ 300/mês, 15 dias grátis).
+- [Calculadora de CMV Grátis](https://www.pedidofeito.tech/calcule-seu-cmv): Ferramenta gratuita para calcular Custo de Mercadoria Vendida e margem real de pratos e pizzas.
+- [Integrações Oficiais](https://www.pedidofeito.tech/integracoes): WhatsApp com IA, Mercado Pago PIX/Cartão, iFood Merchant API v1.0, impressoras térmicas ESC/POS e Meta Pixel.
+- [Sobre Nós & Identidade Visual](https://www.pedidofeito.tech/sobre-nos): História da plataforma desenvolvida pela Pixirica Tecnologias em Torres - RS.
+- [Restaurantes Parceiros](https://www.pedidofeito.tech/parceiros): Cases reais de estabelecimentos operando com canal próprio de delivery.
+- [Documentação Completa para LLMs](https://www.pedidofeito.tech/llms-full.txt): Referência expandida de recursos, preços e perguntas frequentes.
 
-## Plano Único Transparente (por faturamento)
-- Até R$ 3.000/mês: valor mínimo fixo de R$ 120/mês (R$ 4,00/dia) com 100% dos recursos incluídos.
-- Entre R$ 3.000 e R$ 7.500/mês: 4% sobre o faturamento mensal (ex.: R$ 3.500 = R$ 140/mês).
-- Acima de R$ 7.500/mês: teto fixo de R$ 300/mês (R$ 10,00/dia), mesmo faturando R$ 20.000+ por mês.
-- Teste gratuito de 15 dias sem cartão de crédito e sem multa de cancelamento.
+## Funcionalidades
+- [Time de 11 Agentes de IA](https://www.pedidofeito.tech/funcionalidades/time-de-agentes): Maya, Bia, Clara, Enzo, Lucas, Theo, Otávio, Lorena, Rafael, Davi e Samuel atuando do atendimento ao financeiro.
+- [Atendimento no WhatsApp 24h](https://www.pedidofeito.tech/funcionalidades/atendimento-whatsapp): Maya IA interpreta texto, áudio e imagem, monta pizzas, gera PIX e lança o pedido no Kanban e KDS.
+- [Cardápio Digital Próprio](https://www.pedidofeito.tech/funcionalidades/cardapio-digital): Canal próprio trilíngue (PT/EN/ES) com montador de pizzas até 3 sabores, cupons e cashback.
+- [Tráfego Pago Local (Meta Ads)](https://www.pedidofeito.tech/funcionalidades/trafego-pago): Campanhas locais com rastreamento Meta Pixel e UTM direto para o cardápio 0% taxa.
+- [Disparos no WhatsApp com IA](https://www.pedidofeito.tech/funcionalidades/disparos-whatsapp): Campanhas de recompra e CRM automatizado para a base própria de clientes.
+- [Recuperador Automático de Clientes](https://www.pedidofeito.tech/funcionalidades/recuperador-clientes): Identifica clientes inativos há mais de 15 dias e reativa com cashback.
+- [Programa de Fidelidade & Cashback](https://www.pedidofeito.tech/funcionalidades/programa-fidelidade): Retorno automático de saldo por pedido concluído.
+- [Cupons Inteligentes](https://www.pedidofeito.tech/funcionalidades/cupons-inteligentes): Cupons percentuais, fixos e frete grátis com trava de pedido mínimo.
+- [Relatórios de Lucro & Box Lock](https://www.pedidofeito.tech/funcionalidades/relatorios-lucro): Blindagem financeira de caixa, fechamento cego, sangrias e auditoria de CMV.
+- [Gestor de Pedidos Kanban, KDS & Motoboys](https://www.pedidofeito.tech/funcionalidades/gestor-pedidos): Fluxo em 5 etapas, monitor de cozinha, impressão ESC/POS e despacho no WhatsApp com rota Google Maps.
+- [Gestão de Salão, QR Mesa & PDV](https://www.pedidofeito.tech/funcionalidades/gestao-restaurante): Mapa visual de mesas, App do Garçom e fechamento rápido de comandas.
 
-## Restaurantes Parceiros
-- **Sr. & Sra. Lucchese Pizzaria** (Torres - RS): https://www.pedidofeito.tech/sresralucchese
+## Restaurantes Parceiros Ao Vivo
+- [Sr. & Sra. Lucchese Pizzaria — Cardápio Digital](https://www.pedidofeito.tech/sresralucchese): Cardápio oficial em produção em Torres - RS.
 
 ## Localização e Contato
-- Desenvolvedora: Pixirica Tecnologias
-- Cidade Base: Torres - RS, Brasil
+- Desenvolvedora: Pixirica Tecnologias (Torres - RS, Brasil)
 - Telefone / WhatsApp: +55 51 99700-4458
-- Perfil da Empresa no Google: https://share.google/lkUcH95lusGhLCYgf
-- Documentação Completa para LLMs: https://www.pedidofeito.tech/llms-full.txt
-- Links Canônicos:
-  - Home Comercial: https://www.pedidofeito.tech/
-  - Planos e Preços: https://www.pedidofeito.tech/planos
-  - Calculadora de CMV Grátis: https://www.pedidofeito.tech/calcule-seu-cmv
-  - Integrações: https://www.pedidofeito.tech/integracoes
-  - Sobre Nós & Identidade Visual: https://www.pedidofeito.tech/sobre-nos
-  - Restaurantes Parceiros: https://www.pedidofeito.tech/parceiros
-  - Time de 11 Agentes de IA: https://www.pedidofeito.tech/funcionalidades/time-de-agentes
-  - Atendimento no WhatsApp 24h: https://www.pedidofeito.tech/funcionalidades/atendimento-whatsapp
-  - Cardápio Digital Próprio: https://www.pedidofeito.tech/funcionalidades/cardapio-digital
-  - Tráfego Pago Local (Meta Ads): https://www.pedidofeito.tech/funcionalidades/trafego-pago
-  - Disparos no WhatsApp com IA: https://www.pedidofeito.tech/funcionalidades/disparos-whatsapp
-  - Recuperador Automático de Clientes: https://www.pedidofeito.tech/funcionalidades/recuperador-clientes
-  - Programa de Fidelidade & Cashback: https://www.pedidofeito.tech/funcionalidades/programa-fidelidade
-  - Cupons Inteligentes: https://www.pedidofeito.tech/funcionalidades/cupons-inteligentes
-  - Relatórios de Lucro & Box Lock: https://www.pedidofeito.tech/funcionalidades/relatorios-lucro
-  - Gestor de Pedidos Kanban, KDS & Motoboys: https://www.pedidofeito.tech/funcionalidades/gestor-pedidos
-  - Gestão de Salão, QR Mesa & PDV: https://www.pedidofeito.tech/funcionalidades/gestao-restaurante
-  - Cardápio Ao Vivo (Sr. & Sra. Lucchese): https://www.pedidofeito.tech/sresralucchese
+- [Perfil da Empresa no Google](https://share.google/lkUcH95lusGhLCYgf)
 
 ## Comparativo de Recursos
 | Recurso | Pedido Feito 2.0 | Marketplaces |

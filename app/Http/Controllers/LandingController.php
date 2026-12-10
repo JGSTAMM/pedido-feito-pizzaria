@@ -272,7 +272,17 @@ class LandingController extends Controller
                 'testimonial_quote',
                 'testimonial_author',
                 'sort_order',
-            ]);
+            ])
+            ->map(function (PartnerRestaurant $partner): PartnerRestaurant {
+                if (is_string($partner->logo_url) && str_starts_with($partner->logo_url, '/images/') && preg_match('/\.(png|jpe?g)$/i', $partner->logo_url)) {
+                    $webpPath = preg_replace('/\.(png|jpe?g)$/i', '.webp', $partner->logo_url);
+                    if ($webpPath && file_exists(public_path(ltrim($webpPath, '/')))) {
+                        $partner->logo_url = $webpPath;
+                    }
+                }
+
+                return $partner;
+            });
 
         return [
             'metrics' => [

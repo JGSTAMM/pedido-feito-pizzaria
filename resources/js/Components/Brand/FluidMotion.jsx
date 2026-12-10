@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { animate, motion, useInView, useScroll, useSpring, useTransform } from 'framer-motion';
+import { animate, motion, useInView } from 'framer-motion';
 
 const hasIntersectionObserver =
     typeof window !== 'undefined' && 'IntersectionObserver' in window;
@@ -222,34 +222,23 @@ export function InfiniteTicker({ items = [], speedSeconds = 26 }) {
 }
 
 /**
- * Soft parallax ambient radial light orbs that fade to 0% opacity before reaching their own bounding box
- * so they NEVER create a hard line or rectangular edge.
+ * Pure-CSS ambient radial light orbs (zero JS scroll listeners / zero forced reflow on mount).
  */
 export function AmbientParallaxOrbs() {
-    const { scrollYProgress } = useScroll();
-    const smoothProgress = useSpring(scrollYProgress, {
-        stiffness: 90,
-        damping: 26,
-    });
-    const yLeft = useTransform(smoothProgress, [0, 1], [0, -140]);
-    const yRight = useTransform(smoothProgress, [0, 1], [0, 120]);
-
     return (
         <div
             aria-hidden="true"
             className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
         >
-            <motion.div
+            <div
                 style={{
-                    y: yLeft,
                     background:
                         'radial-gradient(closest-side, rgba(124, 58, 237, 0.11) 0%, rgba(124, 58, 237, 0.03) 55%, rgba(124, 58, 237, 0) 100%)',
                 }}
                 className="absolute -top-24 -left-32 w-[520px] h-[520px]"
             />
-            <motion.div
+            <div
                 style={{
-                    y: yRight,
                     background:
                         'radial-gradient(closest-side, rgba(16, 185, 129, 0.08) 0%, rgba(124, 58, 237, 0.03) 55%, rgba(16, 185, 129, 0) 100%)',
                 }}

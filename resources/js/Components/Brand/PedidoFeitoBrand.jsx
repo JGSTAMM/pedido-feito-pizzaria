@@ -1,5 +1,3 @@
-import { motion } from 'framer-motion';
-
 export function PedidoFeitoMark({
     size = 'md',
     showWordmark = true,
@@ -22,12 +20,13 @@ export function PedidoFeitoMark({
 
     return (
         <span className={`inline-flex items-center gap-2 shrink-0 ${className}`}>
-            <motion.img
-                src="/images/brand/mascot-icon.png"
+            <img
+                src="/images/brand/mascot-icon.webp"
+                width="48"
+                height="48"
+                decoding="async"
                 alt="Ícone oficial do mascote PEDIDO-FEITO"
-                whileHover={{ rotate: [-4, 4, 0], scale: 1.06 }}
-                transition={{ duration: 0.35 }}
-                className={`${iconSizes[size] || iconSizes.md} object-cover shadow-sm ring-1 ring-purple-400/30 shrink-0`}
+                className={`${iconSizes[size] || iconSizes.md} object-cover shadow-sm ring-1 ring-purple-400/30 shrink-0 transition-transform duration-300 hover:scale-105 hover:-rotate-3`}
             />
             {showWordmark && (
                 <span

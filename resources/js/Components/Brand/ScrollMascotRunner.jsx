@@ -9,16 +9,16 @@ const TRACK_STAGES = [
 
 export default function ScrollMascotRunner({ onReplayIntro = null }) {
     const { scrollYProgress } = useScroll();
-    const runnerLeft = useTransform(scrollYProgress, [0, 1], ['2%', '88%']);
-    const progressWidth = useTransform(scrollYProgress, [0, 1], ['4%', '100%']);
+    const runnerX = useTransform(scrollYProgress, [0, 1], ['0%', '320%']);
+    const progressScale = useTransform(scrollYProgress, [0, 1], [0.04, 1]);
 
     return (
         <>
-            {/* Fixed Top Scroll Progress Bar with Mini Running Mascot */}
+            {/* Fixed Top Scroll Progress Bar with GPU-composited scaleX */}
             <div className="fixed top-0 left-0 right-0 z-50 h-1.5 bg-black/10 dark:bg-white/10 pointer-events-none">
                 <motion.div
-                    style={{ width: progressWidth }}
-                    className="h-full bg-gradient-to-r from-[#6D28D9] via-[#7C3AED] to-emerald-400"
+                    style={{ scaleX: progressScale }}
+                    className="h-full w-full origin-left bg-gradient-to-r from-[#6D28D9] via-[#7C3AED] to-emerald-400"
                 />
             </div>
 
@@ -56,10 +56,10 @@ export default function ScrollMascotRunner({ onReplayIntro = null }) {
                         {/* Moving Dashed Road Line */}
                         <div className="absolute inset-x-2 bottom-4 h-0.5 border-b-2 border-dashed border-purple-400/35" />
 
-                        {/* Scroll-Linked Running Mascot */}
+                        {/* Scroll-Linked Running Mascot (GPU-composited transform only) */}
                         <motion.div
-                            style={{ left: runnerLeft }}
-                            className="absolute bottom-2 -translate-x-1/2 z-20 flex flex-col items-center"
+                            style={{ x: runnerX, willChange: 'transform' }}
+                            className="absolute bottom-2 left-2 z-20 flex flex-col items-center"
                         >
                             <div className="relative flex items-center">
                                 {/* Animated Speed Lines & Dust Puffs */}
@@ -73,9 +73,13 @@ export default function ScrollMascotRunner({ onReplayIntro = null }) {
                                     className="pointer-events-none absolute -left-4 bottom-2 w-3 h-3 rounded-full bg-purple-300/75"
                                 />
                                 <motion.img
-                                    src="/images/brand/mascot-01-delivery.png"
+                                    src="/images/brand/mascot-01-delivery.webp"
+                                    width="240"
+                                    height="143"
+                                    loading="lazy"
+                                    decoding="async"
                                     alt="Mascote PEDIDO-FEITO correndo na esteira de pedidos em tempo real"
-                                    style={{ transformOrigin: 'bottom center' }}
+                                    style={{ transformOrigin: 'bottom center', willChange: 'transform' }}
                                     animate={{
                                         y: [0, -9, 0, -5, 0],
                                         rotate: [-3, 2.5, -3],

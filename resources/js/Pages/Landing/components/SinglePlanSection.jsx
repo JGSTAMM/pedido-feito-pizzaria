@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import { SmoothReveal } from '@/Components/Brand/FluidMotion';
 
 export const INCLUDED_MONTHLY_FEATURES = [
@@ -293,9 +294,7 @@ export default function SinglePlanSection({ onStartTrial }) {
                                         <span className="absolute top-2.5 right-2.5 w-4 h-4 rounded-full bg-[#7C3AED] text-white text-[9px] font-bold flex items-center justify-center">
                                             ✓
                                         </span>
-                                        <span className="material-symbols-outlined text-[18px] text-white/55">
-                                            {feat.icon}
-                                        </span>
+                                        <LandingIcon name={feat.icon} className="w-[18px] h-[18px] text-white/65" />
                                         <p className="text-[11px] font-semibold text-white leading-snug break-words">
                                             {feat.label}
                                         </p>
@@ -308,7 +307,7 @@ export default function SinglePlanSection({ onStartTrial }) {
                             {/* Optional Paid Traffic Box (Theo Meta Ads) */}
                             <div className="rounded-2xl bg-[#7C3AED]/12 border border-[#7C3AED]/30 p-3.5 flex items-start gap-3">
                                 <span className="w-7 h-7 rounded-lg bg-[#7C3AED]/20 border border-[#7C3AED]/40 flex items-center justify-center shrink-0 text-[#A78BFA]">
-                                    <span className="material-symbols-outlined text-[16px]">trending_up</span>
+                                    <LandingIcon name="trending_up" className="w-4 h-4" />
                                 </span>
                                 <div className="space-y-0.5 min-w-0">
                                     <p className="text-xs font-bold text-white">

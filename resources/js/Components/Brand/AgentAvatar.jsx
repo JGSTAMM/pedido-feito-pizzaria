@@ -34,10 +34,10 @@ export function resolveAgentKey(agentId = 'bia') {
 export function resolveAgentAvatarUrl(agentId = 'bia', explicitUrl = null, cutout = false) {
     const key = resolveAgentKey(agentId);
     if (cutout) {
-        return `/images/agents/cutout/${key}.png`;
+        return `/images/agents/cutout/${key}.webp`;
     }
     if (explicitUrl) return explicitUrl;
-    return `/images/agents/${key}.png`;
+    return `/images/agents/${key}.webp`;
 }
 
 export function getAgentChoreography(agentId = 'bia') {
@@ -220,14 +220,21 @@ export default function AgentAvatar({
 
     const renderArticulatedRig = (imgRoundedClass = '') => (
         <motion.div
-            style={{ transformOrigin: choreography.origin || 'bottom center' }}
-            animate={animated ? choreography.animate : undefined}
-            transition={{
-                repeat: Infinity,
-                duration: choreography.duration,
-                delay,
-                ease: 'easeInOut',
+            style={{
+                transformOrigin: choreography.origin || 'bottom center',
+                willChange: animated ? 'transform' : undefined,
             }}
+            animate={animated ? choreography.animate : false}
+            transition={
+                animated
+                    ? {
+                          repeat: Infinity,
+                          duration: choreography.duration,
+                          delay,
+                          ease: 'easeInOut',
+                      }
+                    : undefined
+            }
             whileHover={
                 animated
                     ? {
@@ -242,27 +249,49 @@ export default function AgentAvatar({
         >
             <img
                 src={bodySrc}
+                width="192"
+                height="192"
+                decoding="async"
                 alt={`Personagem Rubber Hose do agente de IA ${name} no Pedido Feito`}
                 className={`w-full h-full object-contain ${imgRoundedClass}`}
                 loading="lazy"
             />
-            {parts.map((part) => (
-                <motion.img
-                    key={part.key}
-                    src={part.src}
-                    alt={part.alt}
-                    style={{ transformOrigin: part.origin || 'center center' }}
-                    animate={animated ? part.animate : undefined}
-                    transition={{
-                        repeat: Infinity,
-                        duration: part.duration || choreography.duration,
-                        delay,
-                        ease: 'easeInOut',
-                    }}
-                    className={`pointer-events-none absolute inset-0 w-full h-full object-contain ${imgRoundedClass}`}
-                    loading="lazy"
-                />
-            ))}
+            {parts.map((part) =>
+                animated ? (
+                    <motion.img
+                        key={part.key}
+                        src={part.src}
+                        width="192"
+                        height="192"
+                        decoding="async"
+                        alt={part.alt}
+                        style={{
+                            transformOrigin: part.origin || 'center center',
+                            willChange: 'transform',
+                        }}
+                        animate={part.animate}
+                        transition={{
+                            repeat: Infinity,
+                            duration: part.duration || choreography.duration,
+                            delay,
+                            ease: 'easeInOut',
+                        }}
+                        className={`pointer-events-none absolute inset-0 w-full h-full object-contain ${imgRoundedClass}`}
+                        loading="lazy"
+                    />
+                ) : (
+                    <img
+                        key={part.key}
+                        src={part.src}
+                        width="192"
+                        height="192"
+                        decoding="async"
+                        alt={part.alt}
+                        className={`pointer-events-none absolute inset-0 w-full h-full object-contain ${imgRoundedClass}`}
+                        loading="lazy"
+                    />
+                )
+            )}
         </motion.div>
     );
 

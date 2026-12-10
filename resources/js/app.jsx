@@ -1,7 +1,6 @@
 import { createInertiaApp, router } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 import axios from 'axios';
-import './echo';
 import '../css/app.css';
 import { trackPageView } from './utils/analytics';
 

@@ -20,16 +20,17 @@ const LOADER_AGENTS = [
 
 export default function RetroCartoonLoader({
     forceOpen = false,
+    autoOpen = false,
     onFinish = null,
     durationMs = 2400,
 }) {
     const [isVisible, setIsVisible] = useState(() => {
         if (forceOpen) return true;
-        if (typeof window === 'undefined') return false;
+        if (!autoOpen || typeof window === 'undefined') return false;
         try {
             return sessionStorage.getItem('pf_retro_loader_seen') !== '1';
         } catch {
-            return true;
+            return false;
         }
     });
     const [progress, setProgress] = useState(0);

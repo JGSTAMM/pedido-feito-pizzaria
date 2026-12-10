@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@inertiajs/react';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import { motion } from 'framer-motion';
 import AgentAvatar from '@/Components/Brand/AgentAvatar';
 import { SmoothReveal, SpotlightCard } from '@/Components/Brand/FluidMotion';
@@ -241,7 +242,7 @@ export default function FeatureDetail({ slug = 'atendimento-whatsapp', seo = nul
                                     className="h-11 px-5 rounded-full bg-[#F3E8FF] text-[#6D28D9] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
                                 >
                                     <span>{feature.livePreviewLabel}</span>
-                                    <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                                    <LandingIcon name="open_in_new" className="w-4 h-4" />
                                 </Link>
                             )}
                         </div>

@@ -41,11 +41,11 @@ describe('Multi-Page Landing Architecture (Brendi Style)', () => {
         expect(screen.getByText(/Cheddar com Bacon/i)).toBeInTheDocument();
 
         const srcs = Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src'));
-        expect(srcs).toContain('/images/agents/parts/bia-body.png');
-        expect(srcs).toContain('/images/agents/cutout/theo.png');
-        expect(srcs).toContain('/images/agents/parts/enzo-pencil.png');
-        expect(srcs).toContain('/images/agents/parts/davi-key.png');
-        expect(srcs).toContain('/images/agents/parts/samuel-receipt.png');
+        expect(srcs).toContain('/images/agents/parts/bia-body.webp');
+        expect(srcs).toContain('/images/agents/cutout/theo.webp');
+        expect(srcs).toContain('/images/agents/parts/enzo-pencil.webp');
+        expect(srcs).toContain('/images/agents/parts/davi-key.webp');
+        expect(srcs).toContain('/images/agents/parts/samuel-receipt.webp');
     });
 
     it('renders dedicated /planos page with Single Plan revenue slider (R$ 120 to R$ 300 cap) and comparison table', () => {
@@ -81,11 +81,11 @@ describe('Multi-Page Landing Architecture (Brendi Style)', () => {
 
         const about = render(<About />);
         const aboutSrcs = Array.from(about.container.querySelectorAll('img')).map((img) => img.getAttribute('src'));
-        expect(aboutSrcs).toContain('/images/brand/pillar-caixa-blindado.jpg');
-        expect(aboutSrcs).toContain('/images/brand/pillar-salao-delivery.jpg');
-        expect(aboutSrcs).toContain('/images/brand/pillar-pix-mesa.jpg');
-        expect(aboutSrcs).toContain('/images/brand/parts/delivery-boxes.png');
-        expect(aboutSrcs).toContain('/images/brand/mascot-05-chef-dough.png');
+        expect(aboutSrcs).toContain('/images/brand/pillar-caixa-blindado.webp');
+        expect(aboutSrcs).toContain('/images/brand/pillar-salao-delivery.webp');
+        expect(aboutSrcs).toContain('/images/brand/pillar-pix-mesa.webp');
+        expect(aboutSrcs).toContain('/images/brand/parts/delivery-boxes.webp');
+        expect(aboutSrcs).toContain('/images/brand/mascot-05-chef-dough.webp');
         about.unmount();
 
         const partners = render(<Partners />);

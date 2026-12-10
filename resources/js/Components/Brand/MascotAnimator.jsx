@@ -122,6 +122,7 @@ export default function MascotAnimator({
     interactive = true,
     showFx = true,
     enableVideo = false,
+    priority = false,
 }) {
     const config = MASCOT_CHOREOGRAPHY[variant] || MASCOT_CHOREOGRAPHY.hero;
     const [boingCount, setBoingCount] = useState(0);
@@ -194,6 +195,11 @@ export default function MascotAnimator({
                     {/* Base Body Layer */}
                     <img
                         src={config.src}
+                        width="320"
+                        height="248"
+                        loading={priority ? 'eager' : 'lazy'}
+                        fetchPriority={priority ? 'high' : undefined}
+                        decoding="async"
                         alt={config.alt}
                         className="w-full h-full object-contain"
                     />
@@ -204,8 +210,12 @@ export default function MascotAnimator({
                             <motion.img
                                 key={part.key}
                                 src={part.src}
+                                width="320"
+                                height="248"
+                                loading={priority ? 'eager' : 'lazy'}
+                                decoding="async"
                                 alt={part.alt}
-                                style={{ transformOrigin: part.origin || 'center center' }}
+                                style={{ transformOrigin: part.origin || 'center center', willChange: 'transform' }}
                                 animate={part.animate}
                                 transition={{
                                     repeat: Infinity,

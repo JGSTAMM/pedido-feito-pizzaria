@@ -1,10 +1,10 @@
 export const MASCOT_CHOREOGRAPHY = {
     hero: {
-        src: '/images/brand/parts/hero-body.png',
+        src: '/images/brand/parts/hero-body.webp',
         parts: [
             {
                 key: 'fork',
-                src: '/images/brand/parts/hero-fork.png',
+                src: '/images/brand/parts/hero-fork.webp',
                 alt: 'Garfo roxo animado do mascote PEDIDO-FEITO',
                 origin: '18% 55%',
                 animate: {
@@ -15,7 +15,7 @@ export const MASCOT_CHOREOGRAPHY = {
             },
             {
                 key: 'ticket',
-                src: '/images/brand/parts/hero-ticket.png',
+                src: '/images/brand/parts/hero-ticket.webp',
                 alt: 'Comanda aprovada animada do mascote PEDIDO-FEITO',
                 origin: '80% 48%',
                 animate: {
@@ -41,11 +41,11 @@ export const MASCOT_CHOREOGRAPHY = {
         fx: 'check_comanda',
     },
     delivery: {
-        src: '/images/brand/parts/delivery-body.png',
+        src: '/images/brand/parts/delivery-body.webp',
         parts: [
             {
                 key: 'boxes',
-                src: '/images/brand/parts/delivery-boxes.png',
+                src: '/images/brand/parts/delivery-boxes.webp',
                 alt: 'Pilha de pizzas equilibrada na entrega',
                 origin: '72% 48%',
                 animate: {
@@ -71,11 +71,11 @@ export const MASCOT_CHOREOGRAPHY = {
         fx: 'delivery_rush',
     },
     garcom: {
-        src: '/images/brand/parts/garcom-body.png',
+        src: '/images/brand/parts/garcom-body.webp',
         parts: [
             {
                 key: 'cloche',
-                src: '/images/brand/parts/garcom-cloche.png',
+                src: '/images/brand/parts/garcom-cloche.webp',
                 alt: 'Tampa da bandeja subindo com vapor perfumado',
                 origin: '80% 42%',
                 animate: {
@@ -99,11 +99,11 @@ export const MASCOT_CHOREOGRAPHY = {
         fx: 'dish_steam',
     },
     celular: {
-        src: '/images/brand/parts/celular-body.png',
+        src: '/images/brand/parts/celular-body.webp',
         parts: [
             {
                 key: 'phone',
-                src: '/images/brand/parts/celular-phone.png',
+                src: '/images/brand/parts/celular-phone.webp',
                 alt: 'Smartphone vibrando e aprovando PIX',
                 origin: '78% 48%',
                 animate: {
@@ -127,11 +127,11 @@ export const MASCOT_CHOREOGRAPHY = {
         fx: 'pix_sonar',
     },
     prato: {
-        src: '/images/brand/parts/prato-body.png',
+        src: '/images/brand/parts/prato-body.webp',
         parts: [
             {
                 key: 'fork',
-                src: '/images/brand/parts/prato-fork.png',
+                src: '/images/brand/parts/prato-fork.webp',
                 alt: 'Garfo marchando no ar',
                 origin: '24% 48%',
                 animate: {
@@ -142,7 +142,7 @@ export const MASCOT_CHOREOGRAPHY = {
             },
             {
                 key: 'flag',
-                src: '/images/brand/parts/prato-flag.png',
+                src: '/images/brand/parts/prato-flag.webp',
                 alt: 'Bandeira PF tremulando ao vento',
                 origin: '72% 48%',
                 animate: {
@@ -167,11 +167,11 @@ export const MASCOT_CHOREOGRAPHY = {
         fx: 'flag_wave',
     },
     chef: {
-        src: '/images/brand/mascot-05-chef-body.png',
+        src: '/images/brand/mascot-05-chef-body.webp',
         parts: [
             {
                 key: 'dough',
-                src: '/images/brand/mascot-05-chef-dough.png',
+                src: '/images/brand/mascot-05-chef-dough.webp',
                 alt: 'Massa de pizza girando no ar acima do dedo do mascote chef PEDIDO-FEITO',
                 origin: '29% 19%',
                 animate: {
@@ -198,11 +198,11 @@ export const MASCOT_CHOREOGRAPHY = {
         fx: 'chef_heat',
     },
     saboroso: {
-        src: '/images/brand/parts/saboroso-body.png',
+        src: '/images/brand/parts/saboroso-body.webp',
         parts: [
             {
                 key: 'slice',
-                src: '/images/brand/parts/saboroso-slice.png',
+                src: '/images/brand/parts/saboroso-slice.webp',
                 alt: 'Fatia de pizza subindo ao garfo com vapor',
                 origin: '82% 52%',
                 animate: {
@@ -214,7 +214,7 @@ export const MASCOT_CHOREOGRAPHY = {
             },
             {
                 key: 'ok',
-                src: '/images/brand/parts/saboroso-ok.png',
+                src: '/images/brand/parts/saboroso-ok.webp',
                 alt: 'Mão fazendo sinal OK satisfeito',
                 origin: '28% 55%',
                 animate: {
@@ -240,11 +240,11 @@ export const MASCOT_CHOREOGRAPHY = {
 
 export const AGENT_CHOREOGRAPHY = {
     bia: {
-        src: '/images/agents/parts/bia-body.png',
+        src: '/images/agents/parts/bia-body.webp',
         parts: [
             {
                 key: 'chart',
-                src: '/images/agents/parts/bia-chart.png',
+                src: '/images/agents/parts/bia-chart.webp',
                 alt: 'Seta de crescimento nas metas',
                 origin: '22% 40%',
                 animate: {
@@ -256,7 +256,7 @@ export const AGENT_CHOREOGRAPHY = {
             },
             {
                 key: 'baton',
-                src: '/images/agents/parts/bia-baton.png',
+                src: '/images/agents/parts/bia-baton.webp',
                 alt: 'Bastão de regência apontando indicadores',
                 origin: '82% 50%',
                 animate: {
@@ -277,7 +277,7 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'chart_rise',
     },
     theo: {
-        src: '/images/agents/cutout/theo.png',
+        src: '/images/agents/cutout/theo.webp',
         parts: [],
         actionLabel: '📣 Gritando no megafone',
         origin: 'bottom center',
@@ -292,11 +292,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'megaphone_waves',
     },
     lucas: {
-        src: '/images/agents/parts/lucas-body.png',
+        src: '/images/agents/parts/lucas-body.webp',
         parts: [
             {
                 key: 'bulb',
-                src: '/images/agents/parts/lucas-bulb.png',
+                src: '/images/agents/parts/lucas-bulb.webp',
                 alt: 'Lâmpada de flash disparando luz',
                 origin: '64% 24%',
                 animate: {
@@ -318,11 +318,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'camera_flash',
     },
     enzo: {
-        src: '/images/agents/parts/enzo-body.png',
+        src: '/images/agents/parts/enzo-body.webp',
         parts: [
             {
                 key: 'pencil',
-                src: '/images/agents/parts/enzo-pencil.png',
+                src: '/images/agents/parts/enzo-pencil.webp',
                 alt: 'Mão segurando lápis escrevendo no cardápio',
                 origin: '28% 66%',
                 animate: {
@@ -334,7 +334,7 @@ export const AGENT_CHOREOGRAPHY = {
             },
             {
                 key: 'star',
-                src: '/images/agents/parts/enzo-star.png',
+                src: '/images/agents/parts/enzo-star.webp',
                 alt: 'Estrela roxa de destaque girando',
                 origin: '84% 34%',
                 animate: {
@@ -354,11 +354,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'writing_pencil',
     },
     clara: {
-        src: '/images/agents/parts/clara-body.png',
+        src: '/images/agents/parts/clara-body.webp',
         parts: [
             {
                 key: 'bells',
-                src: '/images/agents/parts/clara-bells.png',
+                src: '/images/agents/parts/clara-bells.webp',
                 alt: 'Sinos do timer tocando alerta na cozinha',
                 origin: '54% 26%',
                 animate: {
@@ -380,11 +380,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'alarm_ring',
     },
     maya: {
-        src: '/images/agents/parts/maya-body.png',
+        src: '/images/agents/parts/maya-body.webp',
         parts: [
             {
                 key: 'wave',
-                src: '/images/agents/parts/maya-wave.png',
+                src: '/images/agents/parts/maya-wave.webp',
                 alt: 'Mão da Maya acenando no WhatsApp',
                 origin: '78% 48%',
                 animate: {
@@ -405,11 +405,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'whatsapp_typing',
     },
     otavio: {
-        src: '/images/agents/parts/otavio-body.png',
+        src: '/images/agents/parts/otavio-body.webp',
         parts: [
             {
                 key: 'gps',
-                src: '/images/agents/parts/otavio-gps.png',
+                src: '/images/agents/parts/otavio-gps.webp',
                 alt: 'Mão estendida segurando pino de GPS',
                 origin: '76% 48%',
                 animate: {
@@ -433,11 +433,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'delivery_gps',
     },
     lorena: {
-        src: '/images/agents/parts/lorena-body.png',
+        src: '/images/agents/parts/lorena-body.webp',
         parts: [
             {
                 key: 'heart',
-                src: '/images/agents/parts/lorena-heart.png',
+                src: '/images/agents/parts/lorena-heart.webp',
                 alt: 'Coração roxo pulsando na entrega de cashback',
                 origin: '82% 45%',
                 animate: {
@@ -458,11 +458,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'heart_sparkles',
     },
     rafael: {
-        src: '/images/agents/parts/rafael-body.png',
+        src: '/images/agents/parts/rafael-body.webp',
         parts: [
             {
                 key: 'shield',
-                src: '/images/agents/parts/rafael-shield.png',
+                src: '/images/agents/parts/rafael-shield.webp',
                 alt: 'Escudo protetor bloqueando taxas de marketplace',
                 origin: '24% 52%',
                 animate: {
@@ -484,11 +484,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'shield_glint',
     },
     davi: {
-        src: '/images/agents/parts/davi-body.png',
+        src: '/images/agents/parts/davi-body.webp',
         parts: [
             {
                 key: 'key',
-                src: '/images/agents/parts/davi-key.png',
+                src: '/images/agents/parts/davi-key.webp',
                 alt: 'Chave Box Lock girando na mão do Davi',
                 origin: '26% 38%',
                 animate: {
@@ -509,11 +509,11 @@ export const AGENT_CHOREOGRAPHY = {
         fx: 'cash_kaching',
     },
     samuel: {
-        src: '/images/agents/parts/samuel-body.png',
+        src: '/images/agents/parts/samuel-body.webp',
         parts: [
             {
                 key: 'receipt',
-                src: '/images/agents/parts/samuel-receipt.png',
+                src: '/images/agents/parts/samuel-receipt.webp',
                 alt: 'Cupom térmico saindo da impressora',
                 origin: '58% 26%',
                 animate: {
@@ -523,7 +523,7 @@ export const AGENT_CHOREOGRAPHY = {
             },
             {
                 key: 'wrench',
-                src: '/images/agents/parts/samuel-wrench.png',
+                src: '/images/agents/parts/samuel-wrench.webp',
                 alt: 'Chave inglesa apertando ajustes técnicos',
                 origin: '22% 48%',
                 animate: {

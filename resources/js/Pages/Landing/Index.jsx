@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import MascotAnimator from '@/Components/Brand/MascotAnimator';
 import RetroCartoonLoader from '@/Components/Brand/RetroCartoonLoader';
 import ScrollMascotRunner from '@/Components/Brand/ScrollMascotRunner';
@@ -68,11 +69,13 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
             trialOpen={trialOpen}
             setTrialOpen={setTrialOpen}
         >
-            {/* 0. 1930s Rubber Hose Cartoon Opening Loader */}
-            <RetroCartoonLoader
-                forceOpen={replayLoader}
-                onFinish={() => setReplayLoader(false)}
-            />
+            {/* 0. 1930s Rubber Hose Cartoon Opening Loader (on-demand only for instant LCP) */}
+            {replayLoader && (
+                <RetroCartoonLoader
+                    forceOpen={replayLoader}
+                    onFinish={() => setReplayLoader(false)}
+                />
+            )}
 
             {/* 1. Hero Editorial Section */}
             <section id="top" className="max-w-6xl mx-auto px-5 pt-10 sm:pt-14 pb-10 text-center space-y-6">
@@ -91,12 +94,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                 </div>
 
                 <div className="flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-10">
-                    <motion.div
-                        initial={{ opacity: 0, y: 18 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.45 }}
-                        className="space-y-5 max-w-3xl lg:text-left text-center"
-                    >
+                    <div className="space-y-5 max-w-3xl lg:text-left text-center">
                         <h1 className="text-4xl sm:text-5xl lg:text-[60px] font-bold tracking-[-0.035em] leading-[1.04]">
                             Pedido Feito: o delivery e salão{' '}
                             <span className="font-editorial italic text-[#7C3AED] font-medium">
@@ -138,7 +136,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             <span>✓ Blindagem de Caixa</span>
                             <span>✓ No ar em 15 minutos</span>
                         </div>
-                    </motion.div>
+                    </div>
 
                     {/* Hero Animated Stage (ready for drop-in MP4 video + unboxed Mascot) */}
                     <div className="relative shrink-0 mx-auto lg:mx-0 p-2 sm:p-4">
@@ -185,7 +183,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]" />
                             <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F]" />
                         </div>
-                        <span className="text-[11px] font-mono text-black/50 dark:text-slate-400">
+                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
                             pedidofeito.tech/funcionalidades/{activeHero.featureSlug}
                         </span>
                         <div className="flex items-center gap-1">
@@ -235,7 +233,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                 );
                             })}
                         </div>
-                        <div className="bg-white dark:bg-[#0D0D12] rounded-2xl border border-black/8 dark:border-white/10 p-6 overflow-hidden">
+                        <div className="bg-white dark:bg-[#0D0D12] rounded-2xl border border-black/8 dark:border-white/10 p-6 min-h-[248px] overflow-hidden">
                             <AnimatePresence mode="wait">
                                 <motion.div
                                     key={activeHero.id}
@@ -261,16 +259,16 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                         <p className="text-sm text-black/70 dark:text-slate-300">{activeHero.summary}</p>
                                         <div className="grid grid-cols-3 gap-3 pt-2">
                                             <div className="p-3 rounded-xl bg-[#F4F5F7] dark:bg-white/5">
-                                                <p className="text-[10px] font-mono text-black/50 dark:text-slate-400">ITENS ATIVOS</p>
+                                                <p className="text-[10px] font-mono text-slate-600 dark:text-slate-300">ITENS ATIVOS</p>
                                                 <p className="text-lg font-bold font-mono">{metrics.products_count ?? 0}</p>
                                             </div>
                                             <div className="p-3 rounded-xl bg-[#F4F5F7] dark:bg-white/5">
-                                                <p className="text-[10px] font-mono text-black/50 dark:text-slate-400">BAIRROS</p>
+                                                <p className="text-[10px] font-mono text-slate-600 dark:text-slate-300">BAIRROS</p>
                                                 <p className="text-lg font-bold font-mono">{metrics.neighborhoods_count ?? 0}</p>
                                             </div>
                                             <div className="p-3 rounded-xl bg-[#F4F5F7] dark:bg-white/5">
-                                                <p className="text-[10px] font-mono text-black/50 dark:text-slate-400">COMISSÃO</p>
-                                                <p className="text-lg font-bold font-mono text-emerald-600">0%</p>
+                                                <p className="text-[10px] font-mono text-slate-600 dark:text-slate-300">COMISSÃO</p>
+                                                <p className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-400">0%</p>
                                             </div>
                                         </div>
                                     </div>
@@ -317,7 +315,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             aria-label="Parceiro anterior"
                             className="w-10 h-10 rounded-full border border-black/15 dark:border-white/15 bg-white dark:bg-[#14141B] hover:border-[#7C3AED] hover:text-[#7C3AED] disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer"
                         >
-                            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                            <LandingIcon name="arrow_back" className="w-[18px] h-[18px]" />
                         </button>
                         <button
                             type="button"
@@ -326,7 +324,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             aria-label="Próximo parceiro"
                             className="w-10 h-10 rounded-full border border-black/15 dark:border-white/15 bg-white dark:bg-[#14141B] hover:border-[#7C3AED] hover:text-[#7C3AED] disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer"
                         >
-                            <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                            <LandingIcon name="arrow_forward" className="w-[18px] h-[18px]" />
                         </button>
                     </div>
                 </div>
@@ -367,6 +365,10 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     {hasLogo ? (
                                         <img
                                             src={partner.logo_url}
+                                            width="176"
+                                            height="176"
+                                            loading="lazy"
+                                            decoding="async"
                                             alt={`Logomarca oficial ${partner.name}`}
                                             className="w-full h-full object-cover"
                                         />
@@ -382,7 +384,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     )}
                                     <div className="absolute bottom-2.5 inset-x-2.5 py-1 px-2.5 rounded-full bg-black/75 backdrop-blur-xs text-white text-[10px] font-semibold flex items-center justify-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
                                         <span>Ver cardápio</span>
-                                        <span className="material-symbols-outlined text-[12px]">open_in_new</span>
+                                        <LandingIcon name="open_in_new" className="w-3 h-3" />
                                     </div>
                                 </Link>
                             </div>
@@ -394,11 +396,11 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                         onClick={() => setTrialOpen(true)}
                         className="shrink-0 w-36 h-36 sm:w-44 sm:h-44 rounded-3xl border-2 border-dashed border-black/15 dark:border-white/15 hover:border-[#7C3AED] flex flex-col items-center justify-center gap-2 text-center p-4 transition-colors cursor-pointer group"
                     >
-                        <span className="w-9 h-9 rounded-full bg-[#F3E8FF] dark:bg-white/10 text-[#7C3AED] flex items-center justify-center group-hover:bg-[#7C3AED] group-hover:text-white transition-colors">
-                            <span className="material-symbols-outlined text-[18px]">add_business</span>
+                        <span className="w-9 h-9 rounded-full bg-[#F3E8FF] dark:bg-white/10 text-[#6D28D9] dark:text-purple-300 flex items-center justify-center group-hover:bg-[#7C3AED] group-hover:text-white transition-colors">
+                            <LandingIcon name="add_business" className="w-[18px] h-[18px]" />
                         </span>
                         <span className="text-xs font-bold">Sua marca aqui</span>
-                        <span className="text-[10px] text-black/55 dark:text-slate-400">Testar grátis 15 dias</span>
+                        <span className="text-[10px] text-slate-600 dark:text-slate-300">Testar grátis 15 dias</span>
                     </button>
                 </div>
 
@@ -423,7 +425,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                 href={activePartner.menu_url || '/menu'}
                                 className="h-11 px-5 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                             >
-                                Ver cardápio ao vivo <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                                Ver cardápio ao vivo <LandingIcon name="open_in_new" className="w-4 h-4" />
                             </Link>
                             <Link
                                 href="/parceiros"
@@ -442,7 +444,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                     {[
                         { to: 0, suffix: '%', label: 'de comissão por pedido no canal próprio', color: 'text-[#7C3AED]' },
                         { to: 11, suffix: ' agentes', label: 'de IA operando do WhatsApp ao caixa', color: '' },
-                        { to: 100, suffix: '%', label: 'blindagem de caixa (Box Lock)', color: 'text-emerald-600' },
+                        { to: 100, suffix: '%', label: 'blindagem de caixa (Box Lock)', color: 'text-emerald-700 dark:text-emerald-400' },
                         { to: 15, suffix: ' min', label: 'para colocar seu cardápio no ar', color: '' },
                     ].map((kpi, idx) => (
                         <StaggerItem key={kpi.label}>
@@ -477,31 +479,31 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                 <div
                     onMouseEnter={() => setCoralPaused(true)}
                     onMouseLeave={() => setCoralPaused(false)}
-                    className="rounded-[32px] bg-[#7C3AED] text-white p-6 sm:p-10 space-y-8 shadow-xl"
+                    className="rounded-[32px] bg-[#5B21B6] text-white p-6 sm:p-10 space-y-8 shadow-xl"
                 >
                     <div className="flex items-center justify-between gap-4">
                         <button
                             type="button"
                             onClick={() => setCoralTab((coralTab - 1 + CORAL_TABS.length) % CORAL_TABS.length)}
-                            className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                            className="w-9 h-9 rounded-full bg-black/25 hover:bg-black/40 flex items-center justify-center cursor-pointer"
                             aria-label="Anterior"
                         >
                             ‹
                         </button>
                         <div className="text-center space-y-2">
-                            <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-[10px] font-mono uppercase tracking-wider">
+                            <span className="inline-block px-3 py-1 rounded-full bg-black/25 text-white text-[10px] font-mono uppercase tracking-wider">
                                 • {activeTab.step}
                             </span>
                             <h3 className="text-2xl sm:text-4xl font-bold tracking-tight">
                                 {activeTab.titleBefore}
                                 <span className="font-editorial">{activeTab.titleItalic}</span>
                             </h3>
-                            <p className="text-sm text-white/90 max-w-xl mx-auto">{activeTab.subtitle}</p>
+                            <p className="text-sm text-white/95 max-w-xl mx-auto">{activeTab.subtitle}</p>
                         </div>
                         <button
                             type="button"
                             onClick={() => setCoralTab((coralTab + 1) % CORAL_TABS.length)}
-                            className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                            className="w-9 h-9 rounded-full bg-black/25 hover:bg-black/40 flex items-center justify-center cursor-pointer"
                             aria-label="Próxima"
                         >
                             ›
@@ -552,11 +554,11 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                         initial={{ opacity: 0, x: 16 }}
                                         animate={{ opacity: 1, x: 0 }}
                                         transition={{ duration: 0.25, delay: i * 0.05 }}
-                                        whileHover={{ x: 4, backgroundColor: 'rgba(255,255,255,0.18)' }}
-                                        className="rounded-xl bg-white/12 border border-white/15 p-3.5 transition-colors"
+                                        whileHover={{ x: 4, backgroundColor: 'rgba(0,0,0,0.32)' }}
+                                        className="rounded-xl bg-black/20 border border-white/20 p-3.5 transition-colors"
                                     >
-                                        <p className="text-sm font-bold">{card.title}</p>
-                                        <p className="text-xs text-white/85 mt-0.5">{card.desc}</p>
+                                        <p className="text-sm font-bold text-white">{card.title}</p>
+                                        <p className="text-xs text-white/95 mt-0.5">{card.desc}</p>
                                     </motion.div>
                                 ))}
                             </div>
@@ -573,10 +575,11 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                     onClick={() => setCoralTab(idx)}
                                     className={`relative w-10 h-10 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
                                         isActive
-                                            ? 'text-[#7C3AED] border-white shadow-md'
-                                            : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                                            ? 'text-[#5B21B6] border-white shadow-md'
+                                            : 'bg-black/20 text-white border-white/25 hover:bg-black/35'
                                     }`}
                                     title={tb.step}
+                                    aria-label={tb.step}
                                 >
                                     {isActive && (
                                         <motion.span
@@ -585,7 +588,7 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                             className="absolute inset-0 rounded-[11px] bg-white z-0"
                                         />
                                     )}
-                                    <span className="material-symbols-outlined text-[18px] relative z-10">{tb.icon}</span>
+                                    <LandingIcon name={tb.icon} className="w-[18px] h-[18px] relative z-10" />
                                 </button>
                             );
                         })}
@@ -676,17 +679,17 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                             <tbody className="divide-y divide-black/8 dark:divide-white/10">
                                 <tr>
                                     <td className="py-2.5 pr-3 font-semibold">Comissão por venda</td>
-                                    <td className="py-2.5 pr-3 font-bold text-emerald-600">0% de comissão</td>
+                                    <td className="py-2.5 pr-3 font-bold text-emerald-700 dark:text-emerald-400">0% de comissão</td>
                                     <td className="py-2.5">12% a 27%</td>
                                 </tr>
                                 <tr>
                                     <td className="py-2.5 pr-3 font-semibold">IA no WhatsApp &amp; CRM</td>
-                                    <td className="py-2.5 pr-3 font-bold text-emerald-600">Incluso (11 IAs)</td>
+                                    <td className="py-2.5 pr-3 font-bold text-emerald-700 dark:text-emerald-400">Incluso (11 IAs)</td>
                                     <td className="py-2.5">Não possui</td>
                                 </tr>
                                 <tr>
                                     <td className="py-2.5 pr-3 font-semibold">Caixa Box Lock &amp; Salão</td>
-                                    <td className="py-2.5 pr-3 font-bold text-emerald-600">Nativo</td>
+                                    <td className="py-2.5 pr-3 font-bold text-emerald-700 dark:text-emerald-400">Nativo</td>
                                     <td className="py-2.5">Não possui</td>
                                 </tr>
                             </tbody>

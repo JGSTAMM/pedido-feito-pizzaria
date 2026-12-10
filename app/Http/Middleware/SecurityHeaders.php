@@ -20,6 +20,7 @@ class SecurityHeaders
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $response->headers->set('X-XSS-Protection', '1; mode=block');
+        $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
         if ($request->isSecure()) {
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
@@ -38,7 +39,7 @@ class SecurityHeaders
 
         $response->headers->set(
             'Content-Security-Policy',
-            "default-src 'self' data: blob:{$viteHttp}; "
+            "default-src 'self' blob:{$viteHttp}; "
             ."script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://sdk.mercadopago.com https://connect.facebook.net{$viteHttp}; "
             ."style-src 'self' 'unsafe-inline' https://fonts.googleapis.com{$viteHttp}; "
             ."font-src 'self' https://fonts.gstatic.com data:; "

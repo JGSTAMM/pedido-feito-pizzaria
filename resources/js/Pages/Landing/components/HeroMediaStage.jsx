@@ -8,6 +8,7 @@ import AgentAvatar from '@/Components/Brand/AgentAvatar';
  */
 export default function HeroMediaStage({
     videoSrc = '/videos/landing-hero.mp4',
+    enableVideo = false,
     mascotVariant = 'hero',
     agentId = null,
     agentName = null,
@@ -30,7 +31,7 @@ export default function HeroMediaStage({
                 }}
             />
 
-            {videoSrc && (
+            {enableVideo && videoSrc && (
                 <video
                     src={videoSrc}
                     autoPlay
@@ -42,7 +43,9 @@ export default function HeroMediaStage({
                     className={`pointer-events-none absolute inset-0 z-20 w-full h-full object-contain transition-opacity duration-300 ${
                         videoReady ? 'opacity-100' : 'opacity-0'
                     }`}
-                />
+                >
+                    <track kind="captions" srcLang="pt-BR" label="Português" />
+                </video>
             )}
 
             <div className={`relative z-10 flex items-center justify-center overflow-visible ${videoReady ? 'opacity-0' : 'opacity-100'}`}>
@@ -57,6 +60,7 @@ export default function HeroMediaStage({
                 ) : (
                     <MascotAnimator
                         variant={mascotVariant}
+                        priority
                         className="w-44 h-44 sm:w-52 sm:h-52"
                     />
                 )}

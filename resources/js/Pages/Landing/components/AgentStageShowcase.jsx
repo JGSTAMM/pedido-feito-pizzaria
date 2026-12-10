@@ -19,11 +19,11 @@ export default function AgentStageShowcase() {
     const next2Idx = (activeIdx + 2) % AI_AGENTS.length;
 
     const coverflowSlots = [
-        { idx: prev2Idx, offset: -2, scale: 0.78, rotateY: 22, x: '-72%', z: 10, opacity: 0.6 },
-        { idx: prevIdx, offset: -1, scale: 0.89, rotateY: 12, x: '-38%', z: 20, opacity: 0.85 },
+        { idx: prev2Idx, offset: -2, scale: 0.78, rotateY: 22, x: '-72%', z: 10, opacity: 0.92 },
+        { idx: prevIdx, offset: -1, scale: 0.89, rotateY: 12, x: '-38%', z: 20, opacity: 0.96 },
         { idx: activeIdx, offset: 0, scale: 1, rotateY: 0, x: '0%', z: 30, opacity: 1 },
-        { idx: nextIdx, offset: 1, scale: 0.89, rotateY: -12, x: '38%', z: 20, opacity: 0.85 },
-        { idx: next2Idx, offset: 2, scale: 0.78, rotateY: -22, x: '72%', z: 10, opacity: 0.6 },
+        { idx: nextIdx, offset: 1, scale: 0.89, rotateY: -12, x: '38%', z: 20, opacity: 0.96 },
+        { idx: next2Idx, offset: 2, scale: 0.78, rotateY: -22, x: '72%', z: 10, opacity: 0.92 },
     ];
 
     return (
@@ -76,11 +76,11 @@ export default function AgentStageShowcase() {
                         return (
                             <motion.div
                                 key={`${ag.id}-${slot.offset}`}
+                                style={{ zIndex: slot.z, willChange: 'transform, opacity' }}
                                 animate={{
                                     x: slot.x,
                                     scale: slot.scale,
                                     opacity: slot.opacity,
-                                    zIndex: slot.z,
                                 }}
                                 transition={{ type: 'spring', stiffness: 260, damping: 26 }}
                                 onClick={() => setActiveIdx(slot.idx)}
@@ -95,12 +95,12 @@ export default function AgentStageShowcase() {
                                         className={`px-2 py-0.5 rounded-full font-bold ${
                                             isCenter
                                                 ? 'bg-white/15 text-white'
-                                                : 'bg-[#F3E8FF] dark:bg-white/10 text-[#7C3AED] dark:text-purple-300'
+                                                : 'bg-[#F3E8FF] dark:bg-white/10 text-[#5B21B6] dark:text-purple-200'
                                         }`}
                                     >
                                         {ag.tag}
                                     </span>
-                                    <span className={isCenter ? 'text-emerald-300' : 'text-emerald-500'}>
+                                    <span className={isCenter ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-400'}>
                                         ● 24H
                                     </span>
                                 </div>
@@ -177,7 +177,9 @@ export default function AgentStageShowcase() {
                                         name={ag.name}
                                         stage="free"
                                         size="lg"
-                                        delay={idx * 0.09}
+                                        animated={isSelected}
+                                        showFx={isSelected}
+                                        delay={0}
                                     />
                                 </div>
                                 <span

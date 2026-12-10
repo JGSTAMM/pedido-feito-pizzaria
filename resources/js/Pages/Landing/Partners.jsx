@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@inertiajs/react';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import PublicLandingLayout from './components/PublicLandingLayout';
 import { PARTNER_RESTAURANTS } from './landingData';
 
@@ -84,7 +85,7 @@ export default function Partners({ partnerRestaurants = null, seo = null }) {
                                         href={partner.menu_url || '/menu'}
                                         className="h-10 px-5 rounded-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                                     >
-                                        Ver cardápio ao vivo <span className="material-symbols-outlined text-[15px]">open_in_new</span>
+                                        Ver cardápio ao vivo <LandingIcon name="open_in_new" className="w-[15px] h-[15px]" />
                                     </Link>
                                     <button
                                         type="button"

@@ -1,5 +1,6 @@
 import { useEffect, useCallback } from 'react';
 import { router } from '@inertiajs/react';
+import { getEcho } from '@/echo';
 
 /**
  * useTableChannel — subscribes to a private 'tables.{tableId}' WebSocket channel
@@ -22,16 +23,17 @@ export function useTableChannel(tableId, { only = [] } = {}) {
     }, [only.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
-        if (!window.Echo || !tableId) return;
+        const echo = window.Echo || getEcho();
+        if (!echo || !tableId) return;
 
-        const channel = window.Echo.private(`tables.${tableId}`);
+        const channel = echo.private(`tables.${tableId}`);
 
         channel
             .listen('.order.created', () => handleReload())
             .listen('.order.status.updated', () => handleReload());
 
         return () => {
-            window.Echo.leaveChannel(`private-tables.${tableId}`);
+            echo.leaveChannel(`private-tables.${tableId}`);
         };
     }, [tableId, handleReload]);
 }

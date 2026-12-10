@@ -160,7 +160,9 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
 
         $this->assertFileExists(public_path('llms.txt'));
         $this->assertFileExists(public_path('llms-full.txt'));
-        $this->assertStringContainsString('https://www.pedidofeito.tech/', file_get_contents(public_path('llms.txt')));
+        $llmsContent = file_get_contents(public_path('llms.txt'));
+        $this->assertStringContainsString('https://www.pedidofeito.tech/', $llmsContent);
+        $this->assertMatchesRegularExpression('/\[[^\]]+\]\(https:\/\/www\.pedidofeito\.tech\/[^\)]*\)/', $llmsContent);
         $this->assertStringContainsString('Pixirica Tecnologias', file_get_contents(public_path('llms-full.txt')));
 
         $this->assertFileExists(public_path('favicon.ico'));
@@ -187,14 +189,18 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
         $response = $this->get('/');
 
         $response->assertOk();
+        $response->assertDontSee('<title data-inertia>', false);
+        $response->assertDontSee('Material+Symbols+Outlined', false);
         $response->assertSee('https://www.googletagmanager.com/gtag/js?id=AW-18593867153', false);
         $response->assertSee("gtag('config', 'AW-18593867153');", false);
         $response->assertSee("ads_conversion_Solicitar_cota_o_1", false);
         $response->assertSee("AW-18593867153/K6VnCNbalscdEJHLn6JF", false);
 
+        $this->assertSame('same-origin-allow-popups', $response->headers->get('Cross-Origin-Opener-Policy'));
         $csp = (string) $response->headers->get('Content-Security-Policy');
         $this->assertStringContainsString('https://www.googletagmanager.com', $csp);
         $this->assertStringContainsString('https://www.googleadservices.com', $csp);
         $this->assertStringContainsString('https://googleads.g.doubleclick.net', $csp);
+        $this->assertStringNotContainsString("default-src 'self' data:", $csp);
     }
 }

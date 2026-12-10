@@ -1,4 +1,5 @@
 import useTheme from '@/hooks/useTheme';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 
 export default function ThemeToggle({ className = '', compact = false }) {
     const { isLight, toggleTheme } = useTheme();
@@ -17,9 +18,10 @@ export default function ThemeToggle({ className = '', compact = false }) {
                 title={label}
                 className={`inline-flex items-center justify-center border border-border-subtle bg-surface hover:bg-surface-hover text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0 ${sizeClasses} ${className}`}
             >
-                <span className="material-symbols-outlined text-[18px] text-purple-600 dark:text-purple-400">
-                    {isLight ? 'light_mode' : 'dark_mode'}
-                </span>
+                <LandingIcon
+                    name={isLight ? 'light_mode' : 'dark_mode'}
+                    className="w-[18px] h-[18px] text-purple-600 dark:text-purple-400"
+                />
             </button>
         );
     }
@@ -37,9 +39,10 @@ export default function ThemeToggle({ className = '', compact = false }) {
                     : 'bg-white/10 border-white/15 text-white hover:bg-white/15'
             } ${className}`}
         >
-            <span className="material-symbols-outlined text-[15px] text-purple-600 dark:text-purple-400">
-                {isLight ? 'light_mode' : 'dark_mode'}
-            </span>
+            <LandingIcon
+                name={isLight ? 'light_mode' : 'dark_mode'}
+                className="w-[15px] h-[15px] text-purple-600 dark:text-purple-400"
+            />
             <span>{isLight ? 'Modo Claro' : 'Modo Escuro'}</span>
         </button>
     );

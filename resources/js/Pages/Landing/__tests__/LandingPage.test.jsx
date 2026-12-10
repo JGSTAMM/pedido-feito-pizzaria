@@ -71,7 +71,7 @@ describe('Landing Page Home (Multi-Page Brendi Architecture)', () => {
         expect(screen.getByText(/Sem cartão\. Sem contrato\. Sem multa\./i)).toBeInTheDocument();
     });
 
-    it('renders 1930s RetroCartoonLoader, Express Scroll Track, and descriptive alt text on all images', () => {
+    it('renders Express Scroll Track, keeps RetroCartoonLoader on-demand for fast LCP, and has descriptive alt text on all images', async () => {
         const { container } = render(<LandingIndex />);
 
         const imgs = Array.from(container.querySelectorAll('img'));
@@ -80,8 +80,13 @@ describe('Landing Page Home (Multi-Page Brendi Architecture)', () => {
             expect(img.getAttribute('alt')?.trim().length).toBeGreaterThan(5);
         }
 
-        expect(screen.getByRole('dialog', { name: /Abertura animada anos 30 Pedido Feito/i })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /Pular abertura/i }));
+        // Opening loader must NOT block LCP on initial mount
+        expect(screen.queryByRole('dialog', { name: /Abertura animada anos 30 Pedido Feito/i })).not.toBeInTheDocument();
         expect(screen.getByText(/ESTEIRA EXPRESS ANOS 30/i)).toBeInTheDocument();
+
+        // Clicking replay button opens the 1930s loader on demand and allows skipping
+        fireEvent.click(screen.getAllByRole('button', { name: /Abertura Anos 30/i })[0]);
+        expect(await screen.findByRole('dialog', { name: /Abertura animada anos 30 Pedido Feito/i })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Pular abertura/i }));
     });
 });
