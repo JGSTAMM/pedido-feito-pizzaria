@@ -191,7 +191,8 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
         $response->assertOk();
         $response->assertDontSee('<title data-inertia>', false);
         $response->assertDontSee('Material+Symbols+Outlined', false);
-        $response->assertSee('https://www.googletagmanager.com/gtag/js?id=AW-18593867153', false);
+        $response->assertSee('https://www.googletagmanager.com/gtag/js?id=G-XHTKGFQRKW', false);
+        $response->assertSee("gtag('config', 'G-XHTKGFQRKW');", false);
         $response->assertSee("gtag('config', 'AW-18593867153');", false);
         $response->assertSee("ads_conversion_Solicitar_cota_o_1", false);
         $response->assertSee("AW-18593867153/K6VnCNbalscdEJHLn6JF", false);
