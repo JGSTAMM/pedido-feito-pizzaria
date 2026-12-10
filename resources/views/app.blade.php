@@ -414,6 +414,36 @@
                 } catch (e) {}
             };
         </script>
+        @if (! empty($googleAdsId))
+            <!-- Google tag (gtag.js) event - Solicitar cotação & Assinatura conversion helpers -->
+            <script>
+                function gtagSendEvent(url) {
+                    var callback = function () {
+                        if (typeof url === 'string' && url) {
+                            window.location = url;
+                        }
+                    };
+                    gtag('event', 'ads_conversion_Solicitar_cota_o_1', {
+                        'event_callback': callback,
+                        'event_timeout': 2000
+                    });
+                    return false;
+                }
+
+                function gtag_report_conversion(url) {
+                    var callback = function () {
+                        if (typeof(url) !== 'undefined' && url) {
+                            window.location = url;
+                        }
+                    };
+                    gtag('event', 'conversion', {
+                        'send_to': 'AW-18593867153/K6VnCNbalscdEJHLn6JF',
+                        'event_callback': callback
+                    });
+                    return false;
+                }
+            </script>
+        @endif
     @endif
 
     @if ($isPublicMenu)

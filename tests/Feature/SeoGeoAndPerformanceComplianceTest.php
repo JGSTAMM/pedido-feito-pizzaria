@@ -189,6 +189,8 @@ class SeoGeoAndPerformanceComplianceTest extends TestCase
         $response->assertOk();
         $response->assertSee('https://www.googletagmanager.com/gtag/js?id=AW-18593867153', false);
         $response->assertSee("gtag('config', 'AW-18593867153');", false);
+        $response->assertSee("ads_conversion_Solicitar_cota_o_1", false);
+        $response->assertSee("AW-18593867153/K6VnCNbalscdEJHLn6JF", false);
 
         $csp = (string) $response->headers->get('Content-Security-Policy');
         $this->assertStringContainsString('https://www.googletagmanager.com', $csp);

@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import ThemeToggle from '@/Components/ThemeToggle';
 import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 import { AmbientParallaxOrbs } from '@/Components/Brand/FluidMotion';
-import { trackEvent } from '@/utils/analytics';
+import { trackEvent, trackGoogleAdsQuote, trackGoogleAdsSubscription } from '@/utils/analytics';
 import { MEGA_MENU_COLUMNS } from '../landingData';
 
 const NAV_LINKS = [
@@ -78,6 +78,12 @@ export default function PublicLandingLayout({
     };
 
     useEffect(() => {
+        if (isTrialVisible) {
+            trackGoogleAdsQuote();
+        }
+    }, [isTrialVisible]);
+
+    useEffect(() => {
         if (trialTier) {
             setTrialForm((prev) => ({ ...prev, revenue_tier: trialTier }));
         }
@@ -107,6 +113,12 @@ export default function PublicLandingLayout({
                 value: 120,
                 revenue_tier: trialForm.revenue_tier,
                 referral_source: trialForm.referral_source,
+            });
+            trackGoogleAdsSubscription({
+                email: trialForm.email,
+                phone: trialForm.whatsapp,
+                value: 120,
+                currency: 'BRL',
             });
             setTrialResult(data);
             setTrialSent(true);
@@ -454,7 +466,13 @@ export default function PublicLandingLayout({
                                 • CONTATO &amp; ACESSO
                             </p>
                             <p className="text-white/75">Torres, Rio Grande do Sul - BR</p>
-                            <a href="tel:+5551997004458" className="block text-white/75 hover:text-white">+55 (51) 99700-4458</a>
+                            <a
+                                href="tel:+5551997004458"
+                                onClick={() => trackGoogleAdsQuote()}
+                                className="block text-white/75 hover:text-white"
+                            >
+                                +55 (51) 99700-4458
+                            </a>
                             <a href="https://share.google/lkUcH95lusGhLCYgf" target="_blank" rel="noopener noreferrer" className="block text-white/75 hover:text-white">Perfil no Google</a>
                             <Link href="/menu" className="block text-purple-300 hover:text-white pt-1">
                                 Cardápio Demonstração
