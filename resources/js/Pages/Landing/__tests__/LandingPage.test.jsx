@@ -89,4 +89,20 @@ describe('Landing Page Home (Multi-Page Brendi Architecture)', () => {
         expect(await screen.findByRole('dialog', { name: /Abertura animada anos 30 Pedido Feito/i })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Pular abertura/i }));
     });
+
+    it('renders real system screenshots in the 7-slide browser showcase and supports HD lightbox zoom', () => {
+        render(<LandingIndex />);
+
+        const gestorImg = screen.getByAltText(/Tela real do Gestor de Pedidos Kanban/i);
+        expect(gestorImg).toHaveAttribute('src', '/images/screens/gestor-sm.webp');
+
+        fireEvent.click(screen.getByRole('button', { name: /Atendimento WhatsApp/i }));
+        const whatsappImg = screen.getByAltText(/Tela real do Atendimento WhatsApp com Maya IA/i);
+        expect(whatsappImg).toHaveAttribute('src', '/images/screens/whatsapp-sm.webp');
+
+        fireEvent.click(screen.getByRole('button', { name: /Ampliar tela real de Atendimento WhatsApp/i }));
+        expect(screen.getByRole('dialog', { name: /Visualização ampliada: Atendimento WhatsApp/i })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Fechar ampliação/i }));
+        expect(screen.queryByRole('dialog', { name: /Visualização ampliada: Atendimento WhatsApp/i })).not.toBeInTheDocument();
+    });
 });

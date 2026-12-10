@@ -31,16 +31,28 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
     const [activePartnerIdx, setActivePartnerIdx] = useState(0);
     const [replayLoader, setReplayLoader] = useState(false);
     const [trialOpen, setTrialOpen] = useState(false);
+    const [zoomedScreenOpen, setZoomedScreenOpen] = useState(false);
 
     useEffect(() => {
-        if (heroPaused || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
+        if (heroPaused || zoomedScreenOpen || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
             return undefined;
         }
         const timer = setInterval(() => {
             setHeroSlide((prev) => (prev + 1) % HERO_SLIDES.length);
         }, 5200);
         return () => clearInterval(timer);
-    }, [heroPaused]);
+    }, [heroPaused, zoomedScreenOpen]);
+
+    useEffect(() => {
+        if (!zoomedScreenOpen || typeof window === 'undefined') return undefined;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') setZoomedScreenOpen(false);
+            if (e.key === 'ArrowLeft') setHeroSlide((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
+            if (e.key === 'ArrowRight') setHeroSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [zoomedScreenOpen]);
 
     useEffect(() => {
         if (coralPaused || typeof window === 'undefined' || !('IntersectionObserver' in window)) {
@@ -166,21 +178,24 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                     onMouseLeave={() => setHeroPaused(false)}
                     className="mt-8 rounded-2xl border border-black/10 dark:border-white/10 bg-[#F4F5F7] dark:bg-[#14141B] shadow-2xl overflow-hidden text-left"
                 >
-                    <div className="px-4 py-2.5 border-b border-black/8 dark:border-white/10 bg-white dark:bg-[#18181F] flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
+                    <div className="px-4 py-2.5 border-b border-black/8 dark:border-white/10 bg-white dark:bg-[#18181F] flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5 shrink-0">
                             <span className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]" />
                             <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]" />
                             <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F]" />
                         </div>
-                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
-                            pedidofeito.tech/funcionalidades/{activeHero.featureSlug}
+                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate">
+                            {activeHero.screenRoute || `pedidofeito.tech/funcionalidades/${activeHero.featureSlug}`}
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="hidden sm:inline-block text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 pr-1">
+                                {heroSlide + 1}/{HERO_SLIDES.length}
+                            </span>
                             <button
                                 type="button"
                                 aria-label="Slide anterior"
                                 onClick={() => setHeroSlide((heroSlide - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
-                                className="w-7 h-7 rounded-full border border-black/10 dark:border-white/10 flex items-center justify-center text-xs cursor-pointer"
+                                className="w-7 h-7 rounded-full border border-black/10 dark:border-white/10 flex items-center justify-center text-xs cursor-pointer hover:border-[#7C3AED]"
                             >
                                 ‹
                             </button>
@@ -188,15 +203,15 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                 type="button"
                                 aria-label="Próximo slide"
                                 onClick={() => setHeroSlide((heroSlide + 1) % HERO_SLIDES.length)}
-                                className="w-7 h-7 rounded-full border border-black/10 dark:border-white/10 flex items-center justify-center text-xs cursor-pointer"
+                                className="w-7 h-7 rounded-full border border-black/10 dark:border-white/10 flex items-center justify-center text-xs cursor-pointer hover:border-[#7C3AED]"
                             >
                                 ›
                             </button>
                         </div>
                     </div>
 
-                    <div className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-[200px_1fr] gap-6 items-center">
-                        <div className="space-y-1.5">
+                    <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-5 items-start">
+                        <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible no-scrollbar pb-1 lg:pb-0">
                             {HERO_SLIDES.map((s, idx) => {
                                 const isActive = heroSlide === idx;
                                 return (
@@ -204,58 +219,180 @@ export default function LandingIndex({ metrics = {}, partnerRestaurants = null, 
                                         key={s.id}
                                         type="button"
                                         onClick={() => setHeroSlide(idx)}
-                                        className={`relative w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                        className={`relative shrink-0 lg:w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                                             isActive
-                                                ? 'text-[#5B21B6] dark:text-purple-200 bg-[#F3E8FF] dark:bg-[#7C3AED]/25 border border-[#7C3AED]/20'
-                                                : 'text-black/65 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
+                                                ? 'text-[#5B21B6] dark:text-purple-200 bg-[#F3E8FF] dark:bg-[#7C3AED]/25 border border-[#7C3AED]/30 shadow-xs'
+                                                : 'text-slate-700 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
                                         }`}
                                     >
-                                        <span className="relative z-10">{s.label}</span>
+                                        <span className="relative z-10 block">{s.label}</span>
+                                        <span
+                                            className={`relative z-10 hidden lg:block text-[10px] font-mono mt-0.5 ${
+                                                isActive ? 'text-[#6D28D9] dark:text-purple-300' : 'text-slate-500 dark:text-slate-400'
+                                            }`}
+                                        >
+                                            {s.badge}
+                                        </span>
                                     </button>
                                 );
                             })}
                         </div>
-                        <div className="bg-white dark:bg-[#0D0D12] rounded-2xl border border-black/8 dark:border-white/10 p-6 min-h-[248px] overflow-hidden">
-                            <div
-                                key={activeHero.id}
-                                className="flex flex-col md:flex-row gap-6 items-center justify-between animate-scale-in"
+
+                        <div className="bg-white dark:bg-[#0D0D12] rounded-2xl border border-black/10 dark:border-white/10 p-3.5 sm:p-4 space-y-3 overflow-hidden">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] dark:bg-[#7C3AED]/25 text-[#5B21B6] dark:text-purple-200 text-[10px] font-mono font-bold uppercase">
+                                        {activeHero.badge}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[10px] font-mono font-bold uppercase">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+                                        Tela real do sistema
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setZoomedScreenOpen(true)}
+                                        className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200 hover:text-[#6D28D9] dark:hover:text-purple-300 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <LandingIcon name="open_in_new" className="w-3.5 h-3.5" />
+                                        Ampliar tela
+                                    </button>
+                                    <Link
+                                        href={`/funcionalidades/${activeHero.featureSlug}`}
+                                        className="text-xs font-mono text-[#6D28D9] dark:text-purple-300 hover:underline font-bold"
+                                    >
+                                        Explicação completa →
+                                    </Link>
+                                </div>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setZoomedScreenOpen(true)}
+                                aria-label={`Ampliar tela real de ${activeHero.label}`}
+                                className="group relative block w-full aspect-[760/445] rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#14141B] shadow-sm cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-[#7C3AED]"
                             >
-                                    <div className="flex-1 space-y-4 w-full min-w-0">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] text-[#7C3AED] text-[10px] font-mono font-bold uppercase">
-                                                {activeHero.badge}
-                                            </span>
-                                            <Link
-                                                href={`/funcionalidades/${activeHero.featureSlug}`}
-                                                className="text-xs font-mono text-[#7C3AED] hover:underline font-bold"
-                                            >
-                                                Explicação completa →
-                                            </Link>
-                                        </div>
-                                        <h2 className="text-xl font-bold">{activeHero.label}</h2>
-                                        <p className="text-sm text-black/70 dark:text-slate-300">{activeHero.summary}</p>
-                                        <div className="grid grid-cols-3 gap-3 pt-2">
-                                            <div className="p-3 rounded-xl bg-[#F4F5F7] dark:bg-white/5">
-                                                <p className="text-[10px] font-mono text-slate-600 dark:text-slate-300">ITENS ATIVOS</p>
-                                                <p className="text-lg font-bold font-mono">{metrics.products_count ?? 0}</p>
-                                            </div>
-                                            <div className="p-3 rounded-xl bg-[#F4F5F7] dark:bg-white/5">
-                                                <p className="text-[10px] font-mono text-slate-600 dark:text-slate-300">BAIRROS</p>
-                                                <p className="text-lg font-bold font-mono">{metrics.neighborhoods_count ?? 0}</p>
-                                            </div>
-                                            <div className="p-3 rounded-xl bg-[#F4F5F7] dark:bg-white/5">
-                                                <p className="text-[10px] font-mono text-slate-600 dark:text-slate-300">COMISSÃO</p>
-                                                <p className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-400">0%</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="w-40 h-40 sm:w-44 sm:h-44 flex items-center justify-center shrink-0 overflow-visible">
-                                        <MascotAnimator variant={activeHero.mascotVariant || 'hero'} className="w-36 h-36 sm:w-40 sm:h-40" />
-                                    </div>
+                                <img
+                                    key={activeHero.id}
+                                    src={activeHero.screenImageSm}
+                                    srcSet={`${activeHero.screenImageSm} 760w, ${activeHero.screenImage} 1200w`}
+                                    sizes="(max-width: 1024px) 92vw, 760px"
+                                    width="760"
+                                    height="445"
+                                    loading="lazy"
+                                    decoding="async"
+                                    alt={activeHero.screenAlt}
+                                    className="w-full h-full object-cover object-top block transition-transform duration-300 group-hover:scale-[1.015]"
+                                />
+                                <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-[#0B0B10]/85 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-md opacity-95 group-hover:opacity-100 transition-opacity">
+                                    <LandingIcon name="open_in_new" className="w-3.5 h-3.5" />
+                                    Clique para ampliar
+                                </span>
+                            </button>
+
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-0.5">
+                                <div className="min-w-0">
+                                    <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                                        {activeHero.label}
+                                    </h2>
+                                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                                        {activeHero.summary}
+                                    </p>
+                                </div>
+                                <span className="shrink-0 text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 bg-[#F4F5F7] dark:bg-white/5 px-2.5 py-1 rounded-full">
+                                    0% comissão • Demo ao vivo
+                                </span>
                             </div>
                         </div>
                     </div>
                 </div>
+
+                {/* HD Screen Zoom Lightbox */}
+                {zoomedScreenOpen && (
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={`Visualização ampliada: ${activeHero.label}`}
+                        onClick={() => setZoomedScreenOpen(false)}
+                        className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs p-3 sm:p-6 flex items-center justify-center"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full max-w-6xl rounded-2xl bg-[#111018] border border-white/15 shadow-2xl overflow-hidden text-left"
+                        >
+                            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-white text-[10px] font-mono font-bold uppercase shrink-0">
+                                        {activeHero.badge}
+                                    </span>
+                                    <p className="text-sm font-bold text-white truncate">{activeHero.label}</p>
+                                    <span className="hidden md:inline text-xs font-mono text-slate-300 truncate">
+                                        · {activeHero.screenRoute}
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                        type="button"
+                                        aria-label="Tela anterior"
+                                        onClick={() => setHeroSlide((heroSlide - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                                        className="w-8 h-8 rounded-full border border-white/20 text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                                    >
+                                        ‹
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-label="Próxima tela"
+                                        onClick={() => setHeroSlide((heroSlide + 1) % HERO_SLIDES.length)}
+                                        className="w-8 h-8 rounded-full border border-white/20 text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                                    >
+                                        ›
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-label="Fechar ampliação"
+                                        onClick={() => setZoomedScreenOpen(false)}
+                                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                                    >
+                                        <LandingIcon name="close" className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="bg-[#0B0B10] p-2 sm:p-4">
+                                <img
+                                    src={activeHero.screenImage}
+                                    width="1200"
+                                    height="703"
+                                    decoding="async"
+                                    alt={activeHero.screenAlt}
+                                    className="w-full h-auto max-h-[75vh] object-contain mx-auto rounded-lg"
+                                />
+                            </div>
+                            <div className="px-4 py-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                                <p className="text-xs text-slate-300 max-w-2xl">{activeHero.summary}</p>
+                                <div className="flex items-center gap-2">
+                                    <Link
+                                        href={`/funcionalidades/${activeHero.featureSlug}`}
+                                        onClick={() => setZoomedScreenOpen(false)}
+                                        className="h-9 px-4 rounded-full border border-white/20 hover:border-purple-400 text-white text-xs font-semibold inline-flex items-center"
+                                    >
+                                        Explicação completa →
+                                    </Link>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setZoomedScreenOpen(false);
+                                            setTrialOpen(true);
+                                        }}
+                                        className="h-9 px-4 rounded-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-semibold inline-flex items-center cursor-pointer"
+                                    >
+                                        Testar grátis 15 dias
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </section>
 
             {/* 2. Scroll-Linked 1930s Delivery Mascot Runner Track */}

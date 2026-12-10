@@ -6,7 +6,7 @@ import AgentAvatar from '@/Components/Brand/AgentAvatar';
 import { SmoothReveal, SpotlightCard } from '@/Components/Brand/FluidMotion';
 import PublicLandingLayout from './components/PublicLandingLayout';
 import HeroMediaStage from './components/HeroMediaStage';
-import { AI_AGENTS, FEATURE_PAGES } from './landingData';
+import { AI_AGENTS, FEATURE_PAGES, HERO_SLIDES } from './landingData';
 
 /**
  * Interactive simulator ("Pergunta pro time. A resposta vem com o número da sua loja.")
@@ -175,6 +175,7 @@ function TeamAskSimulator() {
 export default function FeatureDetail({ slug = 'atendimento-whatsapp', seo = null }) {
     const feature = FEATURE_PAGES[slug] || FEATURE_PAGES['atendimento-whatsapp'];
     const agent = AI_AGENTS.find((a) => a.id === feature.agentId) || AI_AGENTS[0];
+    const matchingScreen = HERO_SLIDES.find((s) => s.featureSlug === slug);
     const [trialOpen, setTrialOpen] = useState(false);
 
     return (
@@ -266,6 +267,51 @@ export default function FeatureDetail({ slug = 'atendimento-whatsapp', seo = nul
                     </div>
                 </div>
             </section>
+
+            {/* Real System Screen Showcase when available for this feature */}
+            {matchingScreen && (
+                <section className="max-w-6xl mx-auto px-5 pb-12 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[10px] font-mono uppercase tracking-wider font-bold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+                                Tela real do sistema em operação
+                            </span>
+                            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                                Veja o módulo <span className="font-editorial italic text-[#7C3AED]">{matchingScreen.label}</span> por dentro.
+                            </h2>
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F4F5F7] dark:bg-[#14141B] shadow-2xl overflow-hidden">
+                        <div className="px-4 py-2.5 border-b border-black/8 dark:border-white/10 bg-white dark:bg-[#18181F] flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]" />
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]" />
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F]" />
+                            </div>
+                            <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate">
+                                {matchingScreen.screenRoute}
+                            </span>
+                            <span className="text-[10px] font-mono font-bold text-[#6D28D9] dark:text-purple-300 uppercase">
+                                {matchingScreen.badge}
+                            </span>
+                        </div>
+                        <div className="p-3 sm:p-5">
+                            <img
+                                src={matchingScreen.screenImage}
+                                srcSet={`${matchingScreen.screenImageSm} 760w, ${matchingScreen.screenImage} 1200w`}
+                                sizes="(max-width: 1024px) 94vw, 1080px"
+                                width="1200"
+                                height="703"
+                                loading="lazy"
+                                decoding="async"
+                                alt={matchingScreen.screenAlt}
+                                className="w-full h-auto rounded-xl border border-black/8 dark:border-white/10 shadow-sm block"
+                            />
+                        </div>
+                    </div>
+                </section>
+            )}
 
             {/* Special Interactive Team Simulator on /funcionalidades/time-de-agentes */}
             {slug === 'time-de-agentes' && <TeamAskSimulator />}
