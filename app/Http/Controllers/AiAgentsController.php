@@ -970,6 +970,16 @@ class AiAgentsController extends Controller
         $customerName = trim((string) $request->input('customer_name', '')) ?: 'Cliente WhatsApp';
 
         if ($event === 'human_takeover') {
+            $outboundText = mb_strtolower(trim((string) $request->input('text', '')));
+            $isAutoGreetingText = $outboundText !== '' && (bool) preg_match(
+                '/agradece seu contato|obrigado por entrar em contato|mensagem autom[aá]tica|estamos ausentes|fora do hor[aá]rio|no momento n[aã]o podemos atender/u',
+                $outboundText
+            );
+
+            if ($isAutoGreetingText) {
+                return response()->json(['success' => true, 'event' => 'human_takeover_ignored', 'reason' => 'whatsapp_business_auto_greeting']);
+            }
+
             $conversation = AiConversation::where('channel', 'whatsapp')
                 ->where(function ($q) use ($phone, $remoteJid) {
                     if ($phone !== '') {
@@ -982,6 +992,17 @@ class AiAgentsController extends Controller
                 ->first();
 
             if ($conversation) {
+                // WhatsApp Business built-in greeting/away messages fire 0-6s after the client's message;
+                // a human attendant cannot read and type a manual reply in <= 6 seconds.
+                $lastClientMsg = $conversation->messages()
+                    ->where('sender', 'client')
+                    ->latest('created_at')
+                    ->first();
+
+                if ($lastClientMsg && $lastClientMsg->created_at && $lastClientMsg->created_at->diffInSeconds(now()) <= 6) {
+                    return response()->json(['success' => true, 'event' => 'human_takeover_ignored', 'reason' => 'auto_reply_window']);
+                }
+
                 $this->omnichannelService->markHumanTakeoverFromPhone($conversation, 30);
             }
 

@@ -371,6 +371,23 @@ async function startSession(tenantId, options = {}) {
                         continue; // Bot's own message — ignore
                     }
 
+                    const outboundUnwrapped = msg.message?.ephemeralMessage?.message
+                        || msg.message?.viewOnceMessage?.message
+                        || msg.message?.viewOnceMessageV2?.message
+                        || msg.message;
+                    const outboundText = outboundUnwrapped ? extractInboundText(outboundUnwrapped).trim() : '';
+                    const hasOutboundMedia = Boolean(
+                        outboundUnwrapped?.imageMessage
+                        || outboundUnwrapped?.audioMessage
+                        || outboundUnwrapped?.videoMessage
+                        || outboundUnwrapped?.documentMessage
+                    );
+
+                    // Ignore protocol/receipt/reaction-only fromMe events with no human content
+                    if (!outboundText && !hasOutboundMedia) {
+                        continue;
+                    }
+
                     // Manual reply sent by store staff from the WhatsApp phone -> pause AI
                     await postToLaravelWebhook(state, {
                         event: 'human_takeover',
@@ -378,6 +395,7 @@ async function startSession(tenantId, options = {}) {
                         remote_jid: remoteJid,
                         message_id: messageId,
                         customer_name: msg.pushName || null,
+                        text: outboundText || null,
                     });
                     continue;
                 }
