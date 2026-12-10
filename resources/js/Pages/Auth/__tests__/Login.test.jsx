@@ -38,6 +38,7 @@ describe('Split-Screen Login Page (Email + Phone + Forgot Password + Support)', 
         );
 
         expect(container.querySelectorAll('h1').length).toBe(1);
+        expect(container.querySelectorAll('.material-symbols-outlined').length).toBe(0);
         expect(screen.getByText('Bem-vindo de volta')).toBeInTheDocument();
 
         // Starts in E-mail mode

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import AuthSplitShell from './AuthSplitShell';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import { formatPhoneMask } from '@/utils/phoneMask';
 
 export default function ForgotPassword({
@@ -43,7 +44,7 @@ export default function ForgotPassword({
                             href="/login"
                             className="inline-flex items-center gap-1 text-xs font-semibold text-[#7C3AED] hover:underline mb-2"
                         >
-                            <span className="material-symbols-outlined text-[15px]">arrow_back</span>
+                            <LandingIcon name="arrow_back" className="w-[15px] h-[15px]" />
                             Voltar para o login
                         </Link>
                         <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-900 dark:text-white">
@@ -56,7 +57,7 @@ export default function ForgotPassword({
 
                     {status && (
                         <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-                            <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5">check_circle</span>
+                            <LandingIcon name="check_circle" className="w-4 h-4 shrink-0 mt-0.5" />
                             <span>{status}</span>
                         </div>
                     )}
@@ -97,9 +98,10 @@ export default function ForgotPassword({
                                     E-mail cadastrado
                                 </label>
                                 <div className="relative">
-                                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-                                        mail
-                                    </span>
+                                    <LandingIcon
+                                        name="mail"
+                                        className="w-[18px] h-[18px] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    />
                                     <input
                                         id="recovery-email"
                                         type="email"
@@ -121,9 +123,10 @@ export default function ForgotPassword({
                                     Celular cadastrado
                                 </label>
                                 <div className="relative">
-                                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-                                        smartphone
-                                    </span>
+                                    <LandingIcon
+                                        name="smartphone"
+                                        className="w-[18px] h-[18px] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    />
                                     <input
                                         id="recovery-phone"
                                         type="tel"
@@ -140,7 +143,7 @@ export default function ForgotPassword({
 
                         {activeError && (
                             <p className="text-red-500 text-xs flex items-center gap-1.5">
-                                <span className="material-symbols-outlined text-[15px]">error</span>
+                                <LandingIcon name="error" className="w-[15px] h-[15px] shrink-0" />
                                 <span>{activeError}</span>
                             </p>
                         )}
@@ -158,7 +161,7 @@ export default function ForgotPassword({
                             onClick={openSupport}
                             className="w-full h-10 rounded-xl border border-black/12 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                            <span className="material-symbols-outlined text-[16px] text-[#7C3AED]">support_agent</span>
+                            <LandingIcon name="support_agent" className="w-4 h-4 text-[#7C3AED]" />
                             Precisa de liberação urgente? Falar com o suporte
                         </button>
                     </form>

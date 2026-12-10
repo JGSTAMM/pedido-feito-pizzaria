@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import AuthSplitShell from './AuthSplitShell';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 
 export default function ResetPassword({
     token,
@@ -36,7 +37,7 @@ export default function ResetPassword({
                             href="/login"
                             className="inline-flex items-center gap-1 text-xs font-semibold text-[#7C3AED] hover:underline mb-2"
                         >
-                            <span className="material-symbols-outlined text-[15px]">arrow_back</span>
+                            <LandingIcon name="arrow_back" className="w-[15px] h-[15px]" />
                             Voltar para o login
                         </Link>
                         <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-900 dark:text-white">
@@ -89,9 +90,7 @@ export default function ResetPassword({
                                     onClick={() => setShowPassword((prev) => !prev)}
                                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                                 >
-                                    <span className="material-symbols-outlined text-[18px]">
-                                        {showPassword ? 'visibility_off' : 'visibility'}
-                                    </span>
+                                    <LandingIcon name={showPassword ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" />
                                 </button>
                             </div>
                             {errors.password && <p className="text-red-500 text-xs mt-1">{errors.password}</p>}

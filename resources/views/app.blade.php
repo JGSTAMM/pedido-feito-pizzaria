@@ -376,11 +376,13 @@
     <meta name="apple-mobile-web-app-title" content="{{ $appleTitle }}" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-    {{-- Non-blocking Google Fonts (Material Symbols only loaded outside public landing pages to save 1.12 MB) --}}
+    {{-- Non-blocking Google Fonts (Material Symbols only loaded outside public landing & auth pages to save 1.12 MB) --}}
     <link href="https://fonts.googleapis.com" rel="preconnect" />
     <link crossorigin href="https://fonts.gstatic.com" rel="preconnect" />
-    @if ($isLandingPage)
-        <link rel="preload" as="image" type="image/webp" href="/images/brand/parts/hero-body.webp" fetchpriority="high" />
+    @if ($isLandingPage || $isAuthPage)
+        @if ($isLandingPage)
+            <link rel="preload" as="image" type="image/webp" href="/images/brand/parts/hero-body.webp" fetchpriority="high" />
+        @endif
         <link
             href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:ital,wght@1,500;1,600&family=JetBrains+Mono:wght@500;600&display=swap"
             rel="stylesheet"
@@ -392,21 +394,15 @@
         </noscript>
     @else
         <link
+            id="pf-work-sans-font"
             href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:ital,wght@1,500;1,600&family=JetBrains+Mono:wght@500;600&family=Work+Sans:wght@400;500;600;700&display=swap"
             rel="stylesheet"
-            media="print"
-            onload="this.media='all'"
         />
         <link
-            href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+            id="pf-material-symbols-font"
+            href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
             rel="stylesheet"
-            media="print"
-            onload="this.media='all'"
         />
-        <noscript>
-            <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:ital,wght@1,500;1,600&family=JetBrains+Mono:wght@500;600&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-            <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
-        </noscript>
     @endif
 
     @if (! empty($primaryGoogleTagId))

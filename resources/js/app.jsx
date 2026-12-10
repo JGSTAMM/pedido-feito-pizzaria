@@ -4,6 +4,31 @@ import axios from 'axios';
 import '../css/app.css';
 import { trackPageView } from './utils/analytics';
 
+function ensureAppIconFontsLoaded(componentName = '') {
+    if (typeof document === 'undefined') return;
+    const name = String(componentName || '');
+    const isSvgOnlyAuthPage = name === 'Auth/Login' || name === 'Auth/ForgotPassword' || name === 'Auth/ResetPassword';
+    if (name.startsWith('Landing/') || isSvgOnlyAuthPage) {
+        return;
+    }
+
+    if (!document.getElementById('pf-material-symbols-font') && !document.querySelector('link[href*="Material+Symbols+Outlined"]')) {
+        const iconLink = document.createElement('link');
+        iconLink.id = 'pf-material-symbols-font';
+        iconLink.rel = 'stylesheet';
+        iconLink.href = 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block';
+        document.head.appendChild(iconLink);
+    }
+
+    if (!document.getElementById('pf-work-sans-font') && !document.querySelector('link[href*="Work+Sans"]')) {
+        const fontLink = document.createElement('link');
+        fontLink.id = 'pf-work-sans-font';
+        fontLink.rel = 'stylesheet';
+        fontLink.href = 'https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap';
+        document.head.appendChild(fontLink);
+    }
+}
+
 function syncActiveTenantSlug(pageProps) {
     if (typeof window === 'undefined') return;
     const slug = pageProps?.activeTenant?.slug || null;
@@ -71,8 +96,10 @@ createInertiaApp({
     },
     setup({ el, App, props }) {
         syncActiveTenantSlug(props?.initialPage?.props);
+        ensureAppIconFontsLoaded(props?.initialPage?.component);
         router.on('navigate', (event) => {
             syncActiveTenantSlug(event?.detail?.page?.props);
+            ensureAppIconFontsLoaded(event?.detail?.page?.component);
             const targetUrl = event?.detail?.page?.url || window.location.pathname;
             trackPageView(targetUrl, document.title);
         });

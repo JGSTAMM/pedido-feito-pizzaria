@@ -4,6 +4,7 @@ import ThemeToggle from '@/Components/ThemeToggle';
 import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 import MascotAnimator from '@/Components/Brand/MascotAnimator';
 import AgentAvatar from '@/Components/Brand/AgentAvatar';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 
 export default function AuthSplitShell({
     headTitle,
@@ -99,9 +100,7 @@ export default function AuthSplitShell({
                     <div className="relative z-10 space-y-3 pt-4">
                         <div className="flex items-center gap-1 text-amber-400" aria-label="Avaliação 5 estrelas">
                             {Array.from({ length: 5 }).map((_, idx) => (
-                                <span key={idx} className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>
-                                    star
-                                </span>
+                                <LandingIcon key={idx} name="star_filled" className="w-[18px] h-[18px]" />
                             ))}
                         </div>
                         <blockquote className="text-xl xl:text-2xl font-bold leading-snug tracking-tight text-white">
@@ -131,7 +130,7 @@ export default function AuthSplitShell({
                         className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#7C3AED] transition-colors"
                     >
                         <PedidoFeitoMark size="xs" showWordmark={false} className="lg:hidden" />
-                        <span className="material-symbols-outlined text-[16px] hidden lg:inline">arrow_back</span>
+                        <LandingIcon name="arrow_back" className="w-4 h-4 hidden lg:inline-block" />
                         <span>Voltar ao site</span>
                     </Link>
 
@@ -146,7 +145,7 @@ export default function AuthSplitShell({
                 {/* Footer with Support Trigger & Pixirica Tecnologias Attribution */}
                 <footer className="text-center space-y-2 pt-4">
                     <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="material-symbols-outlined text-[15px]">help</span>
+                        <LandingIcon name="help" className="w-[15px] h-[15px] shrink-0" />
                         <span>Problemas para entrar?</span>
                         <button
                             type="button"
@@ -185,17 +184,17 @@ export default function AuthSplitShell({
                                 aria-label="Fechar suporte"
                                 className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 cursor-pointer"
                             >
-                                <span className="material-symbols-outlined text-[18px]">close</span>
+                                <LandingIcon name="close" className="w-[18px] h-[18px]" />
                             </button>
                         </div>
 
                         <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300 bg-[#F4F5F7] dark:bg-[#111118] rounded-xl p-3.5 border border-black/5 dark:border-white/10">
                             <li className="flex items-start gap-2">
-                                <span className="material-symbols-outlined text-[16px] text-[#7C3AED] shrink-0 mt-0.5">smartphone</span>
+                                <LandingIcon name="smartphone" className="w-4 h-4 text-[#7C3AED] shrink-0 mt-0.5" />
                                 <span>Você pode entrar usando seu <strong>E-mail</strong> ou seu número de <strong>Celular</strong> cadastrado.</span>
                             </li>
                             <li className="flex items-start gap-2">
-                                <span className="material-symbols-outlined text-[16px] text-[#7C3AED] shrink-0 mt-0.5">lock_reset</span>
+                                <LandingIcon name="lock_reset" className="w-4 h-4 text-[#7C3AED] shrink-0 mt-0.5" />
                                 <span>Solicitou redefinição em <strong>Esqueceu a senha?</strong> O administrador também pode enviar o link direto pelo painel de Logins & Usuários.</span>
                             </li>
                         </ul>
@@ -207,7 +206,7 @@ export default function AuthSplitShell({
                                 rel="noopener noreferrer"
                                 className="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
                             >
-                                <span className="material-symbols-outlined text-[18px]">chat</span>
+                                <LandingIcon name="chat" className="w-[18px] h-[18px]" />
                                 Falar no WhatsApp
                             </a>
                             <Link

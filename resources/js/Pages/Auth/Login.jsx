@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import AuthSplitShell from './AuthSplitShell';
+import LandingIcon from '@/Components/Brand/LandingIcon';
 import { formatPhoneMask } from '@/utils/phoneMask';
 
 export default function Login({
@@ -70,7 +71,7 @@ export default function Login({
                     {/* Status Flash Banner (after password reset) */}
                     {status && (
                         <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-                            <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5">check_circle</span>
+                            <LandingIcon name="check_circle" className="w-4 h-4 shrink-0 mt-0.5" />
                             <span>{status}</span>
                         </div>
                     )}
@@ -119,9 +120,10 @@ export default function Login({
                                     E-mail
                                 </label>
                                 <div className="relative">
-                                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-                                        mail
-                                    </span>
+                                    <LandingIcon
+                                        name="mail"
+                                        className="w-[18px] h-[18px] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    />
                                     <input
                                         id="email"
                                         type="email"
@@ -149,9 +151,10 @@ export default function Login({
                                     Celular
                                 </label>
                                 <div className="relative">
-                                    <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-                                        smartphone
-                                    </span>
+                                    <LandingIcon
+                                        name="smartphone"
+                                        className="w-[18px] h-[18px] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    />
                                     <input
                                         id="phone"
                                         type="tel"
@@ -174,7 +177,7 @@ export default function Login({
 
                         {activeError && (
                             <p className="text-red-500 text-xs flex items-center gap-1.5">
-                                <span className="material-symbols-outlined text-[15px]">error</span>
+                                <LandingIcon name="error" className="w-[15px] h-[15px] shrink-0" />
                                 <span>{activeError}</span>
                             </p>
                         )}
@@ -196,9 +199,10 @@ export default function Login({
                                 </Link>
                             </div>
                             <div className="relative">
-                                <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-                                    lock
-                                </span>
+                                <LandingIcon
+                                    name="lock"
+                                    className="w-[18px] h-[18px] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                />
                                 <input
                                     id="password"
                                     type={showPassword ? 'text' : 'password'}
@@ -220,14 +224,12 @@ export default function Login({
                                     aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
                                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer flex items-center justify-center"
                                 >
-                                    <span className="material-symbols-outlined text-[18px]">
-                                        {showPassword ? 'visibility_off' : 'visibility'}
-                                    </span>
+                                    <LandingIcon name={showPassword ? 'visibility_off' : 'visibility'} className="w-[18px] h-[18px]" />
                                 </button>
                             </div>
                             {errors.password && (
                                 <p className="text-red-500 text-xs mt-1.5 flex items-center gap-1">
-                                    <span className="material-symbols-outlined text-[15px]">error</span>
+                                    <LandingIcon name="error" className="w-[15px] h-[15px] shrink-0" />
                                     <span>{errors.password}</span>
                                 </p>
                             )}
@@ -250,7 +252,7 @@ export default function Login({
                         >
                             {processing ? (
                                 <>
-                                    <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
+                                    <LandingIcon name="progress_activity" className="w-[18px] h-[18px] animate-spin" />
                                     <span>Entrando...</span>
                                 </>
                             ) : (
