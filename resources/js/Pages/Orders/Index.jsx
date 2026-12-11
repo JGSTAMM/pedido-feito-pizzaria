@@ -1223,7 +1223,9 @@ export default function Index({
             <PinDeleteConfirmModal
                 isOpen={!!orderToDelete}
                 onClose={() => setOrderToDelete(null)}
-                order={orderToDelete}
+                title="Apagar Pedido (PIN)"
+                targetLabel={orderToDelete ? `Pedido #${orderToDelete.short_code || String(orderToDelete.id || '').slice(0, 6)} — ${orderToDelete.customer_name || 'Cliente'}` : ''}
+                endpoint={orderToDelete ? `/orders/${orderToDelete.id}/delete-with-pin` : null}
             />
 
             <ReceiveOrderPaymentModal
