@@ -275,6 +275,20 @@ class CustomerMenuController extends Controller
             __('digital_menu.errors.unauthorized_order_access')
         );
 
+        // Instant reconciliation when returning from Mercado Pago Checkout Pro (Apple Pay / Google Pay / Wallet)
+        $returnedPaymentId = trim((string) ($request->query('payment_id') ?: $request->query('collection_id') ?: ''));
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT && $returnedPaymentId !== '' && ctype_digit($returnedPaymentId)) {
+            try {
+                app(\App\Services\PaymentGatewayService::class)->handleWebhook([
+                    'type' => 'payment',
+                    'data' => ['id' => $returnedPaymentId],
+                ]);
+                $order->refresh();
+            } catch (\Throwable) {
+                // Polling fallback continues cleanly if Mercado Pago API is momentarily slow
+            }
+        }
+
         $order->load(['items.product', 'items.flavors', 'items.pizzaSize']);
 
         return Inertia::render('CustomerMenu/PaymentStatus', [

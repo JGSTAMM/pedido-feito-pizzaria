@@ -212,7 +212,12 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
             if (typeof window !== 'undefined') {
                 sessionStorage.setItem('checkout_completed', 'true');
             }
-            
+
+            if (finalValues.paymentMethod === 'checkout_pro' && response?.payment?.checkout_url && typeof window !== 'undefined') {
+                window.location.assign(response.payment.checkout_url);
+                return;
+            }
+
             router.visit(menuPath(`/order/${response.order_id}/status`));
         } catch (error) {
             const serverError = error?.response?.data?.message || error?.response?.data?.error;

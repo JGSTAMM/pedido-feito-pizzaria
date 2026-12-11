@@ -45,7 +45,7 @@ class OnlinePaymentController extends Controller
             'customer_phone' => 'required|string|max:20',
             'payer_email' => 'nullable|email',
             'type' => 'required|in:pickup,delivery,dine_in',
-            'payment_method' => 'required|in:pix,credit_card,debit_card,cash',
+            'payment_method' => 'required|in:pix,credit_card,debit_card,checkout_pro,cash',
             'items' => 'required|array|min:1|max:50',
             'items.*.type' => 'required|in:product,pizza',
             'items.*.product_id' => ['required_if:items.*.type,product', 'nullable', 'uuid', $this->tenantExists('products')],

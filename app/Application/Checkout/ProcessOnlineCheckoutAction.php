@@ -24,6 +24,7 @@ use App\Services\PaymentGatewayService;
 use App\Services\PizzaPriceService;
 use App\Services\ProductStockService;
 use App\Services\StoreAvailabilityService;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -448,6 +449,28 @@ class ProcessOnlineCheckoutAction
 
         if ($validated['payment_method'] === 'pix') {
             return $this->paymentGatewayService->createPixPayment($order, $payerEmail);
+        }
+
+        if ($validated['payment_method'] === 'checkout_pro') {
+            $slug = app(TenantContext::class)->tenant()?->slug;
+            $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+            $returnUrl = $slug
+                ? "{$baseUrl}/{$slug}/order/{$order->id}/status"
+                : "{$baseUrl}/menu/order/{$order->id}/status";
+
+            $prefRes = $this->paymentGatewayService->createCheckoutPreference($order, $returnUrl);
+            if (! ($prefRes['success'] ?? false)) {
+                return $prefRes;
+            }
+
+            return [
+                'success' => true,
+                'data' => [
+                    'checkout_url' => $prefRes['data']['init_point'] ?? null,
+                    'preference_id' => $prefRes['data']['preference_id'] ?? null,
+                    'status' => 'pending_checkout_pro',
+                ],
+            ];
         }
 
         // Card (Credit or Debit) — card_token is mandatory

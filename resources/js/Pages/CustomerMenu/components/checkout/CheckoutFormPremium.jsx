@@ -7,6 +7,7 @@ import { luccheseMenuTheme } from '../../theme/luccheseMenuTheme';
 
 const PAYMENT_OPTIONS = [
     { key: 'pix', icon: 'qr_code_2', enabled: true },
+    { key: 'checkout_pro', icon: 'account_balance_wallet', enabled: true },
     { key: 'credit_card', icon: 'credit_card', enabled: true },
     { key: 'debit_card', icon: 'credit_card', enabled: true },
     { key: 'cash', icon: 'payments', enabled: true },
@@ -58,6 +59,11 @@ export default function CheckoutFormPremium({
 
             if (opt.key === 'pix' && normalizedMethods.includes('pix')) {
                 isEnabled = true;
+            } else if (opt.key === 'checkout_pro') {
+                const acceptsOnline = normalizedMethods.some((m) =>
+                    ['pix', 'credit_card', 'debit_card', 'credito', 'crédito', 'debito', 'débito', 'cartão de crédito', 'cartão de débito', 'checkout_pro', 'apple_pay', 'google_pay'].includes(m)
+                );
+                isEnabled = acceptsOnline;
             } else if (opt.key === 'credit_card' && (normalizedMethods.includes('cartão de crédito') || normalizedMethods.includes('credit_card') || normalizedMethods.includes('credito') || normalizedMethods.includes('crédito'))) {
                 isEnabled = true;
             } else if (opt.key === 'debit_card' && (normalizedMethods.includes('cartão de débito') || normalizedMethods.includes('debit_card') || normalizedMethods.includes('debito') || normalizedMethods.includes('débito'))) {
@@ -508,10 +514,13 @@ export default function CheckoutFormPremium({
                         {t('digital_menu.checkout.payment_section_title')}
                     </h3>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t('digital_menu.checkout.payment_section_title')}>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t('digital_menu.checkout.payment_section_title')}>
                         {activePaymentOptions.map((option) => {
                             const isActive = formValues.paymentMethod === option.key;
                             const isDisabled = !option.enabled;
+                            const optionLabel = option.key === 'checkout_pro'
+                                ? 'Apple Pay / Google Pay'
+                                : t(`digital_menu.checkout.payment_options.${option.key}`);
 
                             return (
                                 <button
@@ -525,19 +534,31 @@ export default function CheckoutFormPremium({
                                             updateField('paymentMethod', option.key);
                                         }
                                     }}
-                                    className={`rounded-2xl border p-3 text-left transition-all ${isActive
+                                    className={`rounded-2xl border p-3 text-left transition-all ${option.key === 'checkout_pro' ? 'sm:col-span-2' : ''} ${isActive
                                         ? 'border-primary/40 bg-primary/15 shadow-[0_0_18px_rgba(139,92,246,0.28)]'
                                         : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.08]'
                                         } ${isDisabled ? 'cursor-not-allowed opacity-50' : ''}`}
                                 >
-                                    <div className="flex items-center gap-2">
-                                        <span className={`material-symbols-outlined ${isActive ? 'text-primary' : 'text-text-muted'}`}>
-                                            {option.icon}
-                                        </span>
-                                        <span className="text-sm font-semibold text-white">
-                                            {t(`digital_menu.checkout.payment_options.${option.key}`)}
-                                        </span>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className={`material-symbols-outlined ${isActive ? 'text-primary' : 'text-text-muted'}`}>
+                                                {option.icon}
+                                            </span>
+                                            <span className="text-sm font-semibold text-white">
+                                                {optionLabel}
+                                            </span>
+                                        </div>
+                                        {option.key === 'checkout_pro' && (
+                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                                                Mercado Pago 1-Clique
+                                            </span>
+                                        )}
                                     </div>
+                                    {option.key === 'checkout_pro' && !isDisabled ? (
+                                        <p className="mt-1 text-[11px] text-white/70">
+                                            Pague rápido com Apple Pay, Google Pay ou Carteira Mercado Pago sem digitar cartão.
+                                        </p>
+                                    ) : null}
                                     {isDisabled ? (
                                         <p className="mt-1 text-[11px] text-text-muted">
                                             {t('digital_menu.checkout.payment_options.cash_unavailable')}
@@ -549,6 +570,18 @@ export default function CheckoutFormPremium({
                     </div>
                     <FieldError message={fieldErrors.paymentMethod} />
                 </div>
+
+                {formValues.paymentMethod === 'checkout_pro' && (
+                    <div className="rounded-2xl border border-sky-400/30 bg-sky-500/10 p-4 text-xs text-sky-100 space-y-1">
+                        <p className="font-bold flex items-center gap-1.5 text-sky-200">
+                            <span className="material-symbols-outlined text-[16px]">lock</span>
+                            Ambiente oficial Mercado Pago (Apple Pay · Google Pay · Carteira)
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-sky-100/85">
+                            Ao clicar em <strong>Finalizar Pedido</strong>, abrimos o pagamento rápido do Mercado Pago. Assim que aprovar, você volta automaticamente para acompanhar seu pedido na cozinha.
+                        </p>
+                    </div>
+                )}
 
                 {['credit_card', 'debit_card'].includes(formValues.paymentMethod) && (
                     <CreditCardForm
