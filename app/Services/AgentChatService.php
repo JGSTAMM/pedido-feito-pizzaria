@@ -331,7 +331,10 @@ class AgentChatService
                 ->first();
 
             $agent['avatar_url'] = "/images/agents/{$agent['id']}.png";
-            $agent['last_message'] = $lastMsg ? Str::limit($lastMsg->content, 42) : 'Clique para conversar';
+            $cleanPreview = $lastMsg
+                ? trim(preg_replace('/\s+/', ' ', str_replace(['**', '__', '`'], '', (string) $lastMsg->content)))
+                : '';
+            $agent['last_message'] = $cleanPreview !== '' ? Str::limit($cleanPreview, 42) : 'Clique para conversar';
             $agent['last_activity'] = $lastMsg ? $lastMsg->created_at->diffForHumans() : 'Agora';
 
             return $agent;
@@ -450,9 +453,22 @@ class AgentChatService
             })
                 ->where('id', '!=', $userMsg->id)
                 ->orderByDesc('created_at')
-                ->limit(8)
+                ->limit(12)
                 ->get()
                 ->reverse()
+                ->filter(function (AgentChatMessage $m): bool {
+                    $meta = is_array($m->metadata) ? $m->metadata : [];
+                    // Exclude failed/retryable error banners or legacy canned messages without provider metadata
+                    if (! empty($meta['retryable']) || ! empty($meta['error_reason'])) {
+                        return false;
+                    }
+                    if ($m->sender === 'agent' && empty($meta['provider']) && empty($meta['pending_action'])) {
+                        return false;
+                    }
+
+                    return true;
+                })
+                ->take(-8)
                 ->map(fn (AgentChatMessage $m) => ['role' => $m->sender, 'content' => $m->content])
                 ->values()
                 ->all();
@@ -500,337 +516,18 @@ class AgentChatService
             return $this->generateHqAgentResponse($agentId, $input, $history);
         }
 
-        $inputLower = mb_strtolower($input);
         $settings = StoreSetting::current();
         $storeName = $settings->store_name ?: 'Pedido Feito';
 
-        $weekStart = now()->startOfWeek();
-        $weekOrders = Order::where('created_at', '>=', $weekStart)->count();
-        $weekRevenue = ((float) Order::where('created_at', '>=', $weekStart)->sum('total_amount')) / 100;
-        $weekTicket = $weekOrders > 0 ? $weekRevenue / $weekOrders : 0.0;
-        $todayOrders = Order::whereDate('created_at', today())->count();
-        $todayRevenue = ((float) Order::whereDate('created_at', today())->sum('total_amount')) / 100;
-        $monthDiscount = ((float) Order::where('created_at', '>=', now()->startOfMonth())->sum('discount_amount')) / 100;
-        $monthCashback = ((float) Order::where('created_at', '>=', now()->startOfMonth())->sum('cashback_used')) / 100;
-
-        // Real LLM + Native Function/Tool Calling via Platform Master Key (zero-config) or Tenant BYOK
-        $llmReply = $this->trySpecialistLlmReply($agentId, $input, $settings, [
-            'store_name' => $storeName,
-            'today_orders' => $todayOrders,
-            'today_revenue' => $todayRevenue,
-            'week_orders' => $weekOrders,
-            'week_revenue' => $weekRevenue,
-            'week_ticket' => $weekTicket,
-            'month_discount' => $monthDiscount,
-            'month_cashback' => $monthCashback,
-        ], $history);
-        if ($llmReply !== null) {
-            return $llmReply;
-        }
-
-        switch ($agentId) {
-            case 'bia':
-                if (str_contains($inputLower, 'recalcular') || str_contains($inputLower, 'definir meta') || str_contains($inputLower, 'criar meta')) {
-                    $run = $this->autonomousService->executeAgent('fred', 'chat');
-
-                    return [
-                        'content' => $run->result_summary,
-                        'action_taken' => 'Recalculou e salvou as metas diárias reais no painel (Bia Estratégica).',
-                    ];
-                }
-                if (str_contains($inputLower, 'venda') || str_contains($inputLower, 'semana')) {
-                    return [
-                        'content' => "Resumo real de {$storeName} nesta semana: R$ ".number_format($weekRevenue, 2, ',', '.')." em {$weekOrders} pedido(s), com ticket médio de R$ ".number_format($weekTicket, 2, ',', '.').". Hoje foram {$todayOrders} pedido(s) totalizando R$ ".number_format($todayRevenue, 2, ',', '.').'.',
-                        'action_taken' => 'Consultou pedidos e faturamento reais da semana no banco de dados.',
-                    ];
-                }
-                if (str_contains($inputLower, 'desconto') || str_contains($inputLower, 'cashback')) {
-                    return [
-                        'content' => 'Neste mês foram concedidos R$ '.number_format($monthDiscount, 2, ',', '.').' em descontos de cupons e R$ '.number_format($monthCashback, 2, ',', '.').' resgatados em cashback.',
-                        'action_taken' => 'Consultou descontos e resgates reais de cashback do mês.',
-                    ];
-                }
-                if (str_contains($inputLower, 'meta')) {
-                    $goal = (float) ($settings->daily_revenue_goal ?? 0);
-                    $pct = $goal > 0 ? round(($todayRevenue / $goal) * 100, 1) : 0;
-                    $goalMsg = $goal > 0
-                        ? 'Sua meta diária atual está em R$ '.number_format($goal, 2, ',', '.').". Até o momento alcançamos {$pct}% (R$ ".number_format($todayRevenue, 2, ',', '.').').'
-                        : 'Você ainda não definiu uma meta diária de faturamento. Receita de hoje: R$ '.number_format($todayRevenue, 2, ',', '.').'.';
-
-                    return [
-                        'content' => $goalMsg,
-                        'action_taken' => 'Verificou meta diária e faturamento real de hoje.',
-                    ];
-                }
-
-                return [
-                    'content' => "Indicadores reais de {$storeName}: {$todayOrders} pedido(s) hoje (R$ ".number_format($todayRevenue, 2, ',', '.')."), {$weekOrders} na semana e ".Product::count().' produto(s) cadastrados no catálogo. Como posso ajudar agora?',
-                    'action_taken' => 'Consultou indicadores operacionais reais no painel.',
-                ];
-
-            case 'theo':
-                $metaAdsService = app(MetaAdsService::class);
-                if (str_contains($inputLower, 'crie') || str_contains($inputLower, 'criar') || str_contains($inputLower, 'lançar') || str_contains($inputLower, 'subir')) {
-                    preg_match('/r\$\s*(\d+(?:[.,]\d+)?)/i', $input, $budgetMatch);
-                    $budget = isset($budgetMatch[1]) ? max(5.0, (float) str_replace(',', '.', $budgetMatch[1])) : 15.00;
-                    $slug = 'theo_chat_'.substr(md5($input.microtime()), 0, 6);
-                    $adCamp = AdCampaign::create([
-                        'name' => Str::limit('Meta Ads IA — '.trim($input), 80),
-                        'platform' => 'meta_ads',
-                        'utm_source' => 'meta_ads',
-                        'utm_medium' => 'cpc',
-                        'utm_campaign' => $slug,
-                        'daily_budget' => $budget,
-                        'weekly_management_fee' => 0,
-                        'status' => 'active',
-                        'radius_km' => (int) ($settings->meta_ads_radius_km ?: 5),
-                        'target_audience' => 'Raio de '.($settings->meta_ads_radius_km ?: 5).'km - Público 18 a 55 anos',
-                    ]);
-                    $synced = $metaAdsService->publishOrSyncCampaign($adCamp, $settings);
-                    $modeText = $synced->meta_campaign_id
-                        ? "publicada na Meta Marketing API (ID {$synced->meta_campaign_id}, status {$synced->effective_status})"
-                        : "salva em modo Rastreamento UTM Local (`/menu?utm_campaign={$synced->utm_campaign}`) — conecte seu Token Meta em Configurações → Integrações para veiculação automática";
-
-                    return [
-                        'content' => "Campanha '{$synced->name}' (R$ ".number_format($budget, 2, ',', '.')."/dia) {$modeText}.",
-                        'action_taken' => "Criou campanha '{$synced->name}' ({$synced->effective_status}).",
-                    ];
-                }
-
-                if (str_contains($inputLower, 'pausar')) {
-                    $activeAds = AdCampaign::where('status', 'active')->get();
-                    foreach ($activeAds as $ad) {
-                        $metaAdsService->updateRemoteStatus($ad, 'paused', $settings);
-                    }
-
-                    return [
-                        'content' => 'Pausei '.$activeAds->count().' campanha(s) de tráfego pago ativa(s) no painel'.($metaAdsService->isConfigured($settings) ? ' e na Meta Marketing API.' : '.'),
-                        'action_taken' => 'Pausou '.$activeAds->count().' campanha(s) ativa(s).',
-                    ];
-                }
-
-                if (str_contains($inputLower, 'sincronizar') || str_contains($inputLower, 'atualizar')) {
-                    $res = $metaAdsService->syncAllInsights($settings);
-
-                    return [
-                        'content' => "Sincronização concluída: {$res['synced']} campanha(s) atualizada(s) e {$res['errors']} erro(s).",
-                        'action_taken' => 'Sincronizou métricas de campanhas Meta Ads.',
-                    ];
-                }
-
-                $campaignsCount = AdCampaign::count();
-                $adOrders = (int) AdCampaign::sum('orders_count');
-                $adRevenue = (float) AdCampaign::sum('revenue_generated');
-                $dailyBudget = (float) AdCampaign::where('status', 'active')->sum('daily_budget');
-
-                if ($campaignsCount === 0) {
-                    return [
-                        'content' => 'Ainda não há campanhas de tráfego pago cadastradas. Crie seu primeiro anúncio em Marketing → Tráfego Pago para começar a rastrear pedidos via link UTM.',
-                        'action_taken' => 'Verificou tabela real de campanhas Meta Ads (0 campanhas ativas).',
-                    ];
-                }
-
-                return [
-                    'content' => "Status real das suas {$campaignsCount} campanha(s) de tráfego pago: orçamento ativo de R$ ".number_format($dailyBudget, 2, ',', '.')."/dia, {$adOrders} pedido(s) atribuídos via UTM e R$ ".number_format($adRevenue, 2, ',', '.').' em faturamento rastreado.',
-                    'action_taken' => 'Consultou métricas reais de campanhas UTM no banco.',
-                ];
-
-            case 'lucas':
-                $postsCount = SocialPost::count();
-                $topProd = Product::where('is_active_delivery', true)->first();
-                $prodHint = $topProd ? "Destaque sugerido do seu cardápio: {$topProd->name} (R$ ".number_format((float) $topProd->price, 2, ',', '.').').' : 'Cadastre produtos no Editor de Cardápio para eu gerar legendas personalizadas com preço real.';
-
-                return [
-                    'content' => "Você possui {$postsCount} publicação(ões) registradas no calendário social. {$prodHint}",
-                    'action_taken' => 'Consultou posts sociais e catálogo real da loja.',
-                ];
-
-            case 'enzo':
-                if (str_contains($inputLower, 'crie') || str_contains($inputLower, 'criar') || str_contains($inputLower, 'combo')) {
-                    $run = $this->autonomousService->executeAgent('gabriel', 'chat');
-
-                    return [
-                        'content' => $run->result_summary,
-                        'action_taken' => 'Criou/atualizou combo promocional real no cardápio digital.',
-                    ];
-                }
-                $prodCount = Product::count();
-                $flavorCount = PizzaFlavor::count();
-                if ($prodCount === 0 && $flavorCount === 0) {
-                    return [
-                        'content' => 'Seu cardápio está limpo (0 produtos e 0 sabores cadastrados). Cadastre seus itens em Editor de Cardápio para eu analisar margens e sugerir combos.',
-                        'action_taken' => 'Auditou catálogo atual (0 itens cadastrados).',
-                    ];
-                }
-
-                return [
-                    'content' => "Seu cardápio conta atualmente com {$prodCount} produto(s) e {$flavorCount} sabor(es) de pizza cadastrados. Posso ajudar a estruturar combos promocionais ou revisar preços.",
-                    'action_taken' => 'Analisou itens ativos no catálogo do banco.',
-                ];
-
-            case 'clara':
-                if (str_contains($inputLower, 'ativar') || str_contains($inputLower, 'desativar') || str_contains($inputLower, 'alternar')) {
-                    $run = $this->autonomousService->executeAgent('rosi', 'chat');
-
-                    return [
-                        'content' => $run->result_summary,
-                        'action_taken' => 'Alterou o status de Alta Demanda do KDS e cardápio digital.',
-                    ];
-                }
-                $activeKds = Order::whereIn('status', ['pending', 'accepted', 'preparing'])->count();
-                $highDemand = $settings->high_demand_active ? 'Ativo (+'.($settings->high_demand_extra_minutes ?? 20).' min)' : 'Desativado';
-
-                return [
-                    'content' => "Cozinha & KDS em tempo real: {$activeKds} pedido(s) em andamento na fila agora. Modo Alta Demanda: {$highDemand}.",
-                    'action_taken' => 'Consultou fila ao vivo do KDS e status de alta demanda.',
-                ];
-
-            case 'maya':
-                $convCount = AiConversation::count();
-                $recovered = AbandonedCart::where('status', 'recovered')->count();
-                $blocked = BlockedContact::count();
-
-                return [
-                    'content' => "Atendimento WhatsApp & Omnichannel em tempo real: {$convCount} conversa(s) registradas, {$recovered} carrinho(s) recuperado(s) e {$blocked} contato(s) na lista de bloqueio.",
-                    'action_taken' => 'Consultou conversas omnichannel, recuperações e lista de bloqueio reais.',
-                ];
-
-            case 'otavio':
-                if (str_contains($inputLower, 'despachar') || str_contains($inputLower, 'alocar')) {
-                    $run = $this->autonomousService->executeAgent('hugo', 'chat');
-
-                    return [
-                        'content' => $run->result_summary,
-                        'action_taken' => 'Alocou motoboy ativo às entregas pendentes.',
-                    ];
-                }
-                $couriersCount = Courier::where('is_active', true)->count();
-                $deliveryOrders = Order::where('type', 'delivery')->whereIn('status', ['ready', 'dispatched'])->count();
-
-                return [
-                    'content' => "Logística atual: {$couriersCount} motoboy(s) ativo(s) cadastrados e {$deliveryOrders} entrega(s) prontas ou em rota agora.",
-                    'action_taken' => 'Consultou motoboys ativos e entregas em andamento.',
-                ];
-
-            case 'lorena':
-                if (str_contains($inputLower, 'disparar') || str_contains($inputLower, 'reativar') || str_contains($inputLower, 'executar')) {
-                    $run = $this->autonomousService->executeAgent('marta', 'chat');
-
-                    return [
-                        'content' => $run->result_summary,
-                        'action_taken' => 'Executou campanha real de reativação com cupom no WhatsApp.',
-                    ];
-                }
-                $inactiveCount = Customer::where(function ($q) {
-                    $q->where('last_order_at', '<=', now()->subDays(15))->orWhereNull('last_order_at');
-                })->count();
-                $totalCustomers = Customer::count();
-
-                return [
-                    'content' => "Base real de CRM: {$totalCustomers} cliente(s) cadastrados, sendo {$inactiveCount} elegíveis para campanhas de reconquista (+15 dias sem pedir).",
-                    'action_taken' => 'Consultou base real de clientes e inativos no CRM.',
-                ];
-
-            case 'rafael':
-                $totalRevenue = ((float) Order::sum('total_amount')) / 100;
-                $saved27 = round($totalRevenue * 0.27, 2);
-
-                return [
-                    'content' => 'Análise real de canais: sobre R$ '.number_format($totalRevenue, 2, ',', '.').' vendidos no seu canal próprio, você economizou R$ '.number_format($saved27, 2, ',', '.').' em comparação a taxas de 27% de marketplaces.',
-                    'action_taken' => 'Calculou economia real sobre o faturamento registrado.',
-                ];
-
-            case 'davi':
-                $openRegister = CashRegister::where('status', 'open')->latest()->first();
-                $expenses30d = ((float) Expense::where('expense_date', '>=', now()->subDays(30)->toDateString())->sum('amount')) / 100;
-                $revenue30d = ((float) Order::whereNotNull('paid_at')->where('created_at', '>=', now()->subDays(30))->sum('total_amount')) / 100;
-                $cmvTotal = max(0, (float) ($settings->cmv_initial_stock ?? 0) + (float) ($settings->cmv_purchases ?? 0) - (float) ($settings->cmv_final_stock ?? 0));
-                $cmvPct = $revenue30d > 0 ? round(($cmvTotal / $revenue30d) * 100, 1) : 0;
-                $caixaTxt = $openRegister ? 'Caixa ABERTO' : 'Caixa FECHADO';
-
-                return [
-                    'content' => "Auditoria Financeira real: {$caixaTxt} | Receita paga (30d): R$ ".number_format($revenue30d, 2, ',', '.').' | Despesas (30d): R$ '.number_format($expenses30d, 2, ',', '.')." | CMV apurado: {$cmvPct}%.",
-                    'action_taken' => 'Auditou caixa, receitas pagas, despesas e CMV reais.',
-                ];
-
-            case 'samuel':
-                $printersCount = Printer::count();
-                $mpStatus = (! empty($settings->mercadopago_access_token) || ! empty(config('services.mercadopago.access_token')))
-                    ? 'Configurado'
-                    : 'Não configurado';
-                $coexy = $this->dispatchService->resolveCoexyCredentials($settings);
-                $waStatus = $coexy
-                    ? "Coexy Cloud API conectado (Phone ID {$coexy['phone_number_id']})"
-                    : (! empty($settings->whatsapp_gateway_url) ? 'Gateway conectado' : 'Modo link wa.me');
-
-                return [
-                    'content' => "Diagnóstico real do painel {$storeName}: {$printersCount} impressora(s) cadastrada(s) | Mercado Pago PIX: {$mpStatus} | WhatsApp: {$waStatus}. Qualquer dúvida sobre configurações, pode perguntar!",
-                    'action_taken' => 'Verificou status real de impressoras, PIX e Coexy WhatsApp.',
-                ];
-
-            default:
-                return [
-                    'content' => 'Recebi sua solicitação e consultei os dados reais do painel. Em que mais posso ajudar?',
-                    'action_taken' => null,
-                ];
-        }
-    }
-
-    private function trySpecialistLlmReply(string $agentId, string $input, StoreSetting $settings, array $metrics, array $history = []): ?array
-    {
-        $rosterItem = collect($this->getAgentsRoster())->firstWhere('id', $agentId);
-        $agentName = $rosterItem['name'] ?? ucfirst($agentId);
-        $agentRole = $rosterItem['role'] ?? 'Especialista';
-
-        $integrations = $this->tools()->resolveIntegrationsStatus($settings);
-        $contextJson = json_encode([
-            'store_name' => $metrics['store_name'],
-            'integrations_status' => $integrations,
-        ], JSON_UNESCAPED_UNICODE);
-
-        $systemPrompt = "Você é {$agentName} ({$agentRole}) do restaurante {$metrics['store_name']} no sistema Pedido Feito 2.0. "
-            ."Estado das integrações: {$contextJson}. "
-            .'Sempre consulte as ferramentas reais (tools) disponíveis antes de responder números de vendas, CMV, cozinha KDS, motoboys, inativos, carrinhos ou catálogo — nunca invente valores. '
-            .'Para criar promoções/combos, cupons com disparo, posts, rascunhos Meta Ads ou alternar Alta Demanda, utilize exclusivamente as ferramentas propose_* para que o gestor aprove em 1 clique. '
-            .'Se faltar conexão Meta ou Google Meu Negócio necessária para o pedido do usuário, explique de forma amigável que ele pode conectar em 1 clique pelo botão abaixo. '
-            .'Responda em português brasileiro claro, prático e objetivo.';
-
-        $toolDecls = $this->tools()->getToolDeclarationsForAgent($agentId, false);
-        $collector = ['tools_called' => []];
-
-        $res = $this->gateway()->chatWithTools(
-            systemPrompt: $systemPrompt,
-            userMessage: $input,
-            tools: $toolDecls,
-            toolExecutor: function (string $fnName, array $args) use (&$collector, $agentId, $settings): array {
-                return $this->tools()->executeToolCall($fnName, $args, $agentId, $settings, $collector);
-            },
+        return $this->runSpecialistLlmTurn(
+            agentId: $agentId,
+            input: $input,
             settings: $settings,
+            storeName: $storeName,
+            isHq: false,
+            hqContext: null,
             history: $history,
         );
-
-        if ($res['ok'] && ! empty($res['text'])) {
-            $toolsCalled = array_values(array_unique($collector['tools_called'] ?? []));
-            $toolsLabel = $toolsCalled !== []
-                ? 'Consultou ferramentas reais: '.implode(', ', $toolsCalled)
-                : "Resposta via {$res['provider']} ({$agentName})";
-
-            $metadata = array_filter([
-                'provider' => $res['provider'],
-                'model_used' => $res['model'],
-                'tools_called' => $toolsCalled !== [] ? $toolsCalled : null,
-                'pending_action' => $collector['pending_action'] ?? null,
-                'missing_integration' => $collector['missing_integration'] ?? null,
-            ], fn ($v) => $v !== null);
-
-            return [
-                'content' => $res['text'],
-                'action_taken' => $toolsLabel,
-                'metadata' => $metadata !== [] ? $metadata : null,
-            ];
-        }
-
-        return null;
     }
 
     /**
@@ -840,7 +537,6 @@ class AgentChatService
      */
     private function generateHqAgentResponse(string $agentId, string $input, array $history = []): array
     {
-        $inputLower = mb_strtolower($input);
         $settings = StoreSetting::current();
         $clients = SaasTenant::clientTenants()->get();
         $mrr = round((float) $clients->where('subscription_status', 'active')->sum('monthly_fee'), 2);
@@ -855,9 +551,7 @@ class AgentChatService
         $postsCount = SocialPost::count();
         $adsCount = AdCampaign::count();
         $convsCount = AiConversation::count();
-        $baseUrl = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
 
-        // Use external LLM in B2B HQ mode if configured for HQ
         $hqContext = [
             'workspace' => 'Pedido Feito HQ (Operação Comercial SaaS)',
             'mrr_brl' => $mrr,
@@ -865,6 +559,7 @@ class AgentChatService
             'trial_clients' => $trialClients,
             'overdue_clients' => $overdueClients,
             'month_received_brl' => $monthReceived,
+            'overdue_invoices' => $overdueInvoices,
             'total_leads' => $totalLeads,
             'open_leads' => $openLeads,
             'google_places_leads' => $placesLeads,
@@ -872,122 +567,51 @@ class AgentChatService
             'ad_campaigns' => $adsCount,
             'omnichannel_conversations' => $convsCount,
         ];
-        $llmReply = $this->trySpecialistHqLlmReply($agentId, $input, $settings, $hqContext, $history);
-        if ($llmReply !== null) {
-            return $llmReply;
-        }
 
-        switch ($agentId) {
-            case 'bia':
-                if (str_contains($inputLower, 'recalcular') || str_contains($inputLower, 'meta')) {
-                    $run = $this->autonomousService->executeAgent('fred', 'chat');
-
-                    return ['content' => $run->result_summary, 'action_taken' => 'Recalculou metas reais de MRR e leads do SaaS HQ.'];
-                }
-
-                return [
-                    'content' => 'Painel executivo do Pedido Feito HQ: MRR ativo de R$ '.number_format($mrr, 2, ',', '.')." em {$activeClients} cliente(s) pago(s), {$trialClients} loja(s) em Trial 15 dias e {$openLeads} lead(s) B2B no funil ({$placesLeads} via Google Places).",
-                    'action_taken' => 'Consultou MRR, trials e funil comercial B2B reais.',
-                ];
-
-            case 'theo':
-                if (str_contains($inputLower, 'subir') || str_contains($inputLower, 'criar') || str_contains($inputLower, 'sincronizar')) {
-                    $run = $this->autonomousService->executeAgent('anderson', 'chat');
-
-                    return ['content' => $run->result_summary, 'action_taken' => 'Sincronizou campanha Meta Ads SaaS HQ.'];
-                }
-
-                return [
-                    'content' => "Tráfego Pago do Pedido Feito HQ: {$adsCount} campanha(s) apontando para {$baseUrl}/planos. Use a aba Marketing → Tráfego Pago ou peça para eu subir/sincronizar uma campanha Meta Ads para donos de restaurantes.",
-                    'action_taken' => 'Consultou campanhas Meta Ads do workspace HQ.',
-                ];
-
-            case 'lucas':
-                if (str_contains($inputLower, 'gerar') || str_contains($inputLower, 'gere') || str_contains($inputLower, 'pack') || str_contains($inputLower, 'criar')) {
-                    $run = $this->autonomousService->executeAgent('kleber', 'chat');
-
-                    return ['content' => $run->result_summary, 'action_taken' => 'Gerou e agendou pack de posts SaaS (IG, FB, TikTok e Google).'];
-                }
-
-                return [
-                    'content' => "Calendário Social do Pedido Feito HQ possui {$postsCount} post(s) para Instagram, Facebook, TikTok e Google Meu Negócio. Sugestão de gancho: 'Como sair dos 27% de taxa dos apps com Plano Único R$ 120–300 e 15 dias grátis em pedidofeito.tech/planos'.",
-                    'action_taken' => 'Consultou calendário social do HQ.',
-                ];
-
-            case 'enzo':
-                return [
-                    'content' => "Script rápido de abordagem B2B (WhatsApp/Instagram): 'Olá! Vi o trabalho do seu restaurante e queria te mostrar como ter Cardápio Próprio 0% comissão + PDV + KDS + 11 IAs pagando de R$ 120 a R$ 300/mês (teto fixo). Quer testar 15 dias grátis agora em {$baseUrl}/planos?'",
-                    'action_taken' => 'Gerou script comercial B2B do Pedido Feito 2.0.',
-                ];
-
-            case 'clara':
-                return [
-                    'content' => "Saúde da carteira SaaS: {$activeClients} cliente(s) ativo(s), {$trialClients} em Trial 15 dias e {$overdueClients} conta(s) em atraso/bloqueio. Veja detalhes e liberações em Clientes & Faturas (/saas-admin).",
-                    'action_taken' => 'Auditou status de assinaturas dos clientes SaaS.',
-                ];
-
-            case 'maya':
-                return [
-                    'content' => "Central Comercial HQ (WhatsApp, Instagram, Facebook & TikTok): {$convsCount} conversa(s) abertas no inbox e {$totalLeads} TrialLead(s) registrados. Cada lead qualificado pode ser convertido em Trial 15 dias em 1 clique.",
-                    'action_taken' => 'Consultou conversas omnichannel B2B e leads do HQ.',
-                ];
-
-            case 'otavio':
-                $expiring = $clients->where('subscription_status', 'trial')
-                    ->filter(fn (SaasTenant $t) => $t->trial_ends_at && $t->trial_ends_at->lte(now()->addDays(5)))
-                    ->count();
-
-                return [
-                    'content' => "Onboarding & Conversão de Trials: {$trialClients} loja(s) em teste de 15 dias atualmente, com {$expiring} vencendo nos próximos 5 dias.",
-                    'action_taken' => 'Verificou vencimentos de contas Trial 15 dias.',
-                ];
-
-            case 'lorena':
-                if (str_contains($inputLower, 'disparar') || str_contains($inputLower, 'executar')) {
-                    $run = $this->autonomousService->executeAgent('marta', 'chat');
-
-                    return ['content' => $run->result_summary, 'action_taken' => 'Executou cadência WhatsApp sobre TrialLeads do HQ.'];
-                }
-
-                return [
-                    'content' => "Funil de Prospecção HQ: {$totalLeads} lead(s) totais ({$openLeads} aguardando conversão e {$placesLeads} capturados no Google Places). Use Marketing → Busca Google Places para captar novas pizzarias/hamburguerias e disparar no WhatsApp.",
-                    'action_taken' => 'Consultou base real de TrialLeads e origem Google Places.',
-                ];
-
-            case 'rafael':
-                return [
-                    'content' => "Comparativo comercial Pedido Feito vs. Marketplaces: em R$ 20.000/mês de vendas, apps com 27% levam R$ 5.400/mês. No Plano Único do Pedido Feito 2.0 (teto de R$ 300/mês), a economia bruta chega a R$ 5.100/mês desde o 1º mês ({$baseUrl}/calcule-seu-cmv).",
-                    'action_taken' => 'Calculou pitch de economia B2B.',
-                ];
-
-            case 'davi':
-                return [
-                    'content' => 'Financeiro SaaS HQ: MRR ativo de R$ '.number_format($mrr, 2, ',', '.').' | Recebido no mês: R$ '.number_format($monthReceived, 2, ',', '.')." | Faturas vencidas em aberto: {$overdueInvoices}.",
-                    'action_taken' => 'Consultou MRR e faturas reais do SaaS.',
-                ];
-
-            case 'samuel':
-            default:
-                $run = $this->autonomousService->executeAgent('wilson', 'chat');
-
-                return [
-                    'content' => $run->result_summary." | Webhook Coexy exclusivo do HQ: {$baseUrl}/api/webhooks/coexy/pedido-feito-hq",
-                    'action_taken' => 'Executou diagnóstico completo das credenciais do Pedido Feito HQ.',
-                ];
-        }
+        return $this->runSpecialistLlmTurn(
+            agentId: $agentId,
+            input: $input,
+            settings: $settings,
+            storeName: 'Pedido Feito HQ',
+            isHq: true,
+            hqContext: $hqContext,
+            history: $history,
+        );
     }
 
-    private function trySpecialistHqLlmReply(string $agentId, string $input, StoreSetting $settings, array $hqContext, array $history = []): ?array
-    {
+    /**
+     * Executes a genuine LLM conversation turn with real tool calling and strict specialist scope.
+     * Never invents canned fallback replies on upstream failure — returns an honest retryable notice instead.
+     *
+     * @param  array<string, mixed>|null  $hqContext
+     * @param  array<int, array{role: string, content: string}>  $history
+     * @return array{content: string, action_taken: ?string, metadata?: array<string, mixed>}
+     */
+    private function runSpecialistLlmTurn(
+        string $agentId,
+        string $input,
+        StoreSetting $settings,
+        string $storeName,
+        bool $isHq,
+        ?array $hqContext,
+        array $history = []
+    ): array {
         $rosterItem = collect($this->getAgentsRoster())->firstWhere('id', $agentId);
         $agentName = $rosterItem['name'] ?? ucfirst($agentId);
-        $agentRole = $rosterItem['role'] ?? 'Especialista Growth SaaS';
-        $contextJson = json_encode($hqContext, JSON_UNESCAPED_UNICODE);
+        $agentRole = $rosterItem['role'] ?? 'Especialista';
 
-        $systemPrompt = "Você é {$agentName} ({$agentRole}) operando no workspace interno Pedido Feito HQ (Pixirica Tecnologias), focado 100% em marketing, prospecção B2B de restaurantes/pizzarias, social media, tráfego pago e vendas do SaaS Pedido Feito 2.0. "
-            ."Métricas reais do SaaS agora: {$contextJson}. Responda em português de forma prática, acionável e fiel aos números fornecidos.";
+        $integrations = $this->tools()->resolveIntegrationsStatus($settings);
+        $systemPrompt = $this->buildSpecialistSystemPrompt(
+            agentId: $agentId,
+            agentName: $agentName,
+            agentRole: $agentRole,
+            storeName: $storeName,
+            integrations: $integrations,
+            isHq: $isHq,
+            hqContext: $hqContext,
+        );
 
-        $toolDecls = $this->tools()->getToolDeclarationsForAgent($agentId, true);
+        $toolDecls = $this->tools()->getToolDeclarationsForAgent($agentId, $isHq);
         $collector = ['tools_called' => []];
 
         $res = $this->gateway()->chatWithTools(
@@ -1003,20 +627,133 @@ class AgentChatService
 
         if ($res['ok'] && ! empty($res['text'])) {
             $toolsCalled = array_values(array_unique($collector['tools_called'] ?? []));
+            $meaningfulTools = array_values(array_filter($toolsCalled, fn (string $t) => $t !== 'handoff_to_specialist'));
+            $toolsLabel = $meaningfulTools !== []
+                ? 'Consultou dados/ferramentas reais: '.implode(', ', $meaningfulTools)
+                : null;
+
+            $metadata = array_filter([
+                'provider' => $res['provider'],
+                'model_used' => $res['model'],
+                'tools_called' => $toolsCalled !== [] ? $toolsCalled : null,
+                'pending_action' => $collector['pending_action'] ?? null,
+                'missing_integration' => $collector['missing_integration'] ?? null,
+                'handoff' => $collector['handoff'] ?? null,
+            ], fn ($v) => $v !== null);
 
             return [
                 'content' => $res['text'],
-                'action_taken' => "Análise Growth SaaS via {$res['provider']} ({$agentName}).",
-                'metadata' => array_filter([
-                    'provider' => $res['provider'],
-                    'model_used' => $res['model'],
-                    'tools_called' => $toolsCalled !== [] ? $toolsCalled : null,
-                    'missing_integration' => $collector['missing_integration'] ?? null,
-                ], fn ($v) => $v !== null),
+                'action_taken' => $toolsLabel,
+                'metadata' => $metadata !== [] ? $metadata : null,
             ];
         }
 
-        return null;
+        return $this->buildHonestUnavailableResponse($agentName, $input, (string) ($res['reason'] ?? 'upstream_error'));
+    }
+
+    /**
+     * Builds an honest, transparent notice when the AI provider is unavailable or quota is exceeded
+     * (never pretending a static canned template is a live AI reply).
+     *
+     * @return array{content: string, action_taken: null, metadata: array<string, mixed>}
+     */
+    private function buildHonestUnavailableResponse(string $agentName, string $input, string $reason): array
+    {
+        if ($reason === 'quota_exceeded') {
+            return [
+                'content' => "A cota mensal de mensagens de IA desta loja foi atingida.\n- Você pode ajustar o limite em **Clientes SaaS** ou aguardar a virada do mês.",
+                'action_taken' => null,
+                'metadata' => [
+                    'error_reason' => 'quota_exceeded',
+                    'retryable' => false,
+                ],
+            ];
+        }
+
+        if ($reason === 'no_key') {
+            return [
+                'content' => "A chave de inteligência artificial da plataforma não está configurada neste ambiente.\n- Configure `AI_GEMINI_API_KEY` ou `AI_OPENAI_API_KEY` para ativar o chat ao vivo com **{$agentName}**.",
+                'action_taken' => null,
+                'metadata' => [
+                    'error_reason' => 'no_key',
+                    'retryable' => false,
+                ],
+            ];
+        }
+
+        return [
+            'content' => "Tive uma instabilidade momentânea ao falar com o motor de IA para responder como **{$agentName}**.\n- Clique em **Tentar novamente** abaixo para reenviar sua mensagem sem precisar digitar de novo.",
+            'action_taken' => null,
+            'metadata' => [
+                'error_reason' => $reason,
+                'retryable' => true,
+                'original_prompt' => $input,
+            ],
+        ];
+    }
+
+    /**
+     * Builds a tight, domain-scoped, TDAH-friendly specialist prompt for each of the 11 agents.
+     *
+     * @param  array<string, mixed>  $integrations
+     * @param  array<string, mixed>|null  $hqContext
+     */
+    private function buildSpecialistSystemPrompt(
+        string $agentId,
+        string $agentName,
+        string $agentRole,
+        string $storeName,
+        array $integrations,
+        bool $isHq,
+        ?array $hqContext
+    ): string {
+        $domainScopes = $isHq ? [
+            'bia' => 'Metas de MRR, crescimento do SaaS, trials de 15 dias e visão geral executiva do HQ.',
+            'theo' => 'Tráfego pago Meta Ads para atrair novos restaurantes para o Pedido Feito.',
+            'lucas' => 'Posts, roteiros de Reels/TikTok e calendário social do SaaS.',
+            'enzo' => 'Scripts comerciais B2B, quebra de objeções e oferta do Plano Único.',
+            'clara' => 'Saúde dos restaurantes ativos, retenção e alertas de inadimplência/suporte.',
+            'maya' => 'Atendimento comercial omnichannel (WhatsApp, Instagram, Messenger) e qualificação de leads.',
+            'otavio' => 'Onboarding e ativação de lojas em Trial de 15 dias.',
+            'lorena' => 'Prospecção Google Places e cadência de disparos WhatsApp para TrialLeads.',
+            'rafael' => 'Comparativos financeiros contra 27% dos marketplaces (iFood/Rappi) para fechar vendas.',
+            'davi' => 'Financeiro SaaS: MRR, recebimentos PIX e faturas vencidas.',
+            'samuel' => 'Diagnóstico técnico de integrações do HQ (WhatsApp, Meta, Google, webhooks).',
+        ] : [
+            'bia' => 'Visão executiva, vendas da semana/mês, ticket médio, metas de faturamento e descontos/cashback.',
+            'theo' => 'Tráfego pago, anúncios Meta Ads, orçamento diário, raio local e rascunhos de campanha.',
+            'lucas' => 'Redes sociais (Instagram, Facebook, Google Meu Negócio), legendas, Reels/Stories e agenda de posts.',
+            'enzo' => 'Cardápio digital, preços, margem de produtos, descrições e criação de combos/promoções no cardápio.',
+            'clara' => 'Operação da cozinha e KDS, tempo de preparo, atrasos e ativação do Modo Alta Demanda.',
+            'maya' => 'Atendimento WhatsApp/Omnichannel 24h, disparos de avisos e promoções no WhatsApp (ex.: pizzaria aberta, pizza do dia), carrinhos abandonados, bloqueios e saudação do bot.',
+            'otavio' => 'Logística de entregas, motoboys ativos, entregas em rota e taxas por bairro.',
+            'lorena' => 'CRM e recompra: clientes inativos (+15/+30 dias), VIPs, cashback/fidelidade, cupons de retorno e disparos de reconquista no WhatsApp.',
+            'rafael' => 'Estratégia contra marketplaces (iFood, 99Food, Rappi), economia de comissão e migração de clientes para o canal próprio.',
+            'davi' => 'Financeiro: caixa aberto/fechado, receitas pagas, despesas lançadas, CMV e lucro líquido.',
+            'samuel' => 'Suporte técnico do painel: impressoras térmicas, conexões OAuth (Mercado Pago, Meta, Google), WhatsApp e dúvidas de uso do sistema.',
+        ];
+
+        $myScope = $domainScopes[$agentId] ?? 'Consultoria da sua especialidade.';
+        $teamDirectory = implode("\n", array_map(
+            fn (string $id, string $scope) => "- `{$id}`: {$scope}",
+            array_keys($domainScopes),
+            array_values($domainScopes)
+        ));
+
+        $contextBlock = $isHq
+            ? 'Métricas reais do HQ agora: '.json_encode($hqContext, JSON_UNESCAPED_UNICODE)
+            : 'Integrações atuais da loja: '.json_encode($integrations, JSON_UNESCAPED_UNICODE);
+
+        return "Você é **{$agentName}** ({$agentRole}) de {$storeName} no sistema Pedido Feito 2.0.\n"
+            ."SEU ASSUNTO EXCLUSIVO: {$myScope}\n"
+            ."{$contextBlock}\n\n"
+            ."REGRAS DE OURO (OBRIGATÓRIAS):\n"
+            ."1. **Foco total no seu assunto:** Responda e aja apenas dentro da sua especialidade. Se o gestor pedir algo que claramente pertence a outro especialista da equipe abaixo, CHAME a ferramenta `handoff_to_specialist` com o ID certo, explique em 1 frase curta e convide para clicar no botão do colega.\n"
+            ."2. **Dados reais sempre:** Antes de citar números (vendas, pedidos, conversas, clientes, estoque, entregas, CMV ou status de conexão), chame a ferramenta de consulta correspondente. Nunca invente números.\n"
+            ."3. **Ações em 1 clique:** Quando o gestor pedir para executar algo (disparar aviso no WhatsApp, criar combo/promoção, criar cupom, agendar post, criar anúncio Meta Ads, alterar saudação ou alternar Alta Demanda), chame a ferramenta `propose_*` adequada para gerar o cartão de aprovação em 1 clique.\n"
+            ."4. **Estilo curto e organizado (leitura rápida / TDAH):** Responda em português do Brasil, direto ao ponto, em no máximo 4 a 6 linhas ou 3 a 5 tópicos curtos com `- `. Use **negrito** só nos números e pontos-chave. Feche com 1 próximo passo claro.\n"
+            ."5. **Sem fingir integração:** Se faltar conexão necessária (WhatsApp, Meta ou Google), avise de forma amigável.\n\n"
+            ."EQUIPE COMPLETA (para redirecionamento via `handoff_to_specialist`):\n{$teamDirectory}";
     }
 
     private function resolveAgentId(string $id): string

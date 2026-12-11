@@ -174,9 +174,59 @@ class PlatformAiGateway
         }
 
         try {
-            $result = $cred['provider'] === 'gemini'
-                ? $this->runGeminiToolLoop((string) $cred['api_key'], (string) $cred['model'], $systemPrompt, $userMessage, $tools, $toolExecutor, $history)
-                : $this->runOpenAiToolLoop((string) $cred['api_key'], (string) $cred['model'], $systemPrompt, $userMessage, $tools, $toolExecutor, $history);
+            if ($cred['provider'] === 'gemini') {
+                $primaryModel = (string) $cred['model'];
+                $modelsToTry = [$primaryModel];
+                $fallbackModel = (string) config('services.ai.gemini_fallback_model', 'gemini-2.5-flash');
+                if ($fallbackModel !== '' && $fallbackModel !== $primaryModel) {
+                    $modelsToTry[] = $fallbackModel;
+                }
+
+                $result = null;
+                foreach ($modelsToTry as $idx => $modelCandidate) {
+                    $result = $this->runGeminiToolLoop(
+                        (string) $cred['api_key'],
+                        $modelCandidate,
+                        $systemPrompt,
+                        $userMessage,
+                        $tools,
+                        $toolExecutor,
+                        $history
+                    );
+
+                    if ($result['ok']) {
+                        break;
+                    }
+
+                    // Only retry / try fallback on transient or model-level failures
+                    $reason = (string) ($result['reason'] ?? '');
+                    $isRetryable = in_array($reason, ['http_429', 'http_500', 'http_502', 'http_503', 'http_504', 'http_404', 'empty_response', 'upstream_error'], true);
+                    if (! $isRetryable) {
+                        break;
+                    }
+
+                    // One quick retry on the same model before stepping to fallback
+                    if ($idx === 0 && in_array($reason, ['http_429', 'http_500', 'http_502', 'http_503', 'http_504'], true)) {
+                        usleep(350000);
+                        $retryResult = $this->runGeminiToolLoop(
+                            (string) $cred['api_key'],
+                            $modelCandidate,
+                            $systemPrompt,
+                            $userMessage,
+                            $tools,
+                            $toolExecutor,
+                            $history
+                        );
+                        if ($retryResult['ok']) {
+                            $result = $retryResult;
+                            break;
+                        }
+                        $result = $retryResult;
+                    }
+                }
+            } else {
+                $result = $this->runOpenAiToolLoop((string) $cred['api_key'], (string) $cred['model'], $systemPrompt, $userMessage, $tools, $toolExecutor, $history);
+            }
 
             if ($result['ok']) {
                 $this->recordUsage(
@@ -313,17 +363,7 @@ class PlatformAiGateway
         callable $toolExecutor,
         array $history
     ): array {
-        $contents = [];
-        foreach (array_slice($history, -8) as $h) {
-            $contents[] = [
-                'role' => $h['role'] === 'agent' ? 'model' : 'user',
-                'parts' => [['text' => (string) $h['content']]],
-            ];
-        }
-        $contents[] = [
-            'role' => 'user',
-            'parts' => [['text' => $userMessage]],
-        ];
+        $contents = $this->normalizeGeminiContents($history, $userMessage);
 
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
         $toolCallsExecuted = 0;
@@ -337,18 +377,29 @@ class PlatformAiGateway
                     'parts' => [['text' => $systemPrompt]],
                 ],
                 'contents' => $contents,
+                'generationConfig' => [
+                    'temperature' => 0.4,
+                    'maxOutputTokens' => 700,
+                ],
             ];
 
             if ($tools !== []) {
                 $payload['tools'] = [['functionDeclarations' => $tools]];
             }
 
-            $res = Http::timeout(20)
+            $res = Http::timeout(22)
                 ->acceptJson()
                 ->withHeaders(['x-goog-api-key' => $apiKey])
                 ->post($endpoint, $payload);
 
             if (! $res->successful()) {
+                Log::warning('PlatformAiGateway Gemini HTTP error', [
+                    'model' => $model,
+                    'round' => $round,
+                    'status' => $res->status(),
+                    'body' => mb_substr($res->body(), 0, 500),
+                ]);
+
                 return [
                     'ok' => false,
                     'text' => null,
@@ -381,7 +432,7 @@ class PlatformAiGateway
 
             $contents[] = [
                 'role' => 'model',
-                'parts' => $parts,
+                'parts' => $this->normalizeGeminiModelParts($parts),
             ];
 
             $responseParts = [];
@@ -549,6 +600,71 @@ class PlatformAiGateway
             'input_tokens' => $inputTokens,
             'output_tokens' => $outputTokens,
         ];
+    }
+
+    /**
+     * Ensures Gemini multiturn contents strictly alternate user/model and start with user.
+     *
+     * @param  array<int, array{role: string, content: string}>  $history
+     * @return array<int, array<string, mixed>>
+     */
+    private function normalizeGeminiContents(array $history, string $userMessage): array
+    {
+        $contents = [];
+        foreach (array_slice($history, -8) as $h) {
+            $text = trim((string) ($h['content'] ?? ''));
+            if ($text === '') {
+                continue;
+            }
+            $role = ($h['role'] ?? '') === 'agent' ? 'model' : 'user';
+            if ($contents === [] && $role === 'model') {
+                continue;
+            }
+            $lastIdx = count($contents) - 1;
+            if ($lastIdx >= 0 && $contents[$lastIdx]['role'] === $role) {
+                $contents[$lastIdx]['parts'][0]['text'] .= "\n".$text;
+            } else {
+                $contents[] = [
+                    'role' => $role,
+                    'parts' => [['text' => $text]],
+                ];
+            }
+        }
+
+        $lastIdx = count($contents) - 1;
+        if ($lastIdx >= 0 && $contents[$lastIdx]['role'] === 'user') {
+            $contents[$lastIdx]['parts'][0]['text'] .= "\n".$userMessage;
+        } else {
+            $contents[] = [
+                'role' => 'user',
+                'parts' => [['text' => $userMessage]],
+            ];
+        }
+
+        return $contents;
+    }
+
+    /**
+     * Normalizes model parts echoed back to Gemini during tool calling so empty
+     * functionCall.args serializes as JSON object `{}` instead of JSON array `[]`.
+     *
+     * @param  array<int, mixed>  $parts
+     * @return array<int, mixed>
+     */
+    private function normalizeGeminiModelParts(array $parts): array
+    {
+        return array_map(function ($part) {
+            if (! is_array($part) || ! isset($part['functionCall']) || ! is_array($part['functionCall'])) {
+                return $part;
+            }
+
+            $fc = $part['functionCall'];
+            $args = $fc['args'] ?? [];
+            $fc['args'] = (is_array($args) && $args !== []) ? $args : (object) [];
+            $part['functionCall'] = $fc;
+
+            return $part;
+        }, $parts);
     }
 
     /**

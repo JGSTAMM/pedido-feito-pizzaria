@@ -1110,6 +1110,7 @@ class AiAgentsController extends Controller
             'roster' => $roster,
             'selectedAgent' => $selectedAgent,
             'initialMessages' => $messages,
+            'prefill' => (string) $request->query('prefill', ''),
             'aiUsage' => app(PlatformAiGateway::class)->getUsageSnapshot(),
             'integrationsStatus' => app(AiAgentToolRegistry::class)->resolveIntegrationsStatus(),
         ]);

@@ -6,6 +6,7 @@ use App\Models\AbandonedCart;
 use App\Models\AdCampaign;
 use App\Models\AiConversation;
 use App\Models\AiPendingAction;
+use App\Models\BlockedContact;
 use App\Models\CashRegister;
 use App\Models\Courier;
 use App\Models\Customer;
@@ -39,6 +40,20 @@ class AiAgentToolRegistry
             return [
                 $this->schema('get_saas_hq_metrics', 'Consulta KPIs em tempo real do SaaS Pedido Feito HQ: MRR ativo, clientes pagantes, trials de 15 dias, inadimplentes, leads B2B (Google Places/WhatsApp), recebimentos do mês e campanhas.'),
                 $this->schema('get_integrations_status', 'Verifica quais integrações do workspace atual estão conectadas ou faltando (Mercado Pago, Meta IG/FB/Ads, Google Meu Negócio, Google Maps e WhatsApp).'),
+                $this->schema(
+                    'handoff_to_specialist',
+                    'Redireciona o gestor para outro especialista do time quando o pedido pertence à área de outro agente.',
+                    [
+                        'target_agent_id' => [
+                            'type' => 'string',
+                            'enum' => ['bia', 'theo', 'lucas', 'enzo', 'clara', 'maya', 'otavio', 'lorena', 'rafael', 'davi', 'samuel'],
+                            'description' => 'ID do especialista correto para atender o pedido.',
+                        ],
+                        'reason' => ['type' => 'string', 'description' => 'Motivo curto (1 frase) do redirecionamento.'],
+                        'suggested_message' => ['type' => 'string', 'description' => 'Mensagem pronta para enviar ao colega.'],
+                    ],
+                    ['target_agent_id', 'reason']
+                ),
             ];
         }
 
@@ -99,11 +114,51 @@ class AiAgentToolRegistry
             ),
             'get_integrations_status' => $this->schema(
                 'get_integrations_status',
-                'Verifica em tempo real se Mercado Pago, Meta (Instagram/Facebook/Ads/Pixel), Google Meu Negócio, Google Maps, WhatsApp e Impressoras estão conectados.'
+                'Verifica em tempo real se Mercado Pago, Meta (Instagram/Facebook/Ads/Pixel), Google Meu Negócio, Google Maps, WhatsApp (Bridge/Coexy) e Impressoras estão conectados.'
+            ),
+            'get_whatsapp_attendance_overview' => $this->schema(
+                'get_whatsapp_attendance_overview',
+                'Consulta o panorama real do atendimento WhatsApp & Omnichannel: conversas recentes, clientes com opt-in para disparos, carrinhos abandonados/recuperados, bloqueados, saudação da IA e status da conexão.'
+            ),
+            'handoff_to_specialist' => $this->schema(
+                'handoff_to_specialist',
+                'Redireciona o gestor com botão 1-clique para o especialista correto do time quando o assunto pedido NÃO pertence à sua área.',
+                [
+                    'target_agent_id' => [
+                        'type' => 'string',
+                        'enum' => ['bia', 'theo', 'lucas', 'enzo', 'clara', 'maya', 'otavio', 'lorena', 'rafael', 'davi', 'samuel'],
+                        'description' => 'ID do especialista certo (bia, theo, lucas, enzo, clara, maya, otavio, lorena, rafael, davi ou samuel).',
+                    ],
+                    'reason' => ['type' => 'string', 'description' => 'Motivo curto em 1 linha explicando por que esse colega cuida disso.'],
+                    'suggested_message' => ['type' => 'string', 'description' => 'Mensagem pronta que será levada para o chat do colega.'],
+                ],
+                ['target_agent_id', 'reason']
             ),
         ];
 
         $proposalTools = [
+            'propose_whatsapp_broadcast' => $this->schema(
+                'propose_whatsapp_broadcast',
+                'Prepara um disparo de aviso ou promoção no WhatsApp (ex.: loja aberta, pizza do dia, oferta relâmpago) para aprovação em 1 clique do gestor.',
+                [
+                    'title' => ['type' => 'string', 'description' => 'Título curto da campanha (ex.: Aviso Pizzaria Aberta + Pizza do Dia R$ 70).'],
+                    'audience_filter' => [
+                        'type' => 'string',
+                        'enum' => ['all', 'inactive_15d', 'inactive_30d', 'high_value'],
+                        'description' => 'Público: all (todos os clientes com opt-in), inactive_15d, inactive_30d ou high_value (VIPs).',
+                    ],
+                    'message_template' => ['type' => 'string', 'description' => 'Texto pronto do WhatsApp usando {nome}, {loja} e {link_cardapio}.'],
+                ],
+                ['title', 'message_template']
+            ),
+            'propose_update_whatsapp_greeting' => $this->schema(
+                'propose_update_whatsapp_greeting',
+                'Prepara a atualização da mensagem de saudação automática da Maya no WhatsApp para aprovação em 1 clique.',
+                [
+                    'greeting' => ['type' => 'string', 'description' => 'Novo texto de saudação para o cliente no WhatsApp.'],
+                ],
+                ['greeting']
+            ),
             'propose_create_promo_or_combo' => $this->schema(
                 'propose_create_promo_or_combo',
                 'Prepara a criação de um combo ou produto promocional no cardápio (fica pendente para aprovação em 1 clique do gestor).',
@@ -163,17 +218,17 @@ class AiAgentToolRegistry
         ];
 
         $agentToolMap = [
-            'bia' => ['get_sales_summary', 'get_cmv_and_expenses', 'get_kitchen_kds_status', 'get_catalog_insights', 'get_integrations_status'],
-            'theo' => ['get_sales_summary', 'get_catalog_insights', 'get_integrations_status', 'propose_meta_ad_draft'],
-            'lucas' => ['get_catalog_insights', 'get_sales_summary', 'get_integrations_status', 'propose_social_post'],
-            'enzo' => ['get_catalog_insights', 'get_sales_summary', 'get_cmv_and_expenses', 'propose_create_promo_or_combo'],
-            'clara' => ['get_kitchen_kds_status', 'get_delivery_and_couriers_status', 'propose_toggle_high_demand'],
-            'maya' => ['get_abandoned_carts', 'get_sales_summary', 'get_integrations_status'],
-            'otavio' => ['get_delivery_and_couriers_status', 'get_kitchen_kds_status', 'get_integrations_status'],
-            'lorena' => ['get_inactive_customers', 'get_abandoned_carts', 'get_sales_summary', 'get_integrations_status', 'propose_coupon_and_dispatch'],
-            'rafael' => ['get_sales_summary', 'get_catalog_insights', 'propose_coupon_and_dispatch'],
-            'davi' => ['get_cmv_and_expenses', 'get_sales_summary', 'get_catalog_insights'],
-            'samuel' => ['get_integrations_status', 'get_kitchen_kds_status'],
+            'bia' => ['get_sales_summary', 'get_cmv_and_expenses', 'get_kitchen_kds_status', 'get_catalog_insights', 'get_integrations_status', 'handoff_to_specialist'],
+            'theo' => ['get_sales_summary', 'get_catalog_insights', 'get_integrations_status', 'propose_meta_ad_draft', 'handoff_to_specialist'],
+            'lucas' => ['get_catalog_insights', 'get_sales_summary', 'get_integrations_status', 'propose_social_post', 'handoff_to_specialist'],
+            'enzo' => ['get_catalog_insights', 'get_sales_summary', 'get_cmv_and_expenses', 'propose_create_promo_or_combo', 'handoff_to_specialist'],
+            'clara' => ['get_kitchen_kds_status', 'get_delivery_and_couriers_status', 'propose_toggle_high_demand', 'handoff_to_specialist'],
+            'maya' => ['get_whatsapp_attendance_overview', 'get_abandoned_carts', 'get_integrations_status', 'propose_whatsapp_broadcast', 'propose_update_whatsapp_greeting', 'handoff_to_specialist'],
+            'otavio' => ['get_delivery_and_couriers_status', 'get_kitchen_kds_status', 'get_integrations_status', 'handoff_to_specialist'],
+            'lorena' => ['get_inactive_customers', 'get_abandoned_carts', 'get_sales_summary', 'get_integrations_status', 'propose_coupon_and_dispatch', 'propose_whatsapp_broadcast', 'handoff_to_specialist'],
+            'rafael' => ['get_sales_summary', 'get_catalog_insights', 'propose_coupon_and_dispatch', 'handoff_to_specialist'],
+            'davi' => ['get_cmv_and_expenses', 'get_sales_summary', 'get_catalog_insights', 'handoff_to_specialist'],
+            'samuel' => ['get_integrations_status', 'get_kitchen_kds_status', 'handoff_to_specialist'],
         ];
 
         $allowed = $agentToolMap[$agentId] ?? array_keys($readTools);
@@ -216,6 +271,10 @@ class AiAgentToolRegistry
             'get_abandoned_carts' => $this->toolAbandonedCarts((int) ($args['days'] ?? 7)),
             'get_catalog_insights' => $this->toolCatalogInsights(),
             'get_integrations_status' => $this->toolIntegrationsStatus($settings, $collector),
+            'get_whatsapp_attendance_overview' => $this->toolWhatsAppAttendanceOverview($settings),
+            'handoff_to_specialist' => $this->toolHandoffToSpecialist($args, $agentId, $collector),
+            'propose_whatsapp_broadcast' => $this->proposeWhatsappBroadcast($args, $agentId, $settings, $collector),
+            'propose_update_whatsapp_greeting' => $this->proposeUpdateWhatsappGreeting($args, $agentId, $collector),
             'propose_create_promo_or_combo' => $this->proposePromoOrCombo($args, $agentId, $collector),
             'propose_coupon_and_dispatch' => $this->proposeCouponAndDispatch($args, $agentId, $settings, $collector),
             'propose_social_post' => $this->proposeSocialPost($args, $agentId, $settings, $collector),
@@ -240,7 +299,17 @@ class AiAgentToolRegistry
         $googleBusinessConnected = trim((string) ($settings->google_oauth_refresh_token ?: config('services.google_business.refresh_token', ''))) !== ''
             || trim((string) ($settings->google_business_agent_token ?: config('services.google_business.agent_token', ''))) !== '';
         $googleMapsReady = trim((string) ($settings->google_maps_api_key ?: config('services.google_maps.api_key', ''))) !== '';
-        $whatsappConnected = $coexy !== null || trim((string) ($settings->whatsapp_gateway_url ?? '')) !== '';
+        $bridgeConnected = false;
+        if ($this->dispatchService->isBridgeConfigured()) {
+            try {
+                $bridgeConnected = (bool) ($this->dispatchService->getBridgeStatus()['connected'] ?? false);
+            } catch (\Throwable) {
+                $bridgeConnected = false;
+            }
+        }
+        $whatsappConnected = $coexy !== null
+            || $bridgeConnected
+            || trim((string) ($settings->whatsapp_gateway_url ?? '')) !== '';
         $printersCount = Printer::count();
 
         $missing = [];
@@ -557,6 +626,163 @@ class AiAgentToolRegistry
             'ad_campaigns_count' => AdCampaign::count(),
             'omnichannel_conversations' => AiConversation::count(),
         ];
+    }
+
+    private function toolWhatsAppAttendanceOverview(StoreSetting $settings): array
+    {
+        $integrations = $this->resolveIntegrationsStatus($settings);
+        $totalConversations = AiConversation::count();
+        $todayConversations = AiConversation::whereDate('last_message_at', today())->count();
+        $optInCustomers = Customer::where('allow_marketing_dispatch', true)->whereNotNull('phone')->where('phone', '!=', '')->count();
+        $totalCustomers = Customer::whereNotNull('phone')->where('phone', '!=', '')->count();
+        $blockedCount = BlockedContact::count();
+        $pendingCarts = AbandonedCart::whereIn('status', ['abandoned', 'pending'])->count();
+        $recoveredCarts = AbandonedCart::where('status', 'recovered')->count();
+
+        $recent = AiConversation::orderByDesc('last_message_at')
+            ->limit(5)
+            ->get(['customer_name', 'customer_phone', 'channel', 'status', 'last_message_at'])
+            ->map(fn (AiConversation $c) => [
+                'name' => $c->customer_name ?: 'Cliente',
+                'channel' => $c->channel ?: 'whatsapp',
+                'status' => $c->status ?: 'active',
+                'last_activity' => $c->last_message_at?->diffForHumans() ?? 'recente',
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'whatsapp_connected' => (bool) $integrations['whatsapp_connected'],
+            'store_is_open' => (bool) ($settings->is_open ?? true),
+            'ai_bot_enabled' => (bool) ($settings->whatsapp_ai_enabled ?? true),
+            'current_greeting' => $settings->whatsapp_ai_greeting ?: 'Padrão com link do cardápio digital',
+            'conversations_total' => $totalConversations,
+            'conversations_today' => $todayConversations,
+            'customers_total_with_phone' => $totalCustomers,
+            'customers_opt_in_broadcast' => $optInCustomers,
+            'abandoned_carts_pending' => $pendingCarts,
+            'abandoned_carts_recovered' => $recoveredCarts,
+            'blocked_contacts' => $blockedCount,
+            'recent_conversations' => $recent,
+        ];
+    }
+
+    private function toolHandoffToSpecialist(array $args, string $currentAgentId, array &$collector): array
+    {
+        $specialists = [
+            'bia' => ['name' => 'Bia', 'role' => 'Gerente Estratégica'],
+            'theo' => ['name' => 'Theo', 'role' => 'Gestor de Tráfego'],
+            'lucas' => ['name' => 'Lucas', 'role' => 'Social Media'],
+            'enzo' => ['name' => 'Enzo', 'role' => 'Engenheiro de Cardápio'],
+            'clara' => ['name' => 'Clara', 'role' => 'Gerente de Operações'],
+            'maya' => ['name' => 'Maya', 'role' => 'Atendente de WhatsApp'],
+            'otavio' => ['name' => 'Otávio', 'role' => 'Gerente de Logística'],
+            'lorena' => ['name' => 'Lorena', 'role' => 'Gestora de Clientes e CRM'],
+            'rafael' => ['name' => 'Rafael', 'role' => 'Gestor de Marketplace'],
+            'davi' => ['name' => 'Davi', 'role' => 'Gestor Financeiro'],
+            'samuel' => ['name' => 'Samuel', 'role' => 'Suporte Especialista'],
+        ];
+
+        $targetId = strtolower(trim((string) ($args['target_agent_id'] ?? 'bia')));
+        if (! isset($specialists[$targetId]) || $targetId === $currentAgentId) {
+            return ['ok' => false, 'error' => 'Especialista alvo inválido.'];
+        }
+
+        $target = $specialists[$targetId];
+        $reason = Str::limit(trim((string) ($args['reason'] ?? "Esse assunto é especialidade de {$target['name']}.")), 180);
+        $suggestedMessage = Str::limit(trim((string) ($args['suggested_message'] ?? '')), 500);
+
+        $collector['handoff'] = [
+            'agent_id' => $targetId,
+            'name' => $target['name'],
+            'role' => $target['role'],
+            'avatar_url' => "/images/agents/{$targetId}.png",
+            'reason' => $reason,
+            'suggested_message' => $suggestedMessage,
+        ];
+
+        return [
+            'ok' => true,
+            'handoff_ready' => true,
+            'target_agent' => $target['name'],
+            'target_role' => $target['role'],
+            'instruction_for_model' => "Explique em 1 frase curta que {$target['name']} ({$target['role']}) é quem resolve isso e convide o gestor a clicar no botão abaixo para continuar com ele(a).",
+        ];
+    }
+
+    private function proposeWhatsappBroadcast(array $args, string $agentId, StoreSetting $settings, array &$collector): array
+    {
+        $title = Str::limit(trim((string) ($args['title'] ?? 'Aviso Promocional WhatsApp')), 120);
+        $audience = in_array($args['audience_filter'] ?? 'all', ['all', 'inactive_15d', 'inactive_30d', 'high_value'], true)
+            ? (string) $args['audience_filter']
+            : 'all';
+        $template = trim((string) ($args['message_template'] ?? 'Olá {nome}! A {loja} já está aberta 🍕 Peça agora pelo cardápio: {link_cardapio}'));
+
+        $integrations = $this->resolveIntegrationsStatus($settings);
+        $waConnected = (bool) $integrations['whatsapp_connected'];
+        if (! $waConnected) {
+            $collector['missing_integration'] = [
+                'provider' => 'whatsapp',
+                'label' => 'Conectar WhatsApp para disparo automático',
+                'connect_url' => '/settings?tab=conexoes',
+                'settings_url' => '/settings?tab=conexoes',
+            ];
+        }
+
+        $audienceQuery = Customer::whereNotNull('phone')->where('phone', '!=', '');
+        match ($audience) {
+            'inactive_15d' => $audienceQuery->where(function ($q) {
+                $q->where('last_order_at', '<=', now()->subDays(15))->orWhereNull('last_order_at');
+            }),
+            'inactive_30d' => $audienceQuery->where(function ($q) {
+                $q->where('last_order_at', '<=', now()->subDays(30))->orWhereNull('last_order_at');
+            }),
+            'high_value' => $audienceQuery->where(function ($q) {
+                $q->where('orders_count', '>=', 3)->orWhere('total_spent', '>=', 15000);
+            }),
+            default => null,
+        };
+        $eligibleCount = $audienceQuery->count();
+
+        $audienceLabels = [
+            'all' => 'Todos os clientes cadastrados',
+            'inactive_15d' => 'Inativos há +15 dias',
+            'inactive_30d' => 'Inativos há +30 dias',
+            'high_value' => 'Clientes VIP',
+        ];
+
+        $previewText = Str::limit($template, 180);
+
+        return $this->registerPendingAction(
+            agentId: $agentId,
+            actionType: 'send_whatsapp_broadcast',
+            title: "Disparar WhatsApp: {$title}",
+            summary: "{$audienceLabels[$audience]} (~{$eligibleCount} contato(s)) · Mensagem: \"{$previewText}\"",
+            payload: [
+                'title' => $title,
+                'audience_filter' => $audience,
+                'message_template' => $template,
+                'eligible_count' => $eligibleCount,
+            ],
+            collector: $collector,
+        );
+    }
+
+    private function proposeUpdateWhatsappGreeting(array $args, string $agentId, array &$collector): array
+    {
+        $greeting = Str::limit(trim((string) ($args['greeting'] ?? '')), 500);
+        if ($greeting === '') {
+            return ['ok' => false, 'error' => 'Informe o novo texto da saudação.'];
+        }
+
+        return $this->registerPendingAction(
+            agentId: $agentId,
+            actionType: 'update_whatsapp_greeting',
+            title: 'Atualizar saudação da Maya no WhatsApp',
+            summary: Str::limit($greeting, 160),
+            payload: ['greeting' => $greeting],
+            collector: $collector,
+        );
     }
 
     private function proposePromoOrCombo(array $args, string $agentId, array &$collector): array

@@ -51,6 +51,8 @@ class AiPendingActionExecutor
             $payload = is_array($locked->payload) ? $locked->payload : [];
 
             $resultSummary = match ($locked->action_type) {
+                'send_whatsapp_broadcast' => $this->executeSendWhatsappBroadcast($payload),
+                'update_whatsapp_greeting' => $this->executeUpdateWhatsappGreeting($payload, $settings),
                 'create_promo_or_combo' => $this->executeCreatePromoOrCombo($payload),
                 'create_coupon_and_dispatch' => $this->executeCreateCouponAndDispatch($payload),
                 'create_social_post' => $this->executeCreateSocialPost($payload),
@@ -123,6 +125,36 @@ class AiPendingActionExecutor
 
             return $locked->fresh();
         });
+    }
+
+    private function executeSendWhatsappBroadcast(array $payload): string
+    {
+        $title = Str::limit(trim((string) ($payload['title'] ?? 'Disparo WhatsApp IA')), 120);
+        $audience = (string) ($payload['audience_filter'] ?? 'all');
+        $template = trim((string) ($payload['message_template'] ?? 'Olá {nome}! A {loja} está aberta! Peça agora: {link_cardapio}'));
+
+        $campaign = MarketingCampaign::create([
+            'title' => $title,
+            'type' => 'promo',
+            'audience_filter' => $audience,
+            'channel' => 'whatsapp',
+            'message_template' => $template,
+            'status' => 'active',
+            'schedule_type' => 'trigger',
+        ]);
+
+        $res = $this->dispatchService->dispatchCampaign($campaign);
+        $sent = (int) ($res['sent_count'] ?? 0);
+
+        return "Campanha '{$campaign->title}' disparada no WhatsApp ({$sent} envio(s) processado(s)).";
+    }
+
+    private function executeUpdateWhatsappGreeting(array $payload, StoreSetting $settings): string
+    {
+        $greeting = Str::limit(trim((string) ($payload['greeting'] ?? '')), 500);
+        $settings->update(['whatsapp_ai_greeting' => $greeting]);
+
+        return 'Saudação automática da Maya no WhatsApp atualizada com sucesso.';
     }
 
     private function executeCreatePromoOrCombo(array $payload): string

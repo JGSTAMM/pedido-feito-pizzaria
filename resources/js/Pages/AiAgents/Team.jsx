@@ -2,11 +2,12 @@ import { useState, useRef, useEffect } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import AgentAvatar from '@/Components/Brand/AgentAvatar';
+import ChatMarkdownText from '@/Components/AiAgents/ChatMarkdownText';
 
-export default function Team({ roster = [], selectedAgent = null, initialMessages = [], aiUsage = null, integrationsStatus = null }) {
+export default function Team({ roster = [], selectedAgent = null, initialMessages = [], prefill = '', aiUsage = null, integrationsStatus = null }) {
     const [currentAgent, setCurrentAgent] = useState(selectedAgent || roster[0] || {});
     const [messages, setMessages] = useState(initialMessages || []);
-    const [inputText, setInputText] = useState('');
+    const [inputText, setInputText] = useState(prefill || '');
     const [isSending, setIsSending] = useState(false);
     const [expandedActions, setExpandedActions] = useState({});
     const [actionProcessing, setActionProcessing] = useState({});
@@ -22,18 +23,31 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
         scrollToBottom();
     }, [messages]);
 
-    const handleSelectAgent = (agent) => {
-        if (agent.id === currentAgent.id) return;
+    const handleSelectAgent = (agent, prefillMessage = '') => {
+        if (agent.id === currentAgent.id && !prefillMessage) return;
         setCurrentAgent(agent);
-        // Fetch conversation for newly selected agent
+        const params = { agent: agent.id };
+        if (prefillMessage) {
+            params.prefill = prefillMessage;
+        }
         router.get(
             '/ai-agents/team',
-            { agent: agent.id },
+            params,
             {
                 preserveState: false,
                 preserveScroll: true,
             }
         );
+    };
+
+    const handleHandoffClick = (handoff) => {
+        if (!handoff?.agent_id) return;
+        const target = roster.find((a) => a.id === handoff.agent_id) || {
+            id: handoff.agent_id,
+            name: handoff.name,
+            role: handoff.role,
+        };
+        handleSelectAgent(target, handoff.suggested_message || '');
     };
 
     const handleSendMessage = async (textToSend = null) => {
@@ -107,7 +121,8 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                 {
                     id: 'err-' + Date.now(),
                     sender: 'agent',
-                    content: 'Ops, tive uma pequena instabilidade ao consultar as métricas. Poderia perguntar novamente?',
+                    content: 'Tive uma instabilidade momentânea ao falar com a IA. Clique em **Tentar novamente** abaixo.',
+                    metadata: { retryable: true, original_prompt: text },
                     created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     date_group: 'Hoje',
                 },
@@ -374,7 +389,7 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                                                         onClick={() => toggleActionExpand(msg.id)}
                                                         className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors"
                                                     >
-                                                        <span>✓ executou 1 ação</span>
+                                                        <span>✓ consultou dados reais</span>
                                                         <span className="material-symbols-outlined text-[14px]">
                                                             {expandedActions[msg.id] ? 'expand_less' : 'chevron_right'}
                                                         </span>
@@ -395,7 +410,11 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                                                         : 'bg-white dark:bg-[#1E1E2A] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 rounded-tl-xs'
                                                 }`}
                                             >
-                                                <p className="whitespace-pre-line font-normal">{msg.content}</p>
+                                                {isUser ? (
+                                                    <p className="whitespace-pre-line font-normal">{msg.content}</p>
+                                                ) : (
+                                                    <ChatMarkdownText content={msg.content} />
+                                                )}
                                                 <span
                                                     className={`block text-[10px] mt-1 text-right ${
                                                         isUser
@@ -406,6 +425,53 @@ export default function Team({ roster = [], selectedAgent = null, initialMessage
                                                     {msg.created_at}
                                                 </span>
                                             </div>
+
+                                            {/* Honest Retry Button on temporary AI upstream error */}
+                                            {!isUser && msg.metadata?.retryable && msg.metadata?.original_prompt && (
+                                                <div className="mt-2">
+                                                    <button
+                                                        type="button"
+                                                        disabled={isSending}
+                                                        onClick={() => handleSendMessage(msg.metadata.original_prompt)}
+                                                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-700 pf-keep-white text-white transition-colors cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        <span className="material-symbols-outlined text-[15px]">refresh</span>
+                                                        Tentar novamente
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {/* 1-Click Specialist Handoff Card */}
+                                            {!isUser && msg.metadata?.handoff && (
+                                                <div className="mt-2 max-w-[85%] md:max-w-[75%] rounded-2xl border border-indigo-500/35 bg-indigo-50 dark:bg-indigo-950/30 p-3 flex flex-wrap items-center justify-between gap-3">
+                                                    <div className="flex items-center gap-2.5 min-w-0">
+                                                        <AgentAvatar
+                                                            agentId={msg.metadata.handoff.agent_id}
+                                                            name={msg.metadata.handoff.name}
+                                                            avatarUrl={msg.metadata.handoff.avatar_url}
+                                                            size="sm"
+                                                        />
+                                                        <div className="min-w-0">
+                                                            <p className="text-xs font-bold text-indigo-950 dark:text-indigo-100 truncate">
+                                                                {msg.metadata.handoff.name} · {msg.metadata.handoff.role}
+                                                            </p>
+                                                            {msg.metadata.handoff.reason && (
+                                                                <p className="text-[11px] text-indigo-800 dark:text-indigo-300 truncate">
+                                                                    {msg.metadata.handoff.reason}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleHandoffClick(msg.metadata.handoff)}
+                                                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 pf-keep-white text-white transition-colors shrink-0 cursor-pointer"
+                                                    >
+                                                        <span>Conversar com {msg.metadata.handoff.name}</span>
+                                                        <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+                                                    </button>
+                                                </div>
+                                            )}
 
                                             {/* 1-Click Pending Action Approval Card */}
                                             {!isUser && msg.metadata?.pending_action && (
