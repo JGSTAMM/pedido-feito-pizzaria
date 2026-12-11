@@ -22,8 +22,20 @@ class WhatsAppCatalogContextBuilder
     {
         $ascii = Str::ascii(mb_strtolower(trim($text)));
         $clean = preg_replace('/[^a-z0-9\s\.\-\/]/', ' ', $ascii) ?? $ascii;
+        $normalized = trim(preg_replace('/\s+/', ' ', $clean) ?? $clean);
 
-        return trim(preg_replace('/\s+/', ' ', $clean) ?? $clean);
+        // Canonicalize common Brazilian Portuguese pizza/food spelling variants
+        $spellingMap = [
+            '/\b(mozarela|mozzarella|mozarella|mussarella|mucarela|musarela)\b/' => 'mussarela',
+            '/\b(calabreza|calabressa)\b/' => 'calabresa',
+            '/\b(portugueza)\b/' => 'portuguesa',
+            '/\b(catupiri|catupiry)\b/' => 'catupiry',
+            '/\b(estrogonofe|estrogonoff|strogonof|strogonofe)\b/' => 'strogonoff',
+            '/\b(marguerita|margerita)\b/' => 'margherita',
+            '/\b(beicon)\b/' => 'bacon',
+        ];
+
+        return (string) preg_replace(array_keys($spellingMap), array_values($spellingMap), $normalized);
     }
 
     /**

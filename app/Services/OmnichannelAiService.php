@@ -169,7 +169,10 @@ class OmnichannelAiService
         $storeExplicitlyClosed = ! ($availability['is_store_open'] ?? true)
             || ! ($availability['is_within_opening_hours'] ?? true);
 
-        if ($parseResult['intent'] === 'confirm_order' && ! empty($conversation->draft_cart['items'])) {
+        if ($parseResult['intent'] === 'confirm_order' && empty($conversation->draft_cart['items'])) {
+            $replyText = "Ops! Ainda não consegui anotar os itens no seu carrinho. 😅\n\nMe diga o *tamanho* e o *sabor* da pizza (ex.: *Pizza Grande de Mussarela*) para eu montar seu pedido certinho!";
+            $outboundMessages = [$replyText];
+        } elseif ($parseResult['intent'] === 'confirm_order' && ! empty($conversation->draft_cart['items'])) {
             if ($storeExplicitlyClosed) {
                 $replyText = "😔 {$availability['message']}\n\nAssim que abrirmos, é só mandar *CONFIRMAR PEDIDO* que eu envio seu carrinho direto para a cozinha!";
                 $outboundMessages = [$replyText];
@@ -663,9 +666,13 @@ class OmnichannelAiService
         $isProceedCheckout = (bool) preg_match('/^(nao|so isso|e so isso|somente isso|nada mais|finalizar|fechar|encerrar|pode finalizar)$/', $norm);
 
         $intent = 'general';
+        $canConfirmOnShortYes = ! empty($cart['items']) && (
+            $awaiting === 'confirm_order'
+            || ($conversation->delivery_type && $conversation->payment_method)
+        );
         if (
             preg_match('/\b(confirmar|confirmo|fechar pedido|pode fechar|pode mandar|fechado|confirmado|enviar para a cozinha)\b/', $norm)
-            || ($awaiting === 'confirm_order' && $isShortYes)
+            || ($canConfirmOnShortYes && $isShortYes)
         ) {
             $intent = 'confirm_order';
         } elseif ($actionNote === 'cart_cleared') {
@@ -1814,7 +1821,9 @@ class OmnichannelAiService
                 ."1. O CARRINHO ATUAL acima é a ÚNICA fonte da verdade. NUNCA mencione sabores, itens ou valores de pedidos antigos do histórico que NÃO estejam em CARRINHO ATUAL.items.\n"
                 ."2. Ao informar o valor total, use SEMPRE exatamente R$ {$exactTotalBrl} (nunca some valores antigos).\n"
                 ."3. NUNCA recuse nenhum item ou sabor que esteja listado no CATÁLOGO REAL DA LOJA, mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'.\n"
-                .'4. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
+                ."4. NUNCA diga 'pedido confirmado' ou 'já vai para a cozinha' — somente o sistema confirma o pedido depois que o cliente responde SIM ou CONFIRMAR PEDIDO com itens no carrinho.\n"
+                ."5. Formatação WhatsApp: use negrito com UM asterisco (*texto*), NUNCA dois (**texto**).\n"
+                .'6. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(
                 systemPrompt: $systemPrompt,
@@ -1823,7 +1832,12 @@ class OmnichannelAiService
                 maxTokens: 280
             );
 
-            return $res['ok'] && ! empty($res['text']) ? $res['text'] : null;
+            if (! $res['ok'] || empty($res['text'])) {
+                return null;
+            }
+
+            // Convert Markdown **bold** to native WhatsApp *bold*
+            return (string) preg_replace('/\*\*(.+?)\*\*/s', '*$1*', trim((string) $res['text']));
         } catch (\Throwable) {
             return null;
         }
