@@ -12,6 +12,7 @@ use App\Models\StoreSetting;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use MercadoPago\Client\Common\RequestOptions;
 use MercadoPago\Client\Payment\PaymentClient;
@@ -871,29 +872,77 @@ class PaymentGatewayService
     }
 
     /**
-     * Refund a payment (for rejected orders).
+     * Refund a Mercado Pago online payment in full (idempotent, tenant-scoped).
+     *
+     * @return array{success: bool, refund_id?: string|int|null, already_refunded?: bool, error?: string}
      */
     public function refundPayment(Order $order): array
     {
-        if (! $order->payment_gateway_id) {
-            return ['success' => false, 'error' => 'Pedido não possui pagamento online.'];
+        if ($order->online_payment_status === Order::ONLINE_PAYMENT_REFUNDED) {
+            return ['success' => true, 'already_refunded' => true];
         }
 
-        $this->syncAccessToken();
+        $gatewayPaymentId = trim((string) ($order->payment_gateway_id ?? ''));
+        if ($gatewayPaymentId === '') {
+            $gatewayPaymentId = trim((string) (Payment::where('order_id', $order->id)
+                ->whereNotNull('gateway_id')
+                ->value('gateway_id') ?? ''));
+        }
+
+        if ($gatewayPaymentId === '') {
+            return ['success' => false, 'error' => 'Pedido não possui ID de pagamento online no Mercado Pago.'];
+        }
+
+        $token = trim((string) (StoreSetting::first()?->mercadopago_access_token ?: config('services.mercadopago.access_token', '')));
+        if ($token === '') {
+            return ['success' => false, 'error' => 'Mercado Pago não está conectado nesta loja.'];
+        }
 
         try {
-            $client = new PaymentRefundClient;
-            $refund = $client->refundTotal((int) $order->payment_gateway_id);
+            $res = Http::timeout(20)
+                ->acceptJson()
+                ->withToken($token)
+                ->withHeaders([
+                    'X-Idempotency-Key' => 'refund_'.$order->id.'_'.$gatewayPaymentId,
+                ])
+                ->post("https://api.mercadopago.com/v1/payments/{$gatewayPaymentId}/refunds", (object) []);
 
-            $order->update(['online_payment_status' => Order::ONLINE_PAYMENT_REFUNDED]);
+            $bodyLower = mb_strtolower($res->body());
+            $alreadyRefunded = $res->status() === 400 && (str_contains($bodyLower, 'already refunded') || str_contains($bodyLower, 'fully refunded'));
 
-            Log::info("Refund processed for order #{$order->id}, gateway payment #{$order->payment_gateway_id}");
+            if ($res->successful() || $alreadyRefunded) {
+                $order->update(['online_payment_status' => Order::ONLINE_PAYMENT_REFUNDED]);
+                Payment::where('order_id', $order->id)
+                    ->where('gateway_id', $gatewayPaymentId)
+                    ->update(['gateway_status' => 'refunded']);
 
-            return ['success' => true, 'refund_id' => $refund->id ?? null];
-        } catch (\Exception $e) {
+                $refundId = $res->json('id');
+                Log::info("Refund processed for order #{$order->id}, gateway payment #{$gatewayPaymentId}", [
+                    'refund_id' => $refundId,
+                    'already_refunded' => $alreadyRefunded,
+                ]);
+
+                return [
+                    'success' => true,
+                    'refund_id' => $refundId,
+                    'already_refunded' => $alreadyRefunded,
+                ];
+            }
+
+            $mpMessage = (string) ($res->json('message') ?: 'HTTP '.$res->status());
+            Log::error("Mercado Pago refund failed for order #{$order->id}", [
+                'status' => $res->status(),
+                'body' => mb_substr($res->body(), 0, 500),
+            ]);
+
+            return [
+                'success' => false,
+                'error' => "O Mercado Pago não autorizou o estorno automático ({$mpMessage}). Verifique seu saldo no app do Mercado Pago.",
+            ];
+        } catch (\Throwable $e) {
             Log::error("Error refunding order #{$order->id}: ".$e->getMessage());
 
-            return ['success' => false, 'error' => 'Erro ao processar estorno.'];
+            return ['success' => false, 'error' => 'Falha de conexão ao solicitar estorno no Mercado Pago. Tente novamente.'];
         }
     }
 

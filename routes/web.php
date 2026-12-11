@@ -298,6 +298,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/orders/{order}/delete-with-pin', [OrderController::class, 'destroyWithPin'])
             ->middleware('throttle:10,1')
             ->name('orders.destroy-with-pin');
+        Route::post('/orders/{order}/cancel-refund', [OrderController::class, 'cancelAndRefund'])
+            ->middleware('throttle:10,1')
+            ->name('orders.cancel-refund');
         Route::post('/orders/{order}/items/{item}/delete-with-pin', [OrderController::class, 'destroyItemWithPin'])
             ->middleware('throttle:10,1')
             ->name('orders.items.destroy-with-pin');

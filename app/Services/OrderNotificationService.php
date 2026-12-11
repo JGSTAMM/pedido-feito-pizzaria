@@ -40,6 +40,41 @@ class OrderNotificationService
         }
     }
 
+    public function notifyOrderCancelledAndRefunded(Order $order, string $reason, bool $refundedOnline): void
+    {
+        $settings = StoreSetting::current();
+        if (! ($settings->whatsapp_order_updates_enabled ?? true) || empty($order->customer_phone)) {
+            return;
+        }
+
+        $storeName = $settings->store_name ?: 'Pedido Feito';
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+        $totalFormatted = number_format((float) $order->total_amount, 2, ',', '.');
+        $cleanReason = trim($reason) !== '' ? trim($reason) : 'Imprevisto operacional na cozinha';
+
+        if ($refundedOnline) {
+            $message = "😔 Olá {$order->customer_name}, infelizmente precisamos cancelar o seu pedido *#{$shortCode}* na *{$storeName}*.\n\n"
+                ."• Motivo: *{$cleanReason}*\n"
+                ."• Reembolso: *R$ {$totalFormatted} estornado automaticamente no Mercado Pago* (PIX volta na hora / Cartão estorna na fatura).\n\n"
+                .'Pedimos desculpas pelo transtorno! Esperamos te atender muito em breve. 🍕';
+        } else {
+            $message = "😔 Olá {$order->customer_name}, infelizmente precisamos cancelar o seu pedido *#{$shortCode}* na *{$storeName}*.\n\n"
+                ."• Motivo: *{$cleanReason}*\n\n"
+                .'Como o pagamento não foi cobrado online, nenhum valor foi debitado. Pedimos desculpas pelo transtorno!';
+        }
+
+        try {
+            $this->dispatchService->sendMessage(
+                (string) $order->customer_phone,
+                $message,
+                $settings,
+                "order_{$order->id}_cancelled_refund"
+            );
+        } catch (\Throwable $e) {
+            Log::warning("OrderNotificationService cancel/refund notify failed for #{$order->id}: ".$e->getMessage());
+        }
+    }
+
     public function notifyStatusChange(Order $order, string $newStatus, ?Courier $courier = null): void
     {
         $settings = StoreSetting::current();

@@ -5,6 +5,7 @@ import { norm } from '@/utils/normalize';
 import AppLayout from '@/Layouts/AppLayout';
 import PinDeleteConfirmModal from '@/Components/PinDeleteConfirmModal';
 import ReceiveOrderPaymentModal from '@/Components/ReceiveOrderPaymentModal';
+import CancelRefundOrderModal from '@/Components/Orders/CancelRefundOrderModal';
 import KitchenReceiptPrint from '@/Components/KitchenReceiptPrint';
 import ReceiptPrint from '@/Components/ReceiptPrint';
 import { useOrderChannel } from '@/hooks/useOrderChannel';
@@ -167,6 +168,7 @@ function OrderDetailsModal({
     couriers = [],
     onClose,
     onDeleteOrder,
+    onCancelRefundOrder,
     onReceivePayment,
     onAssignCourier,
     onAdvanceStatus,
@@ -246,12 +248,14 @@ function OrderDetailsModal({
                                 <StatusBadge status={order.status} statusConfig={statusConfig} />
                                 <span
                                     className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                                        order.is_paid
-                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                                        order.is_refunded
+                                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                                            : order.is_paid
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                                                : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
                                     }`}
                                 >
-                                    {order.is_paid ? 'PAGO' : 'PAGAMENTO PENDENTE'}
+                                    {order.is_refunded ? 'ESTORNADO' : order.is_paid ? 'PAGO' : 'PAGAMENTO PENDENTE'}
                                 </span>
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${channelInfo.cls}`}>
                                     {channelInfo.label}
@@ -587,6 +591,16 @@ function OrderDetailsModal({
                         {canDelete && (
                             <button
                                 type="button"
+                                onClick={() => onCancelRefundOrder?.(order)}
+                                className="h-9 px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">currency_exchange</span>
+                                {order.can_refund_online ? 'Cancelar e Estornar (MP)' : 'Cancelar Pedido'}
+                            </button>
+                        )}
+                        {canDelete && !order.can_refund_online && (
+                            <button
+                                type="button"
                                 onClick={() => onDeleteOrder?.(order)}
                                 className="h-9 px-3.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                             >
@@ -626,6 +640,7 @@ export default function Index({
     const [hideValues, setHideValues] = useState(false);
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [orderToDelete, setOrderToDelete] = useState(null);
+    const [orderToCancelRefund, setOrderToCancelRefund] = useState(null);
     const [orderToPay, setOrderToPay] = useState(null);
     const [printingOrderId, setPrintingOrderId] = useState(null);
     const [printFeedback, setPrintFeedback] = useState(null);
@@ -820,6 +835,10 @@ export default function Index({
     };
 
     const handleRejectOrder = (order) => {
+        if (order?.can_refund_online) {
+            setOrderToCancelRefund(order);
+            return;
+        }
         router.post(`/orders/${order.id}/status`, { status: 'rejected' }, { preserveScroll: true });
     };
 
@@ -1233,6 +1252,10 @@ export default function Index({
                     setSelectedOrder(null);
                     setOrderToDelete(ord);
                 }}
+                onCancelRefundOrder={(ord) => {
+                    setSelectedOrder(null);
+                    setOrderToCancelRefund(ord);
+                }}
                 onReceivePayment={(ord) => {
                     setSelectedOrder(null);
                     setOrderToPay(ord);
@@ -1260,6 +1283,17 @@ export default function Index({
                 isOpen={!!orderToPay}
                 onClose={() => setOrderToPay(null)}
                 order={orderToPay}
+            />
+
+            <CancelRefundOrderModal
+                isOpen={!!orderToCancelRefund}
+                order={orderToCancelRefund}
+                onClose={() => setOrderToCancelRefund(null)}
+                formatCurrency={formatCurrency}
+                onSuccessMessage={(text) => {
+                    setPrintFeedback({ type: 'success', text });
+                    setTimeout(() => setPrintFeedback(null), 5000);
+                }}
             />
 
             {receiptPrintOrder && (

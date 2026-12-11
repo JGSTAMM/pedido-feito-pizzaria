@@ -207,6 +207,9 @@ class OrderController extends Controller
                     'cashback_earned' => ((float) ($order->cashback_earned ?? 0)) / 100,
                     'payment_method_online' => $order->payment_method_online,
                     'online_payment_status' => $order->online_payment_status,
+                    'is_refunded' => $order->online_payment_status === Order::ONLINE_PAYMENT_REFUNDED,
+                    'can_refund_online' => $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED
+                        && (! empty($order->payment_gateway_id) || $order->payments->whereNotNull('gateway_id')->isNotEmpty()),
                     'payments' => $order->payments->map(fn ($p) => [
                         'method' => $p->method,
                         'amount' => (float) $p->amount,
@@ -583,6 +586,19 @@ class OrderController extends Controller
             return redirect()->back()->with('error', $blockedMsg);
         }
 
+        if (
+            in_array($newStatus, [Order::STATUS_CANCELLED, Order::STATUS_REJECTED], true)
+            && $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED
+            && (! empty($order->payment_gateway_id) || Payment::where('order_id', $order->id)->whereNotNull('gateway_id')->exists())
+        ) {
+            $refundRequiredMsg = 'Este pedido já foi pago online! Abra os detalhes do pedido e clique em "Cancelar e Estornar" para devolver o valor ao cliente no Mercado Pago.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $refundRequiredMsg], 422);
+            }
+
+            return redirect()->back()->with('error', $refundRequiredMsg);
+        }
+
         $updates = ['status' => $newStatus];
         if ($newStatus === 'accepted' && ! $order->accepted_at) {
             $updates['accepted_at'] = now();
@@ -737,5 +753,153 @@ class OrderController extends Controller
 
             return redirect()->back()->with('error', $msg);
         }
+    }
+
+    /**
+     * Cancels an order with supervisor PIN, processes automatic Mercado Pago total refund
+     * when paid online, restores stock, cancels pending kitchen print jobs, and notifies customer on WhatsApp.
+     */
+    public function cancelAndRefund(Request $request, Order $order): JsonResponse|RedirectResponse
+    {
+        $validated = $request->validate([
+            'pin' => ['required', 'string', 'regex:/^\d{4}$/'],
+            'reason' => ['required', 'string', 'min:3', 'max:255'],
+        ], [
+            'pin.required' => 'Informe o código PIN de 4 dígitos.',
+            'pin.regex' => 'O código PIN deve conter exatamente 4 dígitos.',
+            'reason.required' => 'Informe o motivo do cancelamento (ex.: Acabou a massa).',
+        ]);
+
+        $pinCheck = $this->cancelOrDeleteOrderAction->verifySupervisorPin($validated['pin']);
+        if (! $pinCheck['valid']) {
+            $errMsg = match ($pinCheck['reason']) {
+                'too_many_attempts' => 'Muitas tentativas incorretas de PIN. Aguarde 1 minuto.',
+                'not_configured' => 'Nenhum PIN de supervisor/administrador configurado em Usuários.',
+                default => 'PIN inválido. Tente novamente.',
+            };
+
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'valid' => false, 'message' => $errMsg], 422);
+            }
+
+            return redirect()->back()->with('error', $errMsg);
+        }
+
+        if (in_array((string) $order->status, [Order::STATUS_CANCELLED, Order::STATUS_REJECTED], true)) {
+            $errMsg = 'Este pedido já está cancelado.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $errMsg], 422);
+            }
+
+            return redirect()->back()->with('error', $errMsg);
+        }
+
+        $hasApprovedOnlinePayment = $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED
+            && (! empty($order->payment_gateway_id) || Payment::where('order_id', $order->id)->whereNotNull('gateway_id')->exists());
+
+        $refundedOnline = false;
+        $refundId = null;
+
+        if ($hasApprovedOnlinePayment) {
+            $refundResult = app(\App\Services\PaymentGatewayService::class)->refundPayment($order);
+            if (! ($refundResult['success'] ?? false)) {
+                $errMsg = (string) ($refundResult['error'] ?? 'Erro ao estornar pagamento no Mercado Pago.');
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => false, 'message' => $errMsg], 422);
+                }
+
+                return redirect()->back()->with('error', $errMsg);
+            }
+            $refundedOnline = true;
+            $refundId = $refundResult['refund_id'] ?? null;
+        }
+
+        $previousStatus = (string) $order->status;
+        $reason = trim($validated['reason']);
+
+        DB::transaction(function () use ($order, $reason, $refundedOnline): void {
+            /** @var Order $lockedOrder */
+            $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+
+            $tag = $refundedOnline ? "[Cancelado e Estornado MP: {$reason}]" : "[Cancelado: {$reason}]";
+            $updatedNotes = trim(implode(' | ', array_filter([$lockedOrder->notes, $tag])));
+
+            $lockedOrder->forceFill([
+                'status' => Order::STATUS_CANCELLED,
+                'online_payment_status' => $refundedOnline ? Order::ONLINE_PAYMENT_REFUNDED : $lockedOrder->online_payment_status,
+                'notes' => $updatedNotes,
+            ])->save();
+
+            \App\Models\PrintJob::where('order_id', $lockedOrder->id)
+                ->where('status', 'pending')
+                ->update(['status' => 'cancelled']);
+
+            try {
+                app(\App\Services\ProductStockService::class)->restoreForOrder($lockedOrder);
+            } catch (\Throwable $stockEx) {
+                Log::warning("Stock restore skipped on cancelAndRefund #{$lockedOrder->id}: ".$stockEx->getMessage());
+            }
+
+            if ($lockedOrder->table_id !== null) {
+                $hasOtherActiveOrders = Order::where('table_id', $lockedOrder->table_id)
+                    ->where('id', '!=', $lockedOrder->id)
+                    ->whereNotIn('status', [
+                        Order::STATUS_COMPLETED,
+                        Order::STATUS_PAID,
+                        Order::STATUS_CANCELLED,
+                        Order::STATUS_REJECTED,
+                        Order::STATUS_AWAITING_PAYMENT,
+                    ])
+                    ->exists();
+
+                if (! $hasOtherActiveOrders) {
+                    Table::where('id', $lockedOrder->table_id)->update(['status' => 'available']);
+                }
+            }
+
+            Cache::forget(app(TenantContext::class)->cacheKey('dashboard_stats'));
+        });
+
+        $freshOrder = $order->fresh();
+
+        try {
+            event(new OrderStatusUpdated(
+                orderId: $order->id,
+                status: Order::STATUS_CANCELLED,
+                previousStatus: $previousStatus,
+                type: (string) $order->type,
+                tableId: $order->table_id,
+            ));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast failed after cancelAndRefund: '.$e->getMessage());
+        }
+
+        try {
+            app(OrderNotificationService::class)->notifyOrderCancelledAndRefunded($freshOrder, $reason, $refundedOnline);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp notify failed after cancelAndRefund: '.$e->getMessage());
+        }
+
+        try {
+            app(IfoodIntegrationService::class)->syncOrderStatus($freshOrder, Order::STATUS_CANCELLED);
+        } catch (\Throwable $e) {
+            Log::warning('Ifood sync failed after cancelAndRefund: '.$e->getMessage());
+        }
+
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+        $message = $refundedOnline
+            ? "Pedido #{$shortCode} cancelado e estornado automaticamente no Mercado Pago! Cliente avisado no WhatsApp."
+            : "Pedido #{$shortCode} cancelado com sucesso! Cliente avisado no WhatsApp.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'refunded' => $refundedOnline,
+                'refund_id' => $refundId,
+                'message' => $message,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $message);
     }
 }

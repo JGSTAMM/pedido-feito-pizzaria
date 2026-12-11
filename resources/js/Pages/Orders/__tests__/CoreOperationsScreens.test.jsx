@@ -345,4 +345,44 @@ describe('Core Operational Screens Smoke Suite (Dashboard, Orders, KDS, CashRegi
         expect(screen.queryByRole('button', { name: /Imprimir Cupom/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Imprimir Cozinha/i })).not.toBeInTheDocument();
     });
+
+    it('opens Cancel and Refund (Mercado Pago) modal for paid online orders with quick reasons and PIN', () => {
+        render(
+            <OrdersIndex
+                orders={{
+                    data: [
+                        {
+                            id: 'ord-mp-paid',
+                            short_code: 'MP777',
+                            customer_name: 'Maria PIX',
+                            type: 'delivery',
+                            status: 'pending',
+                            is_paid: true,
+                            can_refund_online: true,
+                            is_refunded: false,
+                            is_current_shift: true,
+                            total_amount: 75.0,
+                            created_at: '11/12/2026 19:30',
+                            created_at_iso: '2026-12-11T22:30:00Z',
+                            items: [{ id: 1, name: 'Pizza Calabresa', quantity: 1, price: 75.0, total_price: 75.0 }],
+                        },
+                    ],
+                    links: [],
+                    total: 1,
+                }}
+                stats={{ pending_count: 1, preparing_count: 0, ready_count: 0 }}
+                couriers={[]}
+                initialViewMode="kanban"
+            />
+        );
+
+        fireEvent.click(screen.getByText(/#MP777/i));
+        const cancelBtn = screen.getByRole('button', { name: /Cancelar e Estornar \(MP\)/i });
+        expect(cancelBtn).toBeInTheDocument();
+
+        fireEvent.click(cancelBtn);
+        expect(screen.getByRole('dialog', { name: /Cancelar e Estornar Pedido/i })).toBeInTheDocument();
+        expect(screen.getByText(/Estorno automático no Mercado Pago/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Acabou a massa/i })).toBeInTheDocument();
+    });
 });
