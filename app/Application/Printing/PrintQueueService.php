@@ -19,6 +19,10 @@ class PrintQueueService
      */
     public function enqueueKitchenTicket(Order $order, bool $force = false, ?array $onlyItemIds = null): ?PrintJob
     {
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            return null;
+        }
+
         // Avoid accidental immediate duplicates
         if (! $force) {
             $recent = PrintJob::where('order_id', $order->id)

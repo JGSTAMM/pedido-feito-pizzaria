@@ -233,7 +233,7 @@ class OrderController extends Controller
                 ->whereNotIn('status', ['cancelled', 'rejected'])
                 ->selectRaw('COALESCE(SUM(total_amount + COALESCE(service_fee_amount, 0) - COALESCE(discount_amount, 0)), 0) as net_total')
                 ->value('net_total')) / 100,
-            'pending_count' => Order::whereIn('status', ['pending', 'awaiting_payment', 'paid_online', 'preparing', 'ready'])
+            'pending_count' => Order::whereIn('status', ['pending', 'paid_online', 'preparing', 'ready'])
                 ->excludingDrinkOnly()
                 ->count(),
             'preparing_count' => Order::whereIn('status', ['accepted', 'preparing'])->count(),
@@ -260,6 +260,18 @@ class OrderController extends Controller
      */
     public function printOrder(Request $request, Order $order): JsonResponse|RedirectResponse
     {
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            $blockedMsg = 'Este pedido aguarda confirmação do pagamento online e só pode ser impresso após ser pago.';
+            if ($request->header('X-Inertia')) {
+                return redirect()->back()->with('error', $blockedMsg);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => $blockedMsg,
+            ], 422);
+        }
+
         $target = (string) $request->input('target', 'both');
         if (! in_array($target, ['receipt', 'kitchen', 'both'], true)) {
             $target = 'both';
@@ -559,6 +571,18 @@ class OrderController extends Controller
         $previousStatus = (string) $order->status;
         $newStatus = $validated['status'];
 
+        if (
+            $previousStatus === Order::STATUS_AWAITING_PAYMENT
+            && ! in_array($newStatus, [Order::STATUS_CANCELLED, Order::STATUS_REJECTED], true)
+        ) {
+            $blockedMsg = 'Este pedido aguarda confirmação do pagamento online e só entra na cozinha após ser pago.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $blockedMsg], 422);
+            }
+
+            return redirect()->back()->with('error', $blockedMsg);
+        }
+
         $updates = ['status' => $newStatus];
         if ($newStatus === 'accepted' && ! $order->accepted_at) {
             $updates['accepted_at'] = now();
@@ -603,6 +627,15 @@ class OrderController extends Controller
 
     public function assignCourier(Request $request, Order $order): JsonResponse|RedirectResponse
     {
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            $blockedMsg = 'Este pedido aguarda confirmação do pagamento online e não pode ser despachado antes de ser pago.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $blockedMsg], 422);
+            }
+
+            return redirect()->back()->with('error', $blockedMsg);
+        }
+
         $validated = $request->validate([
             'courier_id' => ['required', 'uuid', 'exists:couriers,id'],
         ]);
@@ -660,6 +693,15 @@ class OrderController extends Controller
      */
     public function printBill(Request $request, Order $order): JsonResponse|RedirectResponse
     {
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            $blockedMsg = 'Este pedido aguarda confirmação do pagamento online e só pode ser impresso após ser pago.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $blockedMsg], 422);
+            }
+
+            return redirect()->back()->with('error', $blockedMsg);
+        }
+
         $validated = $request->validate([
             'discount_cents' => ['nullable', 'integer', 'min:0'],
         ]);

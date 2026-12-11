@@ -27,6 +27,10 @@ class KdsController extends Controller
 
     public function updateStatus(Order $order, $status)
     {
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            return redirect()->back()->with('error', 'Este pedido aguarda confirmação do pagamento online e só entra na cozinha após ser pago.');
+        }
+
         $this->updateKdsOrderStatusAction->execute($order, (string) $status);
 
         try {
@@ -46,6 +50,18 @@ class KdsController extends Controller
 
     public function reprint(Request $request, Order $order): JsonResponse|RedirectResponse
     {
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            $blockedMsg = 'Este pedido aguarda confirmação do pagamento online e só pode ser impresso após ser pago.';
+            if ($request->header('X-Inertia')) {
+                return redirect()->back()->with('error', $blockedMsg);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => $blockedMsg,
+            ], 422);
+        }
+
         $job = $this->printQueueService->enqueueKitchenTicket($order, force: true);
         $agentStatus = $this->printQueueService->getAgentStatus();
         $agentOnline = (bool) ($agentStatus['is_online'] ?? false);

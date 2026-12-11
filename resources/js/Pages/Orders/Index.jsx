@@ -43,7 +43,9 @@ const SOURCE_CHANNEL_LABELS = {
     pos: { label: 'PDV / Balcão', cls: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/25' },
     salon: { label: 'Salão / Mesa', cls: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/25' },
     instagram: { label: 'Instagram DM', cls: 'bg-pink-500/15 text-pink-600 dark:text-pink-400 border-pink-500/25' },
+    instagram_ai: { label: 'Instagram IA', cls: 'bg-pink-500/15 text-pink-600 dark:text-pink-400 border-pink-500/25' },
     facebook: { label: 'Messenger', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/25' },
+    facebook_ai: { label: 'Messenger IA', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/25' },
 };
 
 const KANBAN_COLUMNS = [
@@ -98,7 +100,7 @@ const KDS_COLUMNS = [
     {
         key: 'analysis',
         title: 'Pendentes (Cozinha)',
-        statuses: ['pending', 'awaiting_payment', 'paid_online'],
+        statuses: ['pending', 'paid_online'],
         headerClass: 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400',
         nextStatus: 'preparing',
         nextLabel: 'INICIAR',
@@ -188,8 +190,9 @@ function OrderDetailsModal({
         label: String(order.source_channel || 'Canal Próprio').toUpperCase(),
         cls: 'bg-surface-hover text-text-muted border-border-subtle',
     };
+    const isAwaitingPayment = order.status === 'awaiting_payment';
     const canDelete = !['cancelled', 'rejected'].includes(order.status);
-    const canReceivePayment = !order.is_paid && canDelete && order.status !== 'awaiting_payment';
+    const canReceivePayment = !order.is_paid && canDelete && !isAwaitingPayment;
 
     const allItems = Array.isArray(order.items) ? order.items : [];
     const beverages = allItems.filter((i) => Boolean(i.is_beverage));
@@ -215,7 +218,6 @@ function OrderDetailsModal({
 
     const nextStepMap = {
         pending: { status: 'preparing', label: 'Aceitar & Iniciar Preparo' },
-        awaiting_payment: { status: 'preparing', label: 'Iniciar Preparo' },
         paid_online: { status: 'preparing', label: 'Iniciar Preparo' },
         accepted: { status: 'preparing', label: 'Iniciar Preparo' },
         preparing: { status: 'ready', label: 'Marcar Pronto' },
@@ -272,22 +274,26 @@ function OrderDetailsModal({
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => onPrintOrder?.(order, 'receipt')}
-                            className="h-8 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                            <span className="material-symbols-outlined text-[15px]">print</span>
-                            Imprimir Cupom
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onPrintOrder?.(order, 'kitchen')}
-                            className="h-8 px-3 rounded-xl border border-border-subtle bg-surface hover:bg-surface-hover text-text-main text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                            <span className="material-symbols-outlined text-[15px]">skillet</span>
-                            Imprimir Cozinha
-                        </button>
+                        {!isAwaitingPayment && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => onPrintOrder?.(order, 'receipt')}
+                                    className="h-8 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <span className="material-symbols-outlined text-[15px]">print</span>
+                                    Imprimir Cupom
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => onPrintOrder?.(order, 'kitchen')}
+                                    className="h-8 px-3 rounded-xl border border-border-subtle bg-surface hover:bg-surface-hover text-text-main text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <span className="material-symbols-outlined text-[15px]">skillet</span>
+                                    Imprimir Cozinha
+                                </button>
+                            </>
+                        )}
                         <button
                             type="button"
                             onClick={onClose}
@@ -538,6 +544,12 @@ function OrderDetailsModal({
                 {/* Operational Footer */}
                 <div className="px-6 py-4 border-t border-border-subtle bg-surface-card flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2 flex-wrap">
+                        {isAwaitingPayment && (
+                            <span className="h-9 px-3.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-[16px]">hourglass_top</span>
+                                Aguardando pagamento online (entra na cozinha automaticamente ao pagar)
+                            </span>
+                        )}
                         {nextStep && (
                             <button
                                 type="button"
@@ -551,15 +563,17 @@ function OrderDetailsModal({
                                 {nextStep.label}
                             </button>
                         )}
-                        <button
-                            type="button"
-                            onClick={() => onPrintBill?.(order)}
-                            disabled={printingOrderId === order.id}
-                            className="h-9 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-sky-600 dark:text-sky-300 border border-sky-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                            <span className="material-symbols-outlined text-[16px]">print</span>
-                            {printingOrderId === order.id ? 'Enviando...' : 'Imprimir Conta (58mm)'}
-                        </button>
+                        {!isAwaitingPayment && (
+                            <button
+                                type="button"
+                                onClick={() => onPrintBill?.(order)}
+                                disabled={printingOrderId === order.id}
+                                className="h-9 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-sky-600 dark:text-sky-300 border border-sky-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">print</span>
+                                {printingOrderId === order.id ? 'Enviando...' : 'Imprimir Conta (58mm)'}
+                            </button>
+                        )}
                         {canReceivePayment && (
                             <button
                                 type="button"
@@ -732,6 +746,9 @@ export default function Index({
     useEffect(() => {
         const list = orders.data || [];
         const newOrdersToPrint = list.filter((order) => {
+            if (order.status === 'awaiting_payment') {
+                return false;
+            }
             const isPendingOrPreparing = order.status === 'pending' || order.status === 'preparing';
             const wasSignaled = pendingPrintIdsRef.current.has(order.id);
             const isUnknown = !knownOrderIdsRef.current.has(order.id);
@@ -1006,6 +1023,7 @@ export default function Index({
                                                 colOrders.map((order) => {
                                                     const previewItems = Array.isArray(order.items) ? order.items.slice(0, 3) : [];
                                                     const hasNotes = Boolean(order.notes) || (order.items || []).some((it) => Boolean(it.notes));
+                                                    const isAwaitingPayment = order.status === 'awaiting_payment';
 
                                                     return (
                                                         <div
@@ -1033,18 +1051,20 @@ export default function Index({
                                                                     )}
                                                                 </div>
                                                                 <div className="flex items-center gap-1">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            handlePrintOrder(order, viewMode === 'kds' ? 'kitchen' : 'both');
-                                                                        }}
-                                                                        className="w-7 h-7 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center cursor-pointer"
-                                                                        title="Imprimir Cupom / Comanda"
-                                                                        aria-label={`Imprimir pedido ${order.short_code}`}
-                                                                    >
-                                                                        <span className="material-symbols-outlined text-[15px]">print</span>
-                                                                    </button>
+                                                                    {!isAwaitingPayment && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                handlePrintOrder(order, viewMode === 'kds' ? 'kitchen' : 'both');
+                                                                            }}
+                                                                            className="w-7 h-7 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center cursor-pointer"
+                                                                            title="Imprimir Cupom / Comanda"
+                                                                            aria-label={`Imprimir pedido ${order.short_code}`}
+                                                                        >
+                                                                            <span className="material-symbols-outlined text-[15px]">print</span>
+                                                                        </button>
+                                                                    )}
                                                                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-hover text-text-muted font-medium">
                                                                         {order.ui_type_label || getOrderFulfillmentInfo(order).uiLabel}
                                                                     </span>
@@ -1079,8 +1099,14 @@ export default function Index({
                                                             <div className="flex items-center justify-between pt-2 border-t border-border-subtle gap-1.5">
                                                                 <div>
                                                                     <p className="text-xs font-bold text-text-main font-mono">{money(order.total_amount)}</p>
-                                                                    <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${order.is_paid ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
-                                                                        {order.is_paid ? 'Pago' : 'A Cobrar'}
+                                                                    <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
+                                                                        order.is_paid
+                                                                            ? 'bg-emerald-500/10 text-emerald-500'
+                                                                            : isAwaitingPayment
+                                                                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                                                                : 'bg-rose-500/10 text-rose-500'
+                                                                    }`}>
+                                                                        {order.is_paid ? 'Pago' : isAwaitingPayment ? 'Aguard. Pgto' : 'A Cobrar'}
                                                                     </span>
                                                                 </div>
 
@@ -1095,13 +1121,15 @@ export default function Index({
                                                                                 Recusar
                                                                             </button>
                                                                         )}
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleAdvanceStatus(order, col.nextStatus)}
-                                                                            className={`h-7 px-2.5 rounded-md text-[10px] font-semibold cursor-pointer ${col.nextBtnClass}`}
-                                                                        >
-                                                                            {col.nextLabel}
-                                                                        </button>
+                                                                        {!isAwaitingPayment && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleAdvanceStatus(order, col.nextStatus)}
+                                                                                className={`h-7 px-2.5 rounded-md text-[10px] font-semibold cursor-pointer ${col.nextBtnClass}`}
+                                                                            >
+                                                                                {col.nextLabel}
+                                                                            </button>
+                                                                        )}
                                                                     </div>
                                                                 )}
                                                             </div>

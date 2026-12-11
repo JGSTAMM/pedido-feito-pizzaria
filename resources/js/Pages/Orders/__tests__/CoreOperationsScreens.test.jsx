@@ -292,4 +292,57 @@ describe('Core Operational Screens Smoke Suite (Dashboard, Orders, KDS, CashRegi
         fireEvent.click(screen.getByText(/#6JUQH/i));
         expect(screen.getByRole('button', { name: /Receber Pagamento/i })).toBeInTheDocument();
     });
+
+    it('hides awaiting_payment orders from KDS and blocks kitchen prep/printing until paid online', () => {
+        const unpaidOnlineOrder = {
+            id: 'ord-wa-unpaid',
+            short_code: 'WA001',
+            customer_name: 'Cliente PIX Pendente',
+            type: 'delivery',
+            source_channel: 'whatsapp_ai',
+            status: 'awaiting_payment',
+            is_paid: false,
+            is_current_shift: true,
+            total_amount: 55.0,
+            created_at: '11/12/2026 20:00',
+            created_at_iso: '2026-12-11T23:00:00Z',
+            items: [{ id: 1, name: 'Pizza Mussarela', quantity: 1, price: 55.0, total_price: 55.0 }],
+        };
+
+        const { unmount } = render(
+            <OrdersIndex
+                orders={{ data: [unpaidOnlineOrder], links: [], total: 1 }}
+                stats={{ pending_count: 0, preparing_count: 0, ready_count: 0 }}
+                couriers={[]}
+                initialViewMode="kds"
+            />
+        );
+
+        // Completely hidden in KDS (Cozinha)
+        expect(screen.queryByText(/#WA001/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Cliente PIX Pendente/i)).not.toBeInTheDocument();
+        unmount();
+
+        // Visible in Gestor de Pedidos (Kanban) with Aguard. Pgto badge, no Aceitar or print button
+        render(
+            <OrdersIndex
+                orders={{ data: [unpaidOnlineOrder], links: [], total: 1 }}
+                stats={{ pending_count: 0, preparing_count: 0, ready_count: 0 }}
+                couriers={[]}
+                initialViewMode="kanban"
+            />
+        );
+
+        expect(screen.getByText(/#WA001/i)).toBeInTheDocument();
+        expect(screen.getByText(/Aguard\. Pgto/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Aceitar$/i })).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(/Imprimir pedido WA001/i)).not.toBeInTheDocument();
+
+        // Opening modal shows waiting notice and hides prep/print buttons
+        fireEvent.click(screen.getByText(/#WA001/i));
+        expect(screen.getByText(/Aguardando pagamento online/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Iniciar Preparo/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Imprimir Cupom/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Imprimir Cozinha/i })).not.toBeInTheDocument();
+    });
 });
