@@ -103,6 +103,8 @@ Route::middleware(['auth'])->group(function () {
     });
 
     Route::middleware(['role:admin,supervisor,cashier,caixa', 'subscription.active'])->group(function () {
+        Route::get('/nav-previews/{section}', [\App\Http\Controllers\NavigationPreviewController::class, 'show'])
+            ->name('nav.preview');
         Route::get('/dashboard', [DashboardController::class, 'index']);
         Route::get('/pos', [PosController::class, 'index']);
         Route::post('/pos/order', [PosController::class, 'store']);

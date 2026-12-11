@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
+import axios from 'axios';
 import useI18n from '@/hooks/useI18n';
 import ThemeToggle from '@/Components/ThemeToggle';
 import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 import AgentAvatar from '@/Components/Brand/AgentAvatar';
+import NavMasterPanel from '@/Components/Layout/NavMasterPanel';
 
 const EMPTY_GROUPS = {
     financial: false,
@@ -32,6 +34,11 @@ export default function AppLayout({ children, topBar = null }) {
     });
 
     const [openGroups, setOpenGroups] = useState(EMPTY_GROUPS);
+    const [activeMasterPanelKey, setActiveMasterPanelKey] = useState(null);
+    const [masterPreviewCache, setMasterPreviewCache] = useState({});
+    const [loadingMasterKey, setLoadingMasterKey] = useState(null);
+    const masterSectionsMapRef = useRef({});
+    const masterPreviewFetchedAtRef = useRef({});
 
     const storeSetting = props.storeSetting || {};
     const isStoreOpen = storeSetting.is_open ?? true;
@@ -70,15 +77,41 @@ export default function AppLayout({ children, topBar = null }) {
         }
     };
 
-    // Single-accordion toggle: opening one group closes any other open group
+    const fetchMasterPreview = useCallback(async (key) => {
+        const lastFetched = masterPreviewFetchedAtRef.current[key] || 0;
+        if (Date.now() - lastFetched < 25000 && masterPreviewCache[key]) {
+            return;
+        }
+        setLoadingMasterKey(key);
+        try {
+            const res = await axios.get(`/nav-previews/${key}`);
+            if (res?.data) {
+                masterPreviewFetchedAtRef.current[key] = Date.now();
+                setMasterPreviewCache((prev) => ({ ...prev, [key]: res.data }));
+            }
+        } catch {
+            // Keep static sub-options visible even if preview fetch fails
+        } finally {
+            setLoadingMasterKey((current) => (current === key ? null : current));
+        }
+    }, [masterPreviewCache]);
+
+    // Single-accordion toggle + docked side master hub panel with live previews
     const toggleGroup = (key) => {
-        setOpenGroups((prev) => ({
-            ...EMPTY_GROUPS,
-            [key]: !prev[key],
-        }));
+        setActiveMasterPanelKey((prevPanel) => {
+            const willOpen = prevPanel !== key;
+            if (willOpen) {
+                setOpenGroups({ ...EMPTY_GROUPS, [key]: true });
+                fetchMasterPreview(key);
+                return key;
+            }
+            setOpenGroups((prevGroups) => ({ ...EMPTY_GROUPS, [key]: !prevGroups[key] }));
+            return null;
+        });
     };
 
     useEffect(() => {
+        setActiveMasterPanelKey(null);
         const path = url.split('?')[0];
         const query = url.split('?')[1] || '';
 
@@ -160,39 +193,53 @@ export default function AppLayout({ children, topBar = null }) {
             active ? 'text-purple-400 font-bold bg-purple-500/10' : 'text-text-muted hover:text-white'
         }`;
 
-    const renderGroupSection = (key, icon, label, isActive, links) => (
-        <div key={key}>
-            <button
-                type="button"
-                onClick={() => toggleGroup(key)}
-                title={collapsed ? label : undefined}
-                className={`w-full flex items-center justify-between px-2 h-7 rounded-lg text-[11.5px] transition-colors cursor-pointer ${
-                    isActive
-                        ? 'text-white font-semibold bg-purple-500/10'
-                        : 'text-text-muted hover:bg-surface-hover hover:text-white font-medium'
-                }`}
-            >
-                <span className="flex items-center gap-2 min-w-0">
-                    <span className="material-symbols-outlined text-[16px] shrink-0 text-text-muted">{icon}</span>
-                    {!collapsed && <span className="truncate">{label}</span>}
-                </span>
-                {!collapsed && (
-                    <span className="material-symbols-outlined text-[14px] text-text-muted shrink-0">
-                        {openGroups[key] ? 'expand_less' : 'expand_more'}
+    const renderGroupSection = (key, icon, label, isActive, links) => {
+        masterSectionsMapRef.current[key] = { key, icon, label, isActive, links };
+        const isPanelOpen = activeMasterPanelKey === key;
+
+        return (
+            <div key={key}>
+                <button
+                    type="button"
+                    onClick={() => toggleGroup(key)}
+                    title={collapsed ? label : undefined}
+                    aria-expanded={isPanelOpen || openGroups[key]}
+                    aria-haspopup="dialog"
+                    className={`w-full flex items-center justify-between px-2 h-7 rounded-lg text-[11.5px] transition-colors cursor-pointer ${
+                        isPanelOpen
+                            ? 'text-white font-semibold bg-purple-600/20 ring-1 ring-purple-500/40'
+                            : isActive
+                                ? 'text-white font-semibold bg-purple-500/10'
+                                : 'text-text-muted hover:bg-surface-hover hover:text-white font-medium'
+                    }`}
+                >
+                    <span className="flex items-center gap-2 min-w-0">
+                        <span className={`material-symbols-outlined text-[16px] shrink-0 ${isPanelOpen ? 'text-purple-400' : 'text-text-muted'}`}>{icon}</span>
+                        {!collapsed && <span className="truncate">{label}</span>}
                     </span>
+                    {!collapsed && (
+                        <span className="material-symbols-outlined text-[14px] text-text-muted shrink-0">
+                            {isPanelOpen ? 'chevron_right' : (openGroups[key] ? 'expand_less' : 'expand_more')}
+                        </span>
+                    )}
+                </button>
+                {openGroups[key] && !collapsed && (
+                    <div className="ml-5 pl-2 border-l border-border-subtle my-0.5 space-y-0.5">
+                        {links.map((item) => (
+                            <Link
+                                key={item.href}
+                                href={item.href}
+                                onClick={() => setActiveMasterPanelKey(null)}
+                                className={subItemClass(item.active)}
+                            >
+                                {item.label}
+                            </Link>
+                        ))}
+                    </div>
                 )}
-            </button>
-            {openGroups[key] && !collapsed && (
-                <div className="ml-5 pl-2 border-l border-border-subtle my-0.5 space-y-0.5">
-                    {links.map((item) => (
-                        <Link key={item.href} href={item.href} className={subItemClass(item.active)}>
-                            {item.label}
-                        </Link>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
+            </div>
+        );
+    };
 
     return (
         <div className="pf-app-shell bg-background-dark text-white h-screen flex overflow-hidden selection:bg-purple-600 selection:text-white">
@@ -745,6 +792,15 @@ export default function AppLayout({ children, topBar = null }) {
                     )}
                 </div>
             </nav>
+
+            <NavMasterPanel
+                section={activeMasterPanelKey ? masterSectionsMapRef.current[activeMasterPanelKey] : null}
+                collapsed={collapsed}
+                isHqMode={isSaasHqMode}
+                preview={activeMasterPanelKey ? masterPreviewCache[activeMasterPanelKey] : null}
+                loading={loadingMasterKey === activeMasterPanelKey}
+                onClose={() => setActiveMasterPanelKey(null)}
+            />
 
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col h-full min-w-0 bg-background-dark relative">
