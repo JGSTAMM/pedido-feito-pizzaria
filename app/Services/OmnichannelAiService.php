@@ -985,9 +985,14 @@ class OmnichannelAiService
                 ."Você já pode conferir nosso cardápio aqui: {$catalog['menu_url']}";
         }
 
-        return "Olá {$conversation->customer_name}! Sou a {$agentName} da *{$storeName}* 🍕💜\n\n"
-            ."Posso anotar seu pedido por aqui mesmo! Me diga o *tamanho e os sabores da pizza* ou o produto que você deseja (ex.: *\"1 grande metade calabresa metade 4 queijos\"*).\n\n"
-            ."Se preferir ver fotos e sabores: {$catalog['menu_url']}";
+        $greetingName = $this->isSuspiciousCustomerName($conversation->customer_name)
+            ? ''
+            : ' '.$conversation->customer_name;
+
+        return "Olá{$greetingName}! Bem-vindo(a) à *{$storeName}* 🍕💜\n\n"
+            ."Aqui está o nosso *Cardápio Digital* — você pode fazer seu pedido sozinho(a) por lá ou montar direto aqui comigo no WhatsApp:\n"
+            ."{$catalog['menu_url']}\n\n"
+            .'Se preferir pedir por aqui, é só me dizer o *tamanho e os sabores*!';
     }
 
     /**
@@ -1914,11 +1919,16 @@ class OmnichannelAiService
 
             $cartJson = json_encode($draftCart, JSON_UNESCAPED_UNICODE);
             $exactTotalBrl = number_format((float) ($draftCart['total'] ?? 0), 2, ',', '.');
+            $menuUrl = (string) ($catalog['menu_url'] ?? 'https://www.pedidofeito.tech/menu');
+            $isFirstBotTurn = $conversation->messages()->where('sender', 'bot')->count() === 0;
+            $isGreetingMsg = (bool) preg_match('/^(oi|ola|olá|bom dia|boa tarde|boa noite|opa|eai|e ai|tudo bem|hello|hi)\b/iu', trim($userMessage));
+            $mustIncludeMenuLink = empty($draftCart['items']) && ($isFirstBotTurn || $isGreetingMsg);
             $needsCustomerName = $this->isSuspiciousCustomerName($conversation->customer_name);
             $nameStatus = $needsCustomerName
                 ? 'INVÁLIDO/AUSENTE (perfil com código, emoji ou genérico — PEÇA O NOME REAL DO CLIENTE antes de finalizar!)'
                 : ($conversation->customer_name ?: 'não informado');
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
+                ."LINK DO CARDÁPIO DIGITAL DA LOJA: {$menuUrl}\n"
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
                 ."CARRINHO ATUAL (ÚNICA FONTE DA VERDADE — total exato: R$ {$exactTotalBrl}): {$cartJson}\n"
                 ."NOME DO CLIENTE: {$nameStatus}\n"
@@ -1929,7 +1939,8 @@ class OmnichannelAiService
                 ."3. NUNCA recuse nenhum item ou sabor que esteja listado no CATÁLOGO REAL DA LOJA, mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'.\n"
                 ."4. NUNCA diga 'pedido confirmado' ou 'já vai para a cozinha' — somente o sistema confirma o pedido depois que o cliente responde SIM ou CONFIRMAR PEDIDO com itens no carrinho.\n"
                 ."5. Formatação WhatsApp: use negrito com UM asterisco (*texto*), NUNCA dois (**texto**).\n"
-                .'6. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
+                ."6. Na primeira saudação ou quando o cliente disser 'oi/olá/boa noite' com carrinho vazio, SEMPRE envie o link {$menuUrl} avisando: 'Aqui está nosso Cardápio Digital — você pode pedir sozinho(a) por lá ou montar direto aqui no WhatsApp!'\n"
+                .'7. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(
                 systemPrompt: $systemPrompt,
@@ -1943,7 +1954,13 @@ class OmnichannelAiService
             }
 
             // Convert Markdown **bold** to native WhatsApp *bold*
-            return (string) preg_replace('/\*\*(.+?)\*\*/s', '*$1*', trim((string) $res['text']));
+            $reply = (string) preg_replace('/\*\*(.+?)\*\*/s', '*$1*', trim((string) $res['text']));
+
+            if ($mustIncludeMenuLink && $menuUrl !== '' && ! str_contains($reply, $menuUrl)) {
+                $reply .= "\n\n📲 Aqui está o nosso *Cardápio Digital* — você pode pedir sozinho(a) por lá ou direto aqui no WhatsApp:\n{$menuUrl}";
+            }
+
+            return $reply;
         } catch (\Throwable) {
             return null;
         }
