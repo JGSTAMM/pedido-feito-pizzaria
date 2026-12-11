@@ -357,13 +357,19 @@ class OmnichannelAiService
         $awaiting = $cart['awaiting'] ?? null;
         $actionNote = null;
 
-        // 1. Clear cart / remove last item commands
-        if (preg_match('/\b(limpar carrinho|cancelar pedido|zerar|recomecar|comecar de novo)\b/', $norm)) {
+        // 1. Clear cart / start fresh order commands
+        if (preg_match('/\b(limpar carrinho|cancelar pedido|zerar|recomecar|comecar de novo|pedido diferente|novo pedido|nao quero o pedido antigo|esqueca o pedido|esquecer pedido|trocar o pedido|trocar pedido|mudar o pedido)\b/', $norm)) {
             $cart['items'] = [];
+            $cart['subtotal'] = 0.0;
+            $cart['delivery_fee'] = 0.0;
+            $cart['total'] = 0.0;
             $cart['coupon_code'] = null;
             $cart['discount'] = 0.0;
             $cart['pending_pizza'] = null;
             $cart['awaiting'] = null;
+            $cart['delivery_type_chosen'] = false;
+            $cart['payment_method_chosen'] = false;
+            $cart['cart_reset_at'] = now()->toIso8601String();
             $actionNote = 'cart_cleared';
         } elseif (preg_match('/\b(remover|tirar|excluir)\s+(ultimo|item|pizza|bebida)\b/', $norm) && ! empty($cart['items'])) {
             array_pop($cart['items']);
@@ -1780,24 +1786,39 @@ class OmnichannelAiService
     ): ?string {
         try {
             $catalogPrompt = $this->catalog()->formatLlmCatalogPrompt($catalog);
-            $recentHistory = $conversation->messages()
-                ->latest('created_at')
-                ->limit(12)
+            $draftCart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
+            $resetAt = ! empty($draftCart['cart_reset_at']) ? (string) $draftCart['cart_reset_at'] : null;
+
+            $historyQuery = $conversation->messages()->latest('created_at')->limit(6);
+            if ($resetAt !== null) {
+                try {
+                    $historyQuery->where('created_at', '>=', \Carbon\Carbon::parse($resetAt));
+                } catch (\Throwable) {
+                    // Ignore malformed timestamp
+                }
+            }
+
+            $recentHistory = $historyQuery
                 ->get()
                 ->reverse()
                 ->map(fn (AiMessage $m) => ($m->sender === 'client' ? 'Cliente' : $agentName).': '.$m->content)
                 ->implode("\n");
 
-            $cartJson = json_encode($conversation->draft_cart ?? [], JSON_UNESCAPED_UNICODE);
+            $cartJson = json_encode($draftCart, JSON_UNESCAPED_UNICODE);
+            $exactTotalBrl = number_format((float) ($draftCart['total'] ?? 0), 2, ',', '.');
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
-                ."CARRINHO ATUAL (já calculado pelo sistema com preços reais): {$cartJson}\n"
+                ."CARRINHO ATUAL (ÚNICA FONTE DA VERDADE — total exato: R$ {$exactTotalBrl}): {$cartJson}\n"
                 .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado').' | TIPO: '.($conversation->delivery_type ?: 'não definido').' | PAGAMENTO: '.($conversation->payment_method ?: 'não definido')."\n"
-                .'REGRAS: Nunca invente preços fora do catálogo. Conduza de forma simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
+                ."REGRAS OBRIGATÓRIAS:\n"
+                ."1. O CARRINHO ATUAL acima é a ÚNICA fonte da verdade. NUNCA mencione sabores, itens ou valores de pedidos antigos do histórico que NÃO estejam em CARRINHO ATUAL.items.\n"
+                ."2. Ao informar o valor total, use SEMPRE exatamente R$ {$exactTotalBrl} (nunca some valores antigos).\n"
+                ."3. NUNCA recuse nenhum item ou sabor que esteja listado no CATÁLOGO REAL DA LOJA, mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'.\n"
+                .'4. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(
                 systemPrompt: $systemPrompt,
-                userMessage: "Histórico:\n{$recentHistory}\n\nÚltima mensagem do cliente: {$userMessage}",
+                userMessage: "Histórico recente:\n{$recentHistory}\n\nÚltima mensagem do cliente: {$userMessage}",
                 settings: $settings,
                 maxTokens: 280
             );
