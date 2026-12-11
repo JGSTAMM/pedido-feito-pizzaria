@@ -245,6 +245,11 @@ export default function AppLayout({ children, topBar = null }) {
         <div className="pf-app-shell bg-background-dark text-white h-screen flex overflow-hidden selection:bg-purple-600 selection:text-white">
             {/* Compact Brendi-style Sidebar (Zero-scroll day-to-day fit) */}
             <nav
+                onClickCapture={(e) => {
+                    if (e.target.closest('a[href]')) {
+                        setActiveMasterPanelKey(null);
+                    }
+                }}
                 className={`${collapsed ? 'w-[62px]' : 'w-[224px]'} flex-shrink-0 flex flex-col bg-surface border-r border-border-subtle h-full transition-all duration-200 select-none z-20`}
             >
                 {/* Top Header (~128px) */}
@@ -793,15 +798,6 @@ export default function AppLayout({ children, topBar = null }) {
                 </div>
             </nav>
 
-            <NavMasterPanel
-                section={activeMasterPanelKey ? masterSectionsMapRef.current[activeMasterPanelKey] : null}
-                collapsed={collapsed}
-                isHqMode={isSaasHqMode}
-                preview={activeMasterPanelKey ? masterPreviewCache[activeMasterPanelKey] : null}
-                loading={loadingMasterKey === activeMasterPanelKey}
-                onClose={() => setActiveMasterPanelKey(null)}
-            />
-
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col h-full min-w-0 bg-background-dark relative">
                 {globalFlash && (
@@ -920,7 +916,14 @@ export default function AppLayout({ children, topBar = null }) {
                         </div>
                     </div>
                 ) : (
-                    <div className="h-12 px-5 border-b border-border-subtle bg-surface flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+                    <div
+                        onClickCapture={(e) => {
+                            if (e.target.closest('a[href]')) {
+                                setActiveMasterPanelKey(null);
+                            }
+                        }}
+                        className="h-12 px-5 border-b border-border-subtle bg-surface flex items-center justify-between gap-3 shrink-0 overflow-hidden"
+                    >
                         <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden no-scrollbar shrink min-w-0 py-1">
                             <Link
                                 href="/dashboard"
@@ -1011,7 +1014,17 @@ export default function AppLayout({ children, topBar = null }) {
 
                 {/* Page View Slot */}
                 <div className="flex-1 flex flex-col min-h-0 overflow-y-auto min-w-0 bg-background-dark">
-                    {children}
+                    {activeMasterPanelKey && masterSectionsMapRef.current[activeMasterPanelKey] ? (
+                        <NavMasterPanel
+                            section={masterSectionsMapRef.current[activeMasterPanelKey]}
+                            isHqMode={isSaasHqMode}
+                            preview={masterPreviewCache[activeMasterPanelKey] || null}
+                            loading={loadingMasterKey === activeMasterPanelKey}
+                            onClose={() => setActiveMasterPanelKey(null)}
+                        />
+                    ) : (
+                        children
+                    )}
                 </div>
             </main>
 

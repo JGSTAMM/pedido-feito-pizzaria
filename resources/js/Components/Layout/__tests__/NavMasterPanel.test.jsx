@@ -29,20 +29,21 @@ vi.mock('@inertiajs/react', () => ({
     }),
 }));
 
-describe('Sidebar Master Panel (NavMasterPanel)', () => {
+describe('Center Workspace Master Hub (NavMasterPanel)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('opens the docked side panel with sub-options and live preview data when clicking Atendimento', async () => {
+    it('renders the master hub in the center screen with 4 KPI cards, sub-option cards, and live preview when clicking Atendimento', async () => {
         axios.get.mockResolvedValueOnce({
             data: {
                 section: 'attendance',
                 status_pill: { label: 'IA Maya Online', tone: 'emerald' },
                 kpis: [
-                    { label: 'Conversas Hoje', value: '14', tone: 'purple' },
-                    { label: 'Carrinhos Pendentes', value: '3', tone: 'amber' },
-                    { label: 'Contatos Opt-in', value: '82', tone: 'emerald' },
+                    { label: 'Conversas Hoje', value: '14', tone: 'emerald', icon: 'chat' },
+                    { label: 'Carrinhos Pendentes', value: '3', tone: 'amber', icon: 'shopping_cart_checkout' },
+                    { label: 'Contatos Opt-in', value: '82', tone: 'purple', icon: 'contacts' },
+                    { label: 'Bloqueados', value: '0', tone: 'slate', icon: 'block' },
                 ],
                 items: {
                     '/attendance?tab=configuracoes': { badge: 'Maya ativa', tone: 'emerald' },
@@ -59,15 +60,18 @@ describe('Sidebar Master Panel (NavMasterPanel)', () => {
 
         render(
             <AppLayout>
-                <div>Conteúdo principal</div>
+                <div>Conteúdo principal anterior</div>
             </AppLayout>
         );
 
+        expect(screen.getByText(/Conteúdo principal anterior/i)).toBeInTheDocument();
+
         fireEvent.click(screen.getByRole('button', { name: /Atendimento/i }));
 
-        const dialog = screen.getByRole('dialog', { name: /Painel Atendimento/i });
-        expect(dialog).toBeInTheDocument();
-        expect(screen.getByText(/Maya IA, saudação e regras de pedido/i)).toBeInTheDocument();
+        // Center area now renders the Master Hub instead of the previous page
+        expect(screen.getByRole('region', { name: /Painel Atendimento/i })).toBeInTheDocument();
+        expect(screen.queryByText(/Conteúdo principal anterior/i)).not.toBeInTheDocument();
+        expect(screen.getByText(/Maya IA, saudação e regras/i)).toBeInTheDocument();
 
         await waitFor(() => {
             expect(axios.get).toHaveBeenCalledWith('/nav-previews/attendance');
@@ -76,18 +80,19 @@ describe('Sidebar Master Panel (NavMasterPanel)', () => {
             expect(screen.getByText(/Carlos Silva/i)).toBeInTheDocument();
         });
 
-        // Clicking Escape closes the side panel
+        // Clicking Escape returns to the previous center screen
         fireEvent.keyDown(window, { key: 'Escape' });
-        expect(screen.queryByRole('dialog', { name: /Painel Atendimento/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: /Painel Atendimento/i })).not.toBeInTheDocument();
+        expect(screen.getByText(/Conteúdo principal anterior/i)).toBeInTheDocument();
     });
 
-    it('switches smoothly between master panels (Relatórios -> Administrar loja)', async () => {
+    it('switches smoothly between master hubs in the center workspace (Relatórios -> Administrar loja)', async () => {
         axios.get
             .mockResolvedValueOnce({
                 data: {
                     section: 'reports',
                     status_pill: { label: '12 pedidos hoje', tone: 'emerald' },
-                    kpis: [{ label: 'Vendas Hoje', value: 'R$ 950,00', tone: 'emerald' }],
+                    kpis: [{ label: 'Receita Hoje', value: 'R$ 950,00', tone: 'emerald', icon: 'payments' }],
                     items: {},
                     highlight: { title: 'Últimas avaliações de clientes', rows: [] },
                 },
@@ -96,7 +101,7 @@ describe('Sidebar Master Panel (NavMasterPanel)', () => {
                 data: {
                     section: 'admin',
                     status_pill: { label: 'Loja Aberta', tone: 'emerald' },
-                    kpis: [{ label: 'Conexões', value: '3/4', tone: 'emerald' }],
+                    kpis: [{ label: 'Conexões Ativas', value: '3/4', tone: 'emerald', icon: 'hub' }],
                     items: {},
                     highlight: { title: 'Resumo das conexões da loja', rows: [] },
                 },
@@ -109,11 +114,11 @@ describe('Sidebar Master Panel (NavMasterPanel)', () => {
         );
 
         fireEvent.click(screen.getByRole('button', { name: /Relatórios/i }));
-        expect(screen.getByRole('dialog', { name: /Painel Relatórios/i })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: /Painel Relatórios/i })).toBeInTheDocument();
         await waitFor(() => expect(screen.getByText('R$ 950,00')).toBeInTheDocument());
 
         fireEvent.click(screen.getByRole('button', { name: /Administrar loja/i }));
-        expect(screen.getByRole('dialog', { name: /Painel Administrar loja/i })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: /Painel Administrar loja/i })).toBeInTheDocument();
         await waitFor(() => expect(screen.getByText('3/4')).toBeInTheDocument());
     });
 });

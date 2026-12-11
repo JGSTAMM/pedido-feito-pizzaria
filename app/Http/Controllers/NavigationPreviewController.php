@@ -133,9 +133,10 @@ class NavigationPreviewController extends Controller
                     'tone' => $waConnected ? 'emerald' : 'amber',
                 ],
                 'kpis' => [
-                    ['label' => 'Conversas Hoje', 'value' => (string) $conversationsToday, 'tone' => 'purple'],
-                    ['label' => 'Total Conversas', 'value' => (string) $totalConversations, 'tone' => 'sky'],
-                    ['label' => 'Canais Ativos', 'value' => "{$channelsConnected}/2", 'tone' => $channelsConnected > 0 ? 'emerald' : 'amber'],
+                    ['label' => 'Conversas Hoje', 'value' => (string) $conversationsToday, 'tone' => 'purple', 'icon' => 'forum'],
+                    ['label' => 'Total Conversas', 'value' => (string) $totalConversations, 'tone' => 'slate', 'icon' => 'chat'],
+                    ['label' => 'Canais Ativos', 'value' => "{$channelsConnected}/2", 'tone' => $channelsConnected > 0 ? 'emerald' : 'amber', 'icon' => 'hub'],
+                    ['label' => 'Status IA', 'value' => $aiEnabled ? 'Ativa' : 'Pausada', 'tone' => $aiEnabled ? 'emerald' : 'amber', 'icon' => 'smart_toy'],
                 ],
                 'items' => [
                     '/ai-agents?tab=whatsapp' => [
@@ -172,9 +173,10 @@ class NavigationPreviewController extends Controller
                 'tone' => $waConnected && $aiEnabled ? 'emerald' : 'amber',
             ],
             'kpis' => [
-                ['label' => 'Conversas Hoje', 'value' => (string) $conversationsToday, 'tone' => 'purple'],
-                ['label' => 'Carrinhos Pendentes', 'value' => (string) $pendingCarts, 'tone' => $pendingCarts > 0 ? 'amber' : 'slate'],
-                ['label' => 'Contatos Opt-in', 'value' => (string) $optInCount, 'tone' => 'emerald'],
+                ['label' => 'Conversas Hoje', 'value' => (string) $conversationsToday, 'tone' => 'emerald', 'icon' => 'chat'],
+                ['label' => 'Carrinhos Pendentes', 'value' => (string) $pendingCarts, 'tone' => $pendingCarts > 0 ? 'amber' : 'slate', 'icon' => 'shopping_cart_checkout'],
+                ['label' => 'Contatos Opt-in', 'value' => (string) $optInCount, 'tone' => 'purple', 'icon' => 'contacts'],
+                ['label' => 'Bloqueados', 'value' => (string) $blockedCount, 'tone' => $blockedCount > 0 ? 'rose' : 'slate', 'icon' => 'block'],
             ],
             'items' => [
                 '/attendance?tab=configuracoes' => [
@@ -259,9 +261,10 @@ class NavigationPreviewController extends Controller
                 'tone' => $openRegister ? 'emerald' : 'amber',
             ],
             'kpis' => [
-                ['label' => 'Recebido Hoje', 'value' => $this->formatBrl($revenueToday), 'tone' => 'emerald'],
-                ['label' => 'Despesas (Mês)', 'value' => $this->formatBrl($monthExpenses), 'tone' => 'rose'],
-                ['label' => 'Contas Pendentes', 'value' => (string) $unpaidExpensesCount, 'tone' => $unpaidExpensesCount > 0 ? 'amber' : 'slate'],
+                ['label' => 'Recebido Hoje', 'value' => $this->formatBrl($revenueToday), 'tone' => 'emerald', 'icon' => 'payments'],
+                ['label' => 'Despesas (Mês)', 'value' => $this->formatBrl($monthExpenses), 'tone' => 'rose', 'icon' => 'receipt_long'],
+                ['label' => 'Contas Pendentes', 'value' => (string) $unpaidExpensesCount, 'tone' => $unpaidExpensesCount > 0 ? 'amber' : 'slate', 'icon' => 'pending_actions'],
+                ['label' => 'Caixa Atual', 'value' => $openRegister ? 'Aberto' : 'Fechado', 'tone' => $openRegister ? 'purple' : 'amber', 'icon' => 'point_of_sale'],
             ],
             'items' => [
                 '/cash-register' => [
@@ -321,9 +324,10 @@ class NavigationPreviewController extends Controller
                 'tone' => 'purple',
             ],
             'kpis' => [
-                ['label' => 'Produtos Ativos', 'value' => (string) $activeProducts, 'tone' => 'purple'],
-                ['label' => 'Sabores de Pizza', 'value' => (string) $flavorsCount, 'tone' => 'emerald'],
-                ['label' => 'Pausados / Sem Est.', 'value' => (string) $pausedOrOutCount, 'tone' => $pausedOrOutCount > 0 ? 'amber' : 'slate'],
+                ['label' => 'Produtos Ativos', 'value' => (string) $activeProducts, 'tone' => 'purple', 'icon' => 'inventory_2'],
+                ['label' => 'Sabores de Pizza', 'value' => (string) $flavorsCount, 'tone' => 'emerald', 'icon' => 'local_pizza'],
+                ['label' => 'Pausados / Sem Est.', 'value' => (string) $pausedOrOutCount, 'tone' => $pausedOrOutCount > 0 ? 'amber' : 'slate', 'icon' => 'warning'],
+                ['label' => 'Insumos & Grupos', 'value' => (string) ($ingredientsCount + $complementsCount), 'tone' => 'slate', 'icon' => 'kitchen'],
             ],
             'items' => [
                 '/products' => ['badge' => "{$activeProducts} ativos", 'tone' => 'purple'],
@@ -385,9 +389,10 @@ class NavigationPreviewController extends Controller
                 'tone' => $ordersToday > 0 ? 'emerald' : 'slate',
             ],
             'kpis' => [
-                ['label' => 'Vendas Hoje', 'value' => $this->formatBrl($revenueToday), 'tone' => 'emerald'],
-                ['label' => 'Ticket Médio', 'value' => $this->formatBrl($avgTicket), 'tone' => 'purple'],
-                ['label' => 'Nota Média', 'value' => $avgRating > 0 ? number_format($avgRating, 1, ',', '.').' ★' : '—', 'tone' => 'amber'],
+                ['label' => 'Receita Hoje', 'value' => $this->formatBrl($revenueToday), 'tone' => 'emerald', 'icon' => 'payments'],
+                ['label' => 'Pedidos Hoje', 'value' => (string) $ordersToday, 'tone' => 'slate', 'icon' => 'receipt_long'],
+                ['label' => 'Ticket Médio', 'value' => $this->formatBrl($avgTicket), 'tone' => 'purple', 'icon' => 'trending_up'],
+                ['label' => 'Nota Média', 'value' => $avgRating > 0 ? number_format($avgRating, 1, ',', '.').' ★' : '—', 'tone' => 'amber', 'icon' => 'star'],
             ],
             'items' => [
                 '/dashboard' => ['badge' => "{$ordersToday} hoje", 'tone' => 'purple'],
@@ -429,9 +434,10 @@ class NavigationPreviewController extends Controller
                 'section' => 'marketing',
                 'status_pill' => ['label' => "{$leadsTotal} leads no funil", 'tone' => 'purple'],
                 'kpis' => [
-                    ['label' => 'Leads Captados', 'value' => (string) $leadsTotal, 'tone' => 'purple'],
-                    ['label' => 'Campanhas WA', 'value' => (string) $campaignsCount, 'tone' => 'emerald'],
-                    ['label' => 'Anúncios Meta', 'value' => (string) $adsCount, 'tone' => 'sky'],
+                    ['label' => 'Leads Captados', 'value' => (string) $leadsTotal, 'tone' => 'purple', 'icon' => 'travel_explore'],
+                    ['label' => 'Campanhas WA', 'value' => (string) $campaignsCount, 'tone' => 'emerald', 'icon' => 'send'],
+                    ['label' => 'Anúncios Meta', 'value' => (string) $adsCount, 'tone' => 'slate', 'icon' => 'monitoring'],
+                    ['label' => 'Funil B2B', 'value' => 'Ativo', 'tone' => 'amber', 'icon' => 'rocket_launch'],
                 ],
                 'items' => [
                     '/marketing?tab=prospector' => ['badge' => "{$leadsTotal} leads", 'tone' => 'purple'],
@@ -482,9 +488,10 @@ class NavigationPreviewController extends Controller
                 'tone' => $activeCoupons > 0 ? 'emerald' : 'amber',
             ],
             'kpis' => [
-                ['label' => 'Cupons Ativos', 'value' => (string) $activeCoupons, 'tone' => 'emerald'],
-                ['label' => 'Clientes Inativos', 'value' => (string) $inactiveCustomers, 'tone' => $inactiveCustomers > 0 ? 'amber' : 'slate'],
-                ['label' => 'Cashback', 'value' => $cashbackEnabled ? number_format($cashbackPct, 0).'%' : 'OFF', 'tone' => $cashbackEnabled ? 'purple' : 'slate'],
+                ['label' => 'Cupons Ativos', 'value' => (string) $activeCoupons, 'tone' => 'emerald', 'icon' => 'confirmation_number'],
+                ['label' => 'Clientes Inativos', 'value' => (string) $inactiveCustomers, 'tone' => $inactiveCustomers > 0 ? 'amber' : 'slate', 'icon' => 'person_off'],
+                ['label' => 'Cashback', 'value' => $cashbackEnabled ? number_format($cashbackPct, 0).'%' : 'OFF', 'tone' => $cashbackEnabled ? 'purple' : 'slate', 'icon' => 'loyalty'],
+                ['label' => 'Campanhas & Ads', 'value' => (string) ($campaignsCount + $adsCount), 'tone' => 'slate', 'icon' => 'campaign'],
             ],
             'items' => [
                 '/marketing?tab=coupons' => ['badge' => "{$activeCoupons} ativos", 'tone' => 'emerald'],
@@ -543,9 +550,10 @@ class NavigationPreviewController extends Controller
                 'section' => 'admin',
                 'status_pill' => ['label' => "{$connectedCount}/4 integrações", 'tone' => $connectedCount >= 2 ? 'emerald' : 'amber'],
                 'kpis' => [
-                    ['label' => 'Conexões HQ', 'value' => "{$connectedCount}/4", 'tone' => 'purple'],
-                    ['label' => 'Lojas Clientes', 'value' => (string) $tenantsCount, 'tone' => 'emerald'],
-                    ['label' => 'Equipe HQ', 'value' => (string) $usersCount, 'tone' => 'sky'],
+                    ['label' => 'Conexões HQ', 'value' => "{$connectedCount}/4", 'tone' => 'purple', 'icon' => 'hub'],
+                    ['label' => 'Lojas Clientes', 'value' => (string) $tenantsCount, 'tone' => 'emerald', 'icon' => 'storefront'],
+                    ['label' => 'Equipe HQ', 'value' => (string) $usersCount, 'tone' => 'slate', 'icon' => 'manage_accounts'],
+                    ['label' => 'Impressora', 'value' => $printerOnline ? 'Online' : 'Offline', 'tone' => $printerOnline ? 'emerald' : 'amber', 'icon' => 'print'],
                 ],
                 'items' => [
                     '/settings?tab=conexoes' => ['badge' => "{$connectedCount}/4 ativas", 'tone' => $connectedCount >= 2 ? 'emerald' : 'amber'],
@@ -567,9 +575,10 @@ class NavigationPreviewController extends Controller
                 'tone' => ($settings?->is_open ?? true) ? 'emerald' : 'rose',
             ],
             'kpis' => [
-                ['label' => 'Conexões', 'value' => "{$connectedCount}/4", 'tone' => $connectedCount >= 2 ? 'emerald' : 'amber'],
-                ['label' => 'Impressora', 'value' => $printerOnline ? 'Online' : 'Offline', 'tone' => $printerOnline ? 'emerald' : 'amber'],
-                ['label' => 'Bairros / Motoboys', 'value' => "{$neighborhoodsCount} / {$couriersCount}", 'tone' => 'sky'],
+                ['label' => 'Conexões Ativas', 'value' => "{$connectedCount}/4", 'tone' => $connectedCount >= 2 ? 'emerald' : 'amber', 'icon' => 'hub'],
+                ['label' => 'Impressora', 'value' => $printerOnline ? 'Online' : 'Offline', 'tone' => $printerOnline ? 'emerald' : 'amber', 'icon' => 'print'],
+                ['label' => 'Bairros Atendidos', 'value' => (string) $neighborhoodsCount, 'tone' => 'slate', 'icon' => 'map'],
+                ['label' => 'Motoboys & Equipe', 'value' => "{$couriersCount} / {$usersCount}", 'tone' => 'purple', 'icon' => 'two_wheeler'],
             ],
             'items' => [
                 '/settings?tab=conexoes' => ['badge' => "{$connectedCount}/4 ativas", 'tone' => $connectedCount >= 2 ? 'emerald' : 'amber'],
