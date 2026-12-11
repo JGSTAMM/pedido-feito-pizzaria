@@ -3,6 +3,7 @@ import { router } from '@inertiajs/react';
 import axios from 'axios';
 import CustomNumberInput from '@/Components/CustomNumberInput';
 import CheckoutModal from './components/Checkout/CheckoutModal';
+import TransferTableModal from './components/TransferTableModal';
 import { norm } from '@/utils/normalize';
 import PizzaBuilderModal from '@/Pages/POS/PizzaBuilderModal';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
@@ -123,8 +124,10 @@ const WaiterCartItem = ({ item, updateQty, removeFromCart, formatCurrency, t }) 
 
 export default function TableOrderDrawer({
     table,
+    tables = [],
     isOpen,
     onClose,
+    onSelectTable = null,
     products = [],
     pizzaFlavors = [],
     pizzaSizes = [],
@@ -160,6 +163,8 @@ export default function TableOrderDrawer({
     // Dynamic PIX state and refs
     const [generatingPix, setGeneratingPix] = useState(false);
     const [pinDeleteTarget, setPinDeleteTarget] = useState(null);
+    const [showTransferModal, setShowTransferModal] = useState(false);
+    const [releasingEmpty, setReleasingEmpty] = useState(false);
     const [pixQrCode, setPixQrCode] = useState(null);
     const [pixQrCodeBase64, setPixQrCodeBase64] = useState(null);
     const [pixGatewayPaymentId, setPixGatewayPaymentId] = useState(null);
@@ -595,6 +600,27 @@ export default function TableOrderDrawer({
         });
     };
 
+    const handleReleaseEmptyTable = () => {
+        if (!table || releasingEmpty) return;
+        setReleasingEmpty(true);
+        setPageError('');
+        router.post(
+            `/floor/${table.id}/release`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: (page) => {
+                    if (page?.props?.flash?.error) {
+                        setPageError(page.props.flash.error);
+                        return;
+                    }
+                    onClose();
+                },
+                onFinish: () => setReleasingEmpty(false),
+            }
+        );
+    };
+
     // ── Reset on close ──
     const handleClose = () => {
         setCart([]);
@@ -607,6 +633,7 @@ export default function TableOrderDrawer({
         setPayments([]);
         setPaymentInputValue('');
         setPageError('');
+        setShowTransferModal(false);
         stopPixTracking();
         // Reset tab based on table status when reopening
         setActiveTab(table?.status === 'occupied' ? 'account' : 'add_items');
@@ -650,6 +677,17 @@ export default function TableOrderDrawer({
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
+                        {isOccupied && tables.length > 1 && (
+                            <button
+                                type="button"
+                                onClick={() => setShowTransferModal(true)}
+                                title="Transferir mesa"
+                                className="h-9 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold transition-all cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+                                <span className="hidden sm:inline">Transferir</span>
+                            </button>
+                        )}
                         {isMobile && <ThemeToggle compact className="size-9 rounded-xl" />}
                         <button onClick={handleClose} aria-label="Fechar mesa" className="size-9 flex items-center justify-center rounded-xl bg-surface hover:bg-surface-hover text-text-muted hover:text-white border border-border-subtle transition-all">
                             <span className="material-symbols-outlined text-[20px]">close</span>
@@ -854,6 +892,16 @@ export default function TableOrderDrawer({
                                             {t('floor.drawer.actions.closeAccount')}
                                         </button>
                                     </div>
+                                    {tables.length > 1 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowTransferModal(true)}
+                                            className="w-full py-3.5 bg-primary/10 hover:bg-primary/20 text-primary font-bold rounded-2xl border border-primary/25 transition-all flex items-center justify-center gap-2 text-sm active:scale-[0.98] cursor-pointer"
+                                        >
+                                            <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+                                            Transferir Mesa / Consumos
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setPinDeleteTarget({
@@ -876,12 +924,51 @@ export default function TableOrderDrawer({
                                     )}
                                 </>
                             ) : (
-                                <div className="flex flex-col items-center justify-center py-20 text-center">
-                                    <div className="size-20 bg-white/5 rounded-full flex items-center justify-center mb-4 border border-white/5">
+                                <div className="flex flex-col items-center justify-center py-14 text-center space-y-4">
+                                    <div className="size-20 bg-white/5 rounded-full flex items-center justify-center border border-white/5">
                                         <span className="material-symbols-outlined text-4xl text-text-muted">history</span>
                                     </div>
-                                    <h4 className="text-white font-bold mb-1">{t('floor.drawer.noOrdersTitle')}</h4>
-                                    <p className="text-text-muted text-sm max-w-[200px]">{t('floor.drawer.noOrdersSubtitle')}</p>
+                                    <div>
+                                        <h4 className="text-white font-bold mb-1">
+                                            {isOccupied ? 'Mesa aberta sem consumos ainda' : t('floor.drawer.noOrdersTitle')}
+                                        </h4>
+                                        <p className="text-text-muted text-sm max-w-[240px] mx-auto">
+                                            {isOccupied
+                                                ? 'Lance os primeiros itens ou libere esta mesa se o cliente ainda não consumiu.'
+                                                : t('floor.drawer.noOrdersSubtitle')}
+                                        </p>
+                                    </div>
+                                    {isOccupied && (
+                                        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2 w-full max-w-sm">
+                                            <button
+                                                type="button"
+                                                onClick={() => setActiveTab('add_items')}
+                                                className="pf-keep-white flex-1 min-w-[140px] py-3 px-4 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                                            >
+                                                <span className="material-symbols-outlined text-[18px]">add_shopping_cart</span>
+                                                Adicionar Itens
+                                            </button>
+                                            {tables.length > 1 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowTransferModal(true)}
+                                                    className="py-3 px-4 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                                                >
+                                                    <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+                                                    Transferir
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={handleReleaseEmptyTable}
+                                                disabled={releasingEmpty}
+                                                className="w-full py-3 px-4 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 border border-emerald-500/25 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                                                {releasingEmpty ? 'Liberando...' : 'Liberar Mesa (Sem Consumos)'}
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -1283,6 +1370,23 @@ export default function TableOrderDrawer({
                     </div>
                 </div>
             )}
+
+            {/* Transfer Table Modal */}
+            <TransferTableModal
+                isOpen={showTransferModal}
+                onClose={() => setShowTransferModal(false)}
+                table={table}
+                tables={tables}
+                isMobile={isMobile}
+                formatCurrency={formatCurrency}
+                onTransferred={(targetTableId) => {
+                    if (typeof onSelectTable === 'function') {
+                        onSelectTable(targetTableId);
+                    } else {
+                        onClose();
+                    }
+                }}
+            />
 
             {/* PIN Delete Modal */}
             <PinDeleteConfirmModal

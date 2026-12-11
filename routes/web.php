@@ -310,6 +310,12 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/floor/{table}/clear-comanda', [FloorController::class, 'clearComanda'])
             ->middleware('throttle:10,1')
             ->name('floor.clear-comanda');
+        Route::post('/floor/{table}/transfer', [FloorController::class, 'transfer'])
+            ->middleware('throttle:20,1')
+            ->name('floor.transfer');
+        Route::post('/floor/{table}/release', [FloorController::class, 'releaseEmpty'])
+            ->middleware('throttle:20,1')
+            ->name('floor.release');
         Route::post('/floor/validate-supervisor-pin', [FloorController::class, 'validateSupervisorPin'])
             ->middleware('throttle:5,1');
         Route::post('/floor/{table}/pay', [FloorController::class, 'payAndClose'])

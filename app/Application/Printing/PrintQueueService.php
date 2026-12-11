@@ -7,6 +7,7 @@ use App\Models\PrinterSetting;
 use App\Models\PrintJob;
 use App\Models\StoreSetting;
 use App\Models\Table;
+use App\Models\User;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -239,6 +240,104 @@ class PrintQueueService
             'table_id' => $order->table_id,
             'type' => 'bill',
             'target' => 'cash_register',
+            'status' => 'pending',
+            'payload' => $payload,
+        ]);
+    }
+
+    /**
+     * Enqueue a kitchen thermal notice announcing a table transfer.
+     * Uses the standard 'kitchen' job payload so existing Print Agent installs print it immediately.
+     *
+     * @param  array<int, array{quantity: int, name: string}>  $movedItems
+     */
+    public function enqueueTableTransferNotice(
+        Table $sourceTable,
+        Table $targetTable,
+        array $movedItems = [],
+        ?Order $referenceOrder = null,
+        ?User $actor = null
+    ): PrintJob {
+        $srcRaw = trim((string) $sourceTable->name);
+        $dstRaw = trim((string) $targetTable->name);
+        $srcLabel = preg_match('/^mesa\b/i', $srcRaw) ? mb_strtoupper($srcRaw, 'UTF-8') : 'MESA '.mb_strtoupper($srcRaw, 'UTF-8');
+        $dstLabel = preg_match('/^mesa\b/i', $dstRaw) ? mb_strtoupper($dstRaw, 'UTF-8') : 'MESA '.mb_strtoupper($dstRaw, 'UTF-8');
+
+        $items = [
+            [
+                'id' => (string) Str::uuid(),
+                'quantity' => 1,
+                'name' => "DE: {$srcLabel} -> PARA: {$dstLabel}",
+                'is_pizza' => false,
+                'is_beverage' => false,
+                'size_name' => null,
+                'flavor_names' => [],
+                'unit_price' => 0,
+                'subtotal' => 0,
+                'notes' => 'APENAS AVISO DE TROCA DE MESA - NAO PREPARAR NOVAMENTE',
+            ],
+        ];
+
+        foreach ($movedItems as $moved) {
+            $items[] = [
+                'id' => (string) Str::uuid(),
+                'quantity' => (int) ($moved['quantity'] ?? 1),
+                'name' => (string) ($moved['name'] ?? 'Item'),
+                'is_pizza' => false,
+                'is_beverage' => false,
+                'size_name' => null,
+                'flavor_names' => [],
+                'unit_price' => 0,
+                'subtotal' => 0,
+                'notes' => 'ITEM TRANSFERIDO - NAO REFAZER',
+            ];
+        }
+
+        $actorName = trim((string) ($actor?->name ?? 'Equipe'));
+        $shortCode = $referenceOrder?->short_code
+            ? (string) $referenceOrder->short_code
+            : 'TROCA';
+
+        $payload = [
+            'type' => 'kitchen',
+            'is_table_transfer_notice' => true,
+            'order_id' => $referenceOrder?->id,
+            'short_code' => $shortCode,
+            'order_type' => 'salon',
+            'fulfillment_label' => 'TROCA DE MESA',
+            'table_name' => "{$srcLabel} -> {$dstLabel}",
+            'source_table_name' => $srcLabel,
+            'target_table_name' => $dstLabel,
+            'is_online' => false,
+            'customer_name' => null,
+            'customer_phone' => null,
+            'is_paid' => false,
+            'payment_status_label' => null,
+            'payment_method_label' => null,
+            'payments' => [],
+            'change_amount' => 0,
+            'created_at' => now()->format('H:i:s'),
+            'date' => now()->format('d/m/Y'),
+            'items' => $items,
+            'beverages' => [],
+            'subtotal' => 0,
+            'delivery_fee' => 0,
+            'service_fee' => 0,
+            'discount' => 0,
+            'cashback_used' => 0,
+            'total' => 0,
+            'order_notes' => "ATENCAO COZINHA: CLIENTE MUDOU DA {$srcLabel} PARA {$dstLabel} (POR {$actorName}) - NAO PREPARAR NOVAMENTE",
+            'delivery' => null,
+            'delivery_address' => null,
+            'delivery_complement' => null,
+            'neighborhood' => null,
+        ];
+
+        return PrintJob::create([
+            'order_id' => $referenceOrder?->id,
+            'table_id' => $targetTable->id,
+            'type' => 'kitchen',
+            'target' => 'kitchen',
             'status' => 'pending',
             'payload' => $payload,
         ]);

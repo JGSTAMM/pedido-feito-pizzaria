@@ -17,9 +17,25 @@ const navTabs = [
 ];
 
 export default function MobileLayout({ children, activeTab = '/waiter', onScroll, refreshOnly }) {
-    const { url } = usePage();
+    const { url, props } = usePage();
     const { t } = useI18n();
     useTheme();
+
+    const [flashToast, setFlashToast] = useState(null);
+
+    useEffect(() => {
+        if (props?.flash?.success) {
+            setFlashToast({ type: 'success', text: props.flash.success });
+        } else if (props?.flash?.error) {
+            setFlashToast({ type: 'error', text: props.flash.error });
+        }
+    }, [props?.flash?.success, props?.flash?.error]);
+
+    useEffect(() => {
+        if (!flashToast) return undefined;
+        const timer = setTimeout(() => setFlashToast(null), 4000);
+        return () => clearTimeout(timer);
+    }, [flashToast]);
 
     const mainRef = useRef(null);
     const pullStartYRef = useRef(null);
@@ -194,6 +210,31 @@ export default function MobileLayout({ children, activeTab = '/waiter', onScroll
 
     return (
         <div className="pf-app-shell bg-background-dark text-white h-[100dvh] flex flex-col overflow-hidden selection:bg-primary selection:text-white">
+            {flashToast && (
+                <div
+                    role="status"
+                    className={`fixed top-3 left-3 right-3 z-[10050] px-4 py-3 rounded-2xl border shadow-2xl flex items-center justify-between gap-2 text-xs font-bold ${
+                        flashToast.type === 'success'
+                            ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
+                            : 'bg-red-950/95 border-red-500/40 text-red-200'
+                    }`}
+                >
+                    <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-[18px] shrink-0">
+                            {flashToast.type === 'success' ? 'check_circle' : 'error'}
+                        </span>
+                        <span className="truncate">{flashToast.text}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setFlashToast(null)}
+                        aria-label="Fechar aviso"
+                        className="shrink-0 opacity-80 hover:opacity-100"
+                    >
+                        <span className="material-symbols-outlined text-[16px]">close</span>
+                    </button>
+                </div>
+            )}
             {/* Main Content — scrollable with Pull-to-Refresh */}
             <main
                 ref={mainRef}

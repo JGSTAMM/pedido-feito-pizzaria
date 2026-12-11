@@ -36,12 +36,13 @@ class WaiterController extends Controller
                 return [
                     'id' => $table->id,
                     'name' => $table->name,
-                    'status' => $hasActive ? 'occupied' : 'free',
+                    'status' => ($hasActive || $table->status === 'occupied') ? 'occupied' : 'free',
                     'seats' => $table->capacity ?? 4,
                     'active_orders' => $activeOrders->map(function ($order) {
                         return [
                             'id' => $order->id,
                             'short_code' => $order->short_code,
+                            'status' => $order->status,
                             'total' => (float) $order->total_amount,
                             'elapsed_minutes' => (int) $order->created_at->diffInMinutes(now()),
                             'items' => $order->items->map(function ($item) {

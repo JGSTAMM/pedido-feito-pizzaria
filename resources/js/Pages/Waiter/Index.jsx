@@ -17,6 +17,7 @@ export default function Index({
 }) {
     const [selectedTable, setSelectedTable] = useState(null);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+    const [pendingSelectTableId, setPendingSelectTableId] = useState(null);
     const [isScrolled, setIsScrolled] = useState(false);
     const lastScrollUpdate = useRef(0);
 
@@ -46,6 +47,14 @@ export default function Index({
 
     // Synchronize selected table with Inertia prop updates
     useEffect(() => {
+        if (pendingSelectTableId) {
+            const target = tables.find(t => String(t.id) === String(pendingSelectTableId));
+            if (target) {
+                setSelectedTable(target);
+                setPendingSelectTableId(null);
+                return;
+            }
+        }
         if (selectedTable) {
             const updated = tables.find(t => t.id === selectedTable.id);
             if (updated) {
@@ -55,7 +64,7 @@ export default function Index({
                 setSelectedTable(null);
             }
         }
-    }, [tables]);
+    }, [tables, pendingSelectTableId]);
 
     const handleTableClick = (table) => {
         setSelectedTable(table);
@@ -182,6 +191,15 @@ export default function Index({
                                             {order.elapsed_minutes}min • {order.items?.length || 0} {order.items?.length === 1 ? 'item' : 'itens'}
                                         </span>
                                     </div>
+                                ) : isOccupied ? (
+                                    <div className="flex flex-col items-center mt-1.5 gap-0.5">
+                                        <span className="text-orange-600 dark:text-orange-300 text-xs font-bold">
+                                            R$ 0,00
+                                        </span>
+                                        <span className="text-text-muted text-[10px]">
+                                            Sem consumos
+                                        </span>
+                                    </div>
                                 ) : (
                                     <span className="text-emerald-700 dark:text-emerald-400/70 text-xs font-semibold mt-1.5">
                                         Disponível
@@ -200,8 +218,10 @@ export default function Index({
             <div className="pf-app-shell fixed inset-0 z-[9999] w-full h-[100dvh] bg-background-dark">
                 <TableOrderDrawer
                     table={selectedTable}
+                    tables={tables}
                     isOpen={true}
                     onClose={handleDrawerClose}
+                    onSelectTable={(targetId) => setPendingSelectTableId(targetId)}
                     products={products}
                     pizzaFlavors={pizzaFlavors}
                     pizzaSizes={pizzaSizes}

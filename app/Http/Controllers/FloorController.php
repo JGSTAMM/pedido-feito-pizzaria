@@ -6,6 +6,7 @@ use App\Application\CashRegister\CashRegisterLockService;
 use App\Application\Orders\CancelOrDeleteOrderAction;
 use App\Application\Orders\OrderActionException;
 use App\Application\Orders\SettleTableModule;
+use App\Application\Orders\TransferTableAction;
 use App\Application\Printing\OrderItemClassifier;
 use App\Application\Printing\PrintQueueService;
 use App\Events\OrderCreated;
@@ -43,6 +44,7 @@ class FloorController extends Controller
         private readonly SettleTableModule $settleTableModule,
         private readonly PrintQueueService $printQueueService,
         private readonly CancelOrDeleteOrderAction $cancelOrDeleteOrderAction,
+        private readonly TransferTableAction $transferTableAction,
     ) {}
 
     public function index(): Response
@@ -131,7 +133,7 @@ class FloorController extends Controller
                 return [
                     'id' => $table->id,
                     'name' => $table->name,
-                    'status' => $hasActive ? 'occupied' : 'free',
+                    'status' => ($hasActive || $table->status === 'occupied') ? 'occupied' : 'free',
                     'seats' => $table->capacity ?? 4,
                     'active_orders' => $mappedOrders,
                     'active_order' => $summaryOrder,
@@ -888,6 +890,110 @@ class FloorController extends Controller
                     'success' => false,
                     'valid' => false,
                     'reason' => $exception->getReason(),
+                    'message' => $exception->getMessage(),
+                ], $exception->getStatus());
+            }
+
+            return redirect()->back()->with('error', $exception->getMessage());
+        }
+    }
+
+    /**
+     * Transfer table occupation and optionally all or selected consumption items to a free target table.
+     */
+    public function transfer(Request $request, Table $table): JsonResponse|RedirectResponse
+    {
+        $validated = $request->validate([
+            'target_table_id' => ['required', 'uuid', 'exists:tables,id'],
+            'transfer_items' => ['required', 'boolean'],
+            'item_ids' => ['nullable', 'array'],
+            'item_ids.*' => ['uuid'],
+            'notify_kitchen' => ['nullable', 'boolean'],
+        ], [
+            'target_table_id.required' => 'Selecione a mesa de destino.',
+            'target_table_id.exists' => 'Mesa de destino não encontrada.',
+        ]);
+
+        $targetTable = Table::find($validated['target_table_id']);
+        if (! $targetTable) {
+            $msg = 'Mesa de destino não encontrada.';
+
+            return $request->expectsJson()
+                ? response()->json(['success' => false, 'message' => $msg], 404)
+                : redirect()->back()->with('error', $msg);
+        }
+
+        try {
+            $transferItems = (bool) $validated['transfer_items'];
+            $selectedItemIds = array_key_exists('item_ids', $validated) && is_array($validated['item_ids'])
+                ? $validated['item_ids']
+                : null;
+
+            $result = $this->transferTableAction->execute(
+                sourceTable: $table,
+                targetTable: $targetTable,
+                transferItems: $transferItems,
+                selectedItemIds: $selectedItemIds,
+                notifyKitchen: (bool) ($validated['notify_kitchen'] ?? false),
+                actor: $request->user(),
+            );
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    ...$result,
+                ]);
+            }
+
+            return redirect()->back()->with('success', $result['message']);
+        } catch (OrderActionException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $exception->getMessage(),
+                ], $exception->getStatus());
+            }
+
+            return redirect()->back()->with('error', $exception->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Error transferring table', [
+                'source_table_id' => $table->id,
+                'target_table_id' => $validated['target_table_id'],
+                'exception' => $e,
+            ]);
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => __('common.error.unexpected'),
+                ], 500);
+            }
+
+            return redirect()->back()->with('error', __('common.error.unexpected'));
+        }
+    }
+
+    /**
+     * Release an occupied table that has zero active orders (no PIN needed).
+     */
+    public function releaseEmpty(Request $request, Table $table): JsonResponse|RedirectResponse
+    {
+        try {
+            $this->transferTableAction->releaseEmpty($table);
+            $message = "{$table->name} liberada com sucesso.";
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $message,
+                ]);
+            }
+
+            return redirect()->back()->with('success', $message);
+        } catch (OrderActionException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
                     'message' => $exception->getMessage(),
                 ], $exception->getStatus());
             }

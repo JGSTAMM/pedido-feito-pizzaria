@@ -3,6 +3,7 @@ import { useForm, router } from '@inertiajs/react';
 import { norm } from '@/utils/normalize';
 import AppLayout from '@/Layouts/AppLayout';
 import TableOrderDrawer from './TableOrderDrawer';
+import TransferTableModal from './components/TransferTableModal';
 import useI18n from '@/hooks/useI18n';
 import { useOrderChannel } from '@/hooks/useOrderChannel';
 import CustomNumberInput from '@/Components/CustomNumberInput';
@@ -51,6 +52,8 @@ export default function Index({
     const [selectedTable, setSelectedTable] = useState(null);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [qrTable, setQrTable] = useState(null);
+    const [transferSourceTable, setTransferSourceTable] = useState(null);
+    const [pendingSelectTableId, setPendingSelectTableId] = useState(null);
 
     const { data, setData, post, put, delete: destroy, processing, errors, reset, clearErrors } = useForm({
         name: '',
@@ -59,6 +62,14 @@ export default function Index({
 
     // ── Synchronize selected table with Inertia updates ──
     useEffect(() => {
+        if (pendingSelectTableId) {
+            const target = tables.find(t => String(t.id) === String(pendingSelectTableId));
+            if (target) {
+                setSelectedTable(target);
+                setPendingSelectTableId(null);
+                return;
+            }
+        }
         if (selectedTable) {
             const updated = tables.find(t => t.id === selectedTable.id);
             if (updated) {
@@ -67,7 +78,7 @@ export default function Index({
                 setIsDrawerOpen(false);
             }
         }
-    }, [tables]);
+    }, [tables, pendingSelectTableId]);
 
     const filtered = tables.filter(t =>
         norm(t.name).includes(norm(searchTerm))
@@ -225,6 +236,17 @@ export default function Index({
                                             )}
                                         </div>
                                         <div className="flex items-center gap-1.5">
+                                            {table.status === 'occupied' && !isEditMode && tables.length > 1 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); setTransferSourceTable(table); }}
+                                                    title="Transferir Mesa"
+                                                    className="h-7 px-2 rounded-md border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                                >
+                                                    <span className="material-symbols-outlined text-[14px]">swap_horiz</span>
+                                                    Transferir
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={(e) => { e.stopPropagation(); setQrTable(table); }}
@@ -263,6 +285,15 @@ export default function Index({
                                                 </div>
                                             </div>
                                         </div>
+                                    ) : table.status === 'occupied' ? (
+                                        <div className="h-[76px] flex flex-col items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/5 text-center px-3">
+                                            <span className="text-orange-500 dark:text-orange-400 text-xs font-bold">
+                                                Ocupada • Sem consumos ainda
+                                            </span>
+                                            <span className="text-[11px] text-text-muted mt-0.5">
+                                                Clique para lançar itens ou liberar
+                                            </span>
+                                        </div>
                                     ) : (
                                         <div className="h-[76px] flex items-center justify-center rounded-xl border border-dashed border-border-subtle bg-black/20 text-text-muted text-sm">
                                             {isEditMode ? (
@@ -285,13 +316,25 @@ export default function Index({
             {/* Table Order Drawer */}
             <TableOrderDrawer
                 table={selectedTable}
+                tables={tables}
                 isOpen={isDrawerOpen}
                 onClose={() => setIsDrawerOpen(false)}
+                onSelectTable={(targetId) => setPendingSelectTableId(targetId)}
                 products={products}
                 pizzaFlavors={pizzaFlavors}
                 pizzaSizes={pizzaSizes}
                 categories={categories}
                 borderOptions={borderOptions}
+            />
+
+            {/* Quick Transfer Modal (from occupied table card shortcut) */}
+            <TransferTableModal
+                isOpen={Boolean(transferSourceTable)}
+                onClose={() => setTransferSourceTable(null)}
+                table={transferSourceTable}
+                tables={tables}
+                isMobile={false}
+                onTransferred={() => setTransferSourceTable(null)}
             />
 
             {/* Form Modal (Edit Mode) */}
