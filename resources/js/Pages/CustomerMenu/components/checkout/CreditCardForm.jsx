@@ -5,8 +5,18 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
     const { t } = useI18n();
     const cardFormRef = useRef(null);
     const mountedRef = useRef(false);
+    const onTokenReceivedRef = useRef(onTokenReceived);
+    const onTokenErrorRef = useRef(onTokenError);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState(null);
+
+    useEffect(() => {
+        onTokenReceivedRef.current = onTokenReceived;
+    }, [onTokenReceived]);
+
+    useEffect(() => {
+        onTokenErrorRef.current = onTokenError;
+    }, [onTokenError]);
 
     const resolvedPublicKey = String(mercadoPagoPublicKey || import.meta.env.VITE_MERCADOPAGO_PUBLIC_KEY || '').trim();
 
@@ -41,6 +51,16 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
             try {
                 const mp = new window.MercadoPago(publicKey);
 
+                // Explicit dark charcoal text (#111827) on crisp white containers (#FFFFFF)
+                // guarantees 17.7:1 contrast across iOS Safari, Android Chrome, and Desktop iframes.
+                const secureFieldStyle = {
+                    color: '#111827',
+                    placeholderColor: '#6B7280',
+                    fontWeight: '600',
+                    padding: '0 16px',
+                    fontSize: '16px',
+                };
+
                 cardFormRef.current = mp.cardForm({
                     amount: String(amount || '0'),
                     iframe: true,
@@ -49,17 +69,17 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
                         cardNumber: {
                             id: 'form-checkout__cardNumber',
                             placeholder: '0000 0000 0000 0000',
-                            style: { color: '#FFFFFF', fontWeight: '500', padding: '0 16px', fontSize: '16px' }
+                            style: secureFieldStyle,
                         },
                         expirationDate: {
                             id: 'form-checkout__expirationDate',
                             placeholder: 'MM/AA',
-                            style: { color: '#FFFFFF', fontWeight: '500', padding: '0 16px', fontSize: '16px' }
+                            style: secureFieldStyle,
                         },
                         securityCode: {
                             id: 'form-checkout__securityCode',
                             placeholder: 'CVV',
-                            style: { color: '#FFFFFF', fontWeight: '500', padding: '0 16px', fontSize: '16px' }
+                            style: secureFieldStyle,
                         },
                         cardholderName: {
                             id: 'form-checkout__cardholderName',
@@ -100,31 +120,27 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
                             if (event) event.preventDefault();
                             if (!cardFormRef.current) return;
 
-                            console.log('MP cardForm onSubmit disparado com sucesso!');
-
                             try {
                                 const formData = typeof cardFormRef.current.getCardFormData === 'function'
                                     ? cardFormRef.current.getCardFormData()
                                     : cardFormRef.current.getFormData();
 
-                                console.log('MercadoPago Token gerado:', formData.token ? 'SIM' : 'NÃO');
-
-                                onTokenReceived({
-                                    token: formData.token,
-                                    installments: 1, // Always 1 for food orders
-                                    paymentMethodId: formData.paymentMethodId,
-                                    issuerId: formData.issuerId,
-                                    payerEmail: formData.cardholderEmail,
-                                });
+                                if (typeof onTokenReceivedRef.current === 'function') {
+                                    onTokenReceivedRef.current({
+                                        token: formData.token,
+                                        installments: 1, // Always 1 for food orders
+                                        paymentMethodId: formData.paymentMethodId,
+                                        issuerId: formData.issuerId,
+                                        payerEmail: formData.cardholderEmail,
+                                    });
+                                }
                             } catch (e) {
-                                console.error('Erro ao extrair form data do MP SDK:', e);
-                                if (typeof onTokenError === 'function') onTokenError(e);
+                                if (typeof onTokenErrorRef.current === 'function') onTokenErrorRef.current(e);
                             }
                         },
                         onError: (err) => {
-                            console.error('MP CardForm error:', err);
-                            if (typeof onTokenError === 'function') {
-                                onTokenError(err);
+                            if (typeof onTokenErrorRef.current === 'function') {
+                                onTokenErrorRef.current(err);
                             }
                         }
                     }
@@ -138,7 +154,9 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
             }
         };
 
-        if (!document.getElementById(scriptId)) {
+        if (window.MercadoPago) {
+            initCardForm();
+        } else if (!document.getElementById(scriptId)) {
             const script = document.createElement('script');
             script.id = scriptId;
             script.src = 'https://sdk.mercadopago.com/js/v2';
@@ -151,8 +169,6 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
                 }
             };
             document.body.appendChild(script);
-        } else if (window.MercadoPago) {
-            initCardForm();
         }
 
         return () => {
@@ -169,21 +185,15 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
     // Expose global submit trigger
     useEffect(() => {
         window.submitMPCardForm = () => {
-            console.log('Chamando submitMPCardForm via click de Checkout...');
             if (cardFormRef.current) {
                 const form = document.getElementById('form-checkout');
                 if (form) {
-                    console.log('Disparando form.requestSubmit() para iniciar tokenização...');
                     if (typeof form.requestSubmit === 'function') {
                         form.requestSubmit();
                     } else {
                         form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                     }
-                } else {
-                    console.error('Formulário #form-checkout não encontrado!');
                 }
-            } else {
-                console.error('cardFormRef.current não está definido!');
             }
         };
         return () => { delete window.submitMPCardForm; };
@@ -219,31 +229,31 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
             <form id="form-checkout" className={`space-y-5 ${isLoading ? 'hidden' : 'block'}`}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div className="col-span-full">
-                        <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__cardNumber">
+                        <label className="block text-xs font-semibold text-white/80 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__cardNumber">
                             {t('digital_menu.checkout.card_form.card_number')}
                         </label>
-                        <div id="form-checkout__cardNumber" className="h-[56px] rounded-2xl bg-white/5 border border-white/10 text-white focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/25 focus-within:bg-white/10 transition-all relative"></div>
+                        <div id="form-checkout__cardNumber" className="h-[56px] rounded-2xl bg-white border-2 border-slate-200 text-slate-900 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/30 transition-all relative overflow-hidden shadow-inner"></div>
                     </div>
 
                     <div>
-                        <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__expirationDate">
+                        <label className="block text-xs font-semibold text-white/80 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__expirationDate">
                             {t('digital_menu.checkout.card_form.expiration')}
                         </label>
-                        <div id="form-checkout__expirationDate" className="h-[56px] rounded-2xl bg-white/5 border border-white/10 text-white focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/25 focus-within:bg-white/10 transition-all relative"></div>
+                        <div id="form-checkout__expirationDate" className="h-[56px] rounded-2xl bg-white border-2 border-slate-200 text-slate-900 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/30 transition-all relative overflow-hidden shadow-inner"></div>
                     </div>
 
                     <div>
-                        <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__securityCode">
+                        <label className="block text-xs font-semibold text-white/80 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__securityCode">
                             {t('digital_menu.checkout.card_form.security_code')}
                         </label>
-                        <div id="form-checkout__securityCode" className="h-[56px] rounded-2xl bg-white/5 border border-white/10 text-white focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/25 focus-within:bg-white/10 transition-all relative"></div>
+                        <div id="form-checkout__securityCode" className="h-[56px] rounded-2xl bg-white border-2 border-slate-200 text-slate-900 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/30 transition-all relative overflow-hidden shadow-inner"></div>
                     </div>
 
                     <div className="col-span-full">
-                        <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__cardholderName">
+                        <label className="block text-xs font-semibold text-white/80 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__cardholderName">
                             {t('digital_menu.checkout.card_form.cardholder_name')}
                         </label>
-                        <input type="text" id="form-checkout__cardholderName" autoComplete="cc-name" className="w-full h-[52px] px-4 rounded-2xl bg-white/5 border border-white/10 text-white placeholder:text-white/20 focus:outline-none focus:border-emerald-500/50 focus:bg-white/10 transition-all shadow-inner" />
+                        <input type="text" id="form-checkout__cardholderName" autoComplete="cc-name" className="w-full h-[52px] px-4 rounded-2xl bg-white border-2 border-slate-200 text-slate-900 font-semibold placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 transition-all shadow-inner" />
                     </div>
 
                     {/* Hidden fields required by MP SDK */}
@@ -252,12 +262,12 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
 
                     <div className="flex flex-col sm:flex-row gap-5 col-span-full">
                         <div className="sm:w-1/3">
-                            <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__identificationType">
+                            <label className="block text-xs font-semibold text-white/80 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__identificationType">
                                 {t('digital_menu.checkout.card_form.identification_type')}
                             </label>
                             <div className="relative">
-                                <select id="form-checkout__identificationType" className="w-full h-[52px] px-4 rounded-2xl bg-white/10 border border-white/10 text-white focus:outline-none focus:border-emerald-500/50 transition-all cursor-pointer pr-10 appearance-none"></select>
-                                <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-white/40">
+                                <select id="form-checkout__identificationType" className="w-full h-[52px] px-4 rounded-2xl bg-white border-2 border-slate-200 text-slate-900 font-semibold focus:outline-none focus:border-emerald-500 transition-all cursor-pointer pr-10 appearance-none"></select>
+                                <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500">
                                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                                     </svg>
@@ -265,17 +275,18 @@ const CreditCardForm = ({ onTokenReceived, onTokenError, amount, payerEmail, mer
                             </div>
                         </div>
                         <div className="sm:w-2/3">
-                            <label className="block text-xs font-medium text-white/40 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__identificationNumber">
+                            <label className="block text-xs font-semibold text-white/80 uppercase mb-2 ml-1 tracking-wider" htmlFor="form-checkout__identificationNumber">
                                 {t('digital_menu.checkout.card_form.identification_number')}
                             </label>
-                            <input type="text" id="form-checkout__identificationNumber" className="w-full h-[52px] px-4 rounded-2xl bg-white/5 border border-white/10 text-white placeholder:text-white/20 focus:outline-none focus:border-emerald-500/50 focus:bg-white/10 transition-all shadow-inner" />
+                            <input type="text" inputMode="numeric" id="form-checkout__identificationNumber" className="w-full h-[52px] px-4 rounded-2xl bg-white border-2 border-slate-200 text-slate-900 font-semibold placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 transition-all shadow-inner" />
                         </div>
                     </div>
 
                     <input
                         type="email"
                         id="form-checkout__cardholderEmail"
-                        defaultValue={(payerEmail && payerEmail.includes('@')) ? payerEmail : 'cliente@pedidofeito.tech'}
+                        value={(payerEmail && payerEmail.includes('@')) ? payerEmail : 'cliente@pedidofeito.tech'}
+                        readOnly
                         className="hidden"
                     />
                 </div>
