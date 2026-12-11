@@ -295,6 +295,7 @@
     @if (! empty($googleSiteVerification))
         <meta name="google-site-verification" content="{{ $googleSiteVerification }}" />
     @endif
+    <meta name="facebook-domain-verification" content="p785hrlfp7qwcyztl2v2eyw47tjwrh" />
     <script>
         (function() {
             try {
