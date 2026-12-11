@@ -359,6 +359,22 @@ class OmnichannelAiService
 
         $awaiting = $cart['awaiting'] ?? null;
         $actionNote = null;
+        $customerName = trim((string) ($conversation->customer_name ?? ''));
+
+        // 0. If Maya asked for the customer's real name (profile had emoji/code/placeholder), capture it cleanly
+        if ($awaiting === 'customer_name' && $norm !== '' && ! preg_match('/^(sim|nao|não|cancelar|limpar|pix|cartao|dinheiro|retirada|entrega)$/u', $norm)) {
+            $cleanedName = trim((string) preg_replace(
+                '/^(meu nome e|meu nome é|me chamo|sou o|sou a|pode colocar|coloca|nome:?)\s+/iu',
+                '',
+                trim($text)
+            ));
+            $cleanedName = trim($cleanedName, " \t\n\r\0\x0B.,!?:;-_~*");
+            if ($cleanedName !== '' && mb_strlen($cleanedName) <= 80 && ! $this->isSuspiciousCustomerName($cleanedName)) {
+                $customerName = mb_convert_case($cleanedName, MB_CASE_TITLE, 'UTF-8');
+                $awaiting = null;
+                $actionNote = 'customer_name_saved';
+            }
+        }
 
         // 1. Clear cart / start fresh order commands
         if (preg_match('/\b(limpar carrinho|cancelar pedido|zerar|recomecar|comecar de novo|pedido diferente|novo pedido|nao quero o pedido antigo|esqueca o pedido|esquecer pedido|trocar o pedido|trocar pedido|mudar o pedido)\b/', $norm)) {
@@ -702,18 +718,24 @@ class OmnichannelAiService
             cart: $cart,
             deliveryType: $deliveryType,
             deliveryAddress: $deliveryAddress,
-            paymentMethod: $paymentMethod
+            paymentMethod: $paymentMethod,
+            customerName: $customerName
         );
         $cart['awaiting'] = $nextAwaiting;
 
-        $conversation->update([
+        $updatePayload = [
             'draft_cart' => $cart,
             'delivery_type' => $deliveryType ?: 'delivery',
             'delivery_address' => $deliveryAddress,
             'neighborhood_name' => $neighborhoodName,
             'delivery_fee' => $deliveryFee,
             'payment_method' => $paymentMethod ?: 'pix',
-        ]);
+        ];
+        if ($customerName !== '' && $customerName !== $conversation->customer_name) {
+            $updatePayload['customer_name'] = $customerName;
+        }
+
+        $conversation->update($updatePayload);
 
         return [
             'intent' => $intent,
@@ -725,8 +747,13 @@ class OmnichannelAiService
     /**
      * @param  array<string, mixed>  $cart
      */
-    private function computeNextAwaitingStage(array $cart, ?string $deliveryType, ?string $deliveryAddress, ?string $paymentMethod): ?string
-    {
+    private function computeNextAwaitingStage(
+        array $cart,
+        ?string $deliveryType,
+        ?string $deliveryAddress,
+        ?string $paymentMethod,
+        ?string $customerName = null
+    ): ?string {
         if (! empty($cart['pending_pizza'])) {
             return 'pizza_size';
         }
@@ -742,8 +769,75 @@ class OmnichannelAiService
         if (! ($cart['payment_method_chosen'] ?? false) || empty($paymentMethod)) {
             return 'payment_method';
         }
+        if ($this->isSuspiciousCustomerName($customerName)) {
+            return 'customer_name';
+        }
 
         return 'confirm_order';
+    }
+
+    /**
+     * Detects empty, generic, emoji-only, numeric/code or gibberish WhatsApp profile names
+     * so Maya asks for the customer's real name before finalizing the order.
+     */
+    public function isSuspiciousCustomerName(?string $name): bool
+    {
+        $trimmed = trim((string) $name);
+        if ($trimmed === '') {
+            return true;
+        }
+
+        $lower = mb_strtolower($trimmed, 'UTF-8');
+        $genericPlaceholders = [
+            'cliente',
+            'cliente whatsapp',
+            'cliente instagram',
+            'cliente facebook',
+            'cliente tiktok',
+            'sem nome',
+            'desconhecido',
+            'usuario',
+            'usuário',
+            'user',
+            'visitante',
+            'whatsapp',
+            'anonimo',
+            'anônimo',
+            'admin',
+            'teste',
+            'test',
+        ];
+        if (in_array($lower, $genericPlaceholders, true)) {
+            return true;
+        }
+
+        // Contains emojis or pictographic symbols
+        if (preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}]/u', $trimmed)) {
+            return true;
+        }
+
+        // Contains digits/codes (e.g. phone numbers, IDs, user_123, #445)
+        if (preg_match('/\d/', $trimmed)) {
+            return true;
+        }
+
+        // Must contain at least 2 real letters and mostly letters/spaces/hyphens/apostrophes
+        $lettersOnly = preg_replace('/[^\p{L}]/u', '', $trimmed) ?? '';
+        if (mb_strlen($lettersOnly, 'UTF-8') < 2) {
+            return true;
+        }
+
+        $nonNameChars = preg_replace('/[\p{L}\s\.\-\']/u', '', $trimmed) ?? '';
+        if ($nonNameChars !== '') {
+            return true;
+        }
+
+        // Repeated identical character junk like "aaaa", "xxx"
+        if (preg_match('/^(.)\1{2,}$/u', mb_strtolower($lettersOnly, 'UTF-8'))) {
+            return true;
+        }
+
+        return false;
     }
 
     private function hasMissingOrderFields(AiConversation $conversation): bool
@@ -756,6 +850,9 @@ class OmnichannelAiService
             return true;
         }
         if (! ($cart['payment_method_chosen'] ?? false) && empty($conversation->payment_method)) {
+            return true;
+        }
+        if ($this->isSuspiciousCustomerName($conversation->customer_name)) {
             return true;
         }
 
@@ -949,6 +1046,10 @@ class OmnichannelAiService
         if ($awaiting === 'payment_method') {
             return "{$summary}\n\n📍 ".($conversation->delivery_type === 'pickup' ? 'Retirada no Balcão' : $conversation->delivery_address)
                 ."\n\n💳 *Como prefere pagar?*\n*1* — PIX Online (envio link + Copia e Cola)\n*2* — Cartão Online (link Mercado Pago)\n*3* — Cartão na Entrega / Balcão\n*4* — Dinheiro (informe se precisa de troco)";
+        }
+
+        if ($awaiting === 'customer_name') {
+            return "{$summary}\n\n👤 Antes de finalizar, qual é o seu *nome* para eu anotar no pedido?";
         }
 
         $payLabel = $this->formatPaymentMethodLabel((string) $conversation->payment_method, $cart['change_for'] ?? null);
@@ -1813,9 +1914,14 @@ class OmnichannelAiService
 
             $cartJson = json_encode($draftCart, JSON_UNESCAPED_UNICODE);
             $exactTotalBrl = number_format((float) ($draftCart['total'] ?? 0), 2, ',', '.');
+            $needsCustomerName = $this->isSuspiciousCustomerName($conversation->customer_name);
+            $nameStatus = $needsCustomerName
+                ? 'INVÁLIDO/AUSENTE (perfil com código, emoji ou genérico — PEÇA O NOME REAL DO CLIENTE antes de finalizar!)'
+                : ($conversation->customer_name ?: 'não informado');
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
                 ."CARRINHO ATUAL (ÚNICA FONTE DA VERDADE — total exato: R$ {$exactTotalBrl}): {$cartJson}\n"
+                ."NOME DO CLIENTE: {$nameStatus}\n"
                 .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado').' | TIPO: '.($conversation->delivery_type ?: 'não definido').' | PAGAMENTO: '.($conversation->payment_method ?: 'não definido')."\n"
                 ."REGRAS OBRIGATÓRIAS:\n"
                 ."1. O CARRINHO ATUAL acima é a ÚNICA fonte da verdade. NUNCA mencione sabores, itens ou valores de pedidos antigos do histórico que NÃO estejam em CARRINHO ATUAL.items.\n"
