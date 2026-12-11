@@ -169,14 +169,24 @@ class OmnichannelAiService
         $storeExplicitlyClosed = ! ($availability['is_store_open'] ?? true)
             || ! ($availability['is_within_opening_hours'] ?? true);
 
-        if ($parseResult['intent'] === 'confirm_order' && empty($conversation->draft_cart['items'])) {
+        if ($storeExplicitlyClosed) {
+            $storeName = $catalog['settings']?->store_name ?? 'Pedido Feito';
+            $menuUrl = (string) ($catalog['menu_url'] ?? 'https://www.pedidofeito.tech/menu');
+            $greetingName = $this->isSuspiciousCustomerName($conversation->customer_name)
+                ? ''
+                : ' '.$conversation->customer_name;
+            $hoursSummary = $this->formatOpeningHoursSummary($catalog['settings']);
+
+            $replyText = "Olá{$greetingName}! 😔 No momento a *{$storeName}* está *fechada* ({$availability['message']}).\n\n"
+                .($hoursSummary !== '' ? "🕒 *Horários de atendimento:*\n{$hoursSummary}\n\n" : '')
+                ."📲 Você já pode ir conferindo nosso *Cardápio Digital* por aqui:\n{$menuUrl}\n\n"
+                .'Assim que abrirmos, é só chamar por aqui ou pedir direto no link!';
+            $outboundMessages = [$replyText];
+        } elseif ($parseResult['intent'] === 'confirm_order' && empty($conversation->draft_cart['items'])) {
             $replyText = "Ops! Ainda não consegui anotar os itens no seu carrinho. 😅\n\nMe diga o *tamanho* e o *sabor* da pizza (ex.: *Pizza Grande de Mussarela*) para eu montar seu pedido certinho!";
             $outboundMessages = [$replyText];
         } elseif ($parseResult['intent'] === 'confirm_order' && ! empty($conversation->draft_cart['items'])) {
-            if ($storeExplicitlyClosed) {
-                $replyText = "😔 {$availability['message']}\n\nAssim que abrirmos, é só mandar *CONFIRMAR PEDIDO* que eu envio seu carrinho direto para a cozinha!";
-                $outboundMessages = [$replyText];
-            } elseif ($this->hasMissingOrderFields($conversation)) {
+            if ($this->hasMissingOrderFields($conversation)) {
                 $replyText = $this->buildGuidedPromptForNextStep($conversation, $catalog, false);
                 $outboundMessages = [$replyText];
             } else {
@@ -1883,6 +1893,39 @@ class OmnichannelAiService
         }
 
         return TrialLead::create($payload);
+    }
+
+    private function formatOpeningHoursSummary(?StoreSetting $settings): string
+    {
+        $hours = is_array($settings?->opening_hours) ? $settings->opening_hours : [];
+        if ($hours === []) {
+            return '';
+        }
+
+        $dayLabels = [
+            'monday' => 'Seg',
+            'tuesday' => 'Ter',
+            'wednesday' => 'Qua',
+            'thursday' => 'Qui',
+            'friday' => 'Sex',
+            'saturday' => 'Sáb',
+            'sunday' => 'Dom',
+        ];
+
+        $openDays = [];
+        foreach ($dayLabels as $key => $label) {
+            $cfg = $hours[$key] ?? null;
+            if (! is_array($cfg) || ! empty($cfg['closed'])) {
+                continue;
+            }
+            $open = trim((string) ($cfg['open'] ?? ''));
+            $close = trim((string) ($cfg['close'] ?? ''));
+            if ($open !== '' && $close !== '') {
+                $openDays[] = "• {$label}: {$open} às {$close}";
+            }
+        }
+
+        return implode("\n", $openDays);
     }
 
     /**
