@@ -539,24 +539,24 @@ export default function CheckoutFormPremium({
                                         : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.08]'
                                         } ${isDisabled ? 'cursor-not-allowed opacity-50' : ''}`}
                                 >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2">
-                                            <span className={`material-symbols-outlined ${isActive ? 'text-primary' : 'text-text-muted'}`}>
+                                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className={`material-symbols-outlined shrink-0 ${isActive ? 'text-primary' : 'text-text-muted'}`}>
                                                 {option.icon}
                                             </span>
-                                            <span className="text-sm font-semibold text-white">
+                                            <span className="text-sm font-semibold text-white whitespace-nowrap">
                                                 {optionLabel}
                                             </span>
                                         </div>
                                         {option.key === 'checkout_pro' && (
-                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
-                                                Mercado Pago 1-Clique
+                                            <span className="shrink-0 whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                                                Mercado Pago
                                             </span>
                                         )}
                                     </div>
                                     {option.key === 'checkout_pro' && !isDisabled ? (
-                                        <p className="mt-1 text-[11px] text-white/70">
-                                            Pague rápido com Apple Pay, Google Pay ou Carteira Mercado Pago sem digitar cartão.
+                                        <p className="mt-1.5 text-[11px] leading-relaxed text-white/70">
+                                            Pague em 1 clique com Apple Pay, Google Pay ou Carteira Mercado Pago sem digitar cartão.
                                         </p>
                                     ) : null}
                                     {isDisabled ? (
