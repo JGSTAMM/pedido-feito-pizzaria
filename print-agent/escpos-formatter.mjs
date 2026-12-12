@@ -386,13 +386,26 @@ export function formatKitchenTicket(payload, paperWidth = '58mm') {
             chunks.push(CMD.BOLD_OFF);
         }
 
-        // Flavors
+        // Flavors (grouped so e.g. [A, A, B] prints "2/3 A" + "1/3 B")
         const flavors = Array.isArray(item.flavor_names) ? item.flavor_names.filter(Boolean) : [];
         if (flavors.length > 0) {
+            const groupedFlavors = [];
+            const seenFlavors = new Map();
+            for (const rawFlavor of flavors) {
+                const label = String(rawFlavor).trim();
+                const key = label.toLowerCase();
+                if (seenFlavors.has(key)) {
+                    seenFlavors.get(key).count += 1;
+                } else {
+                    const entry = { name: label, count: 1 };
+                    seenFlavors.set(key, entry);
+                    groupedFlavors.push(entry);
+                }
+            }
             chunks.push(CMD.BOLD_ON);
-            for (const f of flavors) {
-                const prefix = flavors.length > 1 ? `  * 1/${flavors.length} ` : '  * ';
-                for (const line of wrapWithIndent(prefix, String(f).toUpperCase(), cols)) {
+            for (const entry of groupedFlavors) {
+                const prefix = entry.count === flavors.length ? '  * ' : `  * ${entry.count}/${flavors.length} `;
+                for (const line of wrapWithIndent(prefix, entry.name.toUpperCase(), cols)) {
                     pushLine(chunks, line);
                 }
             }
@@ -583,12 +596,25 @@ export function formatBillTicket(payload, paperWidth = '58mm') {
         }
         chunks.push(CMD.BOLD_OFF);
 
-        // Flavors
+        // Flavors (grouped so e.g. [A, A, B] prints "2/3 A" + "1/3 B")
         const flavors = Array.isArray(item.flavor_names) ? item.flavor_names.filter(Boolean) : [];
         if (flavors.length > 0) {
-            for (const f of flavors) {
-                const prefix = flavors.length > 1 ? `  * 1/${flavors.length} ` : '  * ';
-                for (const line of wrapWithIndent(prefix, String(f).toUpperCase(), cols)) {
+            const groupedFlavors = [];
+            const seenFlavors = new Map();
+            for (const rawFlavor of flavors) {
+                const label = String(rawFlavor).trim();
+                const key = label.toLowerCase();
+                if (seenFlavors.has(key)) {
+                    seenFlavors.get(key).count += 1;
+                } else {
+                    const entry = { name: label, count: 1 };
+                    seenFlavors.set(key, entry);
+                    groupedFlavors.push(entry);
+                }
+            }
+            for (const entry of groupedFlavors) {
+                const prefix = entry.count === flavors.length ? '  * ' : `  * ${entry.count}/${flavors.length} `;
+                for (const line of wrapWithIndent(prefix, entry.name.toUpperCase(), cols)) {
                     pushLine(chunks, line);
                 }
             }

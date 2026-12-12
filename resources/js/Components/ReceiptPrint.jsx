@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { usePage } from '@inertiajs/react';
 import useI18n from '@/hooks/useI18n';
 import { getOrderFulfillmentInfo, getOrderPaymentDisplay } from '@/utils/orderFormatting';
+import { aggregatePizzaFlavors } from '@/utils/pizzaFlavors';
 
 /**
  * Pizza Symbol SVG Component
@@ -158,9 +159,9 @@ export default function ReceiptPrint({ order, paperWidth: propPaperWidth }) {
                                     </div>
                                     {isPizza && flavorsCount > 0 && (
                                         <div className="text-[9px] font-bold mt-0.5 pl-1 leading-tight uppercase">
-                                            {flavorNames.map((f, i) => (
+                                            {aggregatePizzaFlavors(flavorNames).map((entry, i) => (
                                                 <div key={i}>
-                                                    {flavorsCount > 1 ? `• 1/${flavorsCount} ${f}` : `• ${f}`}
+                                                    {`• ${entry.label}`}
                                                 </div>
                                             ))}
                                         </div>

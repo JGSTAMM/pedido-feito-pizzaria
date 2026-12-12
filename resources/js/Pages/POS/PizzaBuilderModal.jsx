@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useI18n } from '@/hooks/useI18n';
 import { norm } from '@/utils/normalize';
 import { extractFlavorIngredients } from '@/utils/pizzaIngredients';
+import { aggregatePizzaFlavors, formatPizzaFlavorsSummary } from '@/utils/pizzaFlavors';
 
 const BORDER_PRICE = 20.00;
 const SWEET_FLAVOR_HINTS = [
@@ -173,20 +174,66 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
         }
     };
 
-    const toggleFlavor = (flavor) => {
-        // If already selected, remove it
-        const exists = selectedFlavors.find(f => f.id === flavor.id);
-        if (exists) {
-            setSelectedFlavors(prev => prev.filter(f => f.id !== flavor.id));
-            return;
-        }
-        // Otherwise, if not full, open customization sub-modal
+    const addFlavorWithCustomization = (flavor) => {
         if (selectedFlavors.length >= maxFlavors) return;
-        
+
         setEditingFlavorIndex(null);
         setCustomizingFlavor(flavor);
         setTempExcluded(new Set());
     };
+
+    const addFlavorQuick = (flavor) => {
+        if (selectedFlavors.length >= maxFlavors) return;
+        setSelectedFlavors((prev) => [...prev, { ...flavor, excludedIngredients: new Set() }]);
+    };
+
+    const removeFlavorAtIndex = (index) => {
+        setSelectedFlavors((prev) => prev.filter((_, idx) => idx !== index));
+    };
+
+    const removeLastFlavorById = (flavorId) => {
+        setSelectedFlavors((prev) => {
+            const lastIdx = prev.map((f) => f.id).lastIndexOf(flavorId);
+            if (lastIdx === -1) return prev;
+            return prev.filter((_, idx) => idx !== lastIdx);
+        });
+    };
+
+    const groupedSummaryFlavors = useMemo(() => {
+        const total = selectedFlavors.length;
+        if (total === 0) return [];
+
+        const grouped = new Map();
+        selectedFlavors.forEach((f) => {
+            const excludedSorted = f.excludedIngredients && f.excludedIngredients.size > 0
+                ? [...f.excludedIngredients].sort()
+                : [];
+            const key = `${f.id}::${excludedSorted.join('|')}`;
+            const existing = grouped.get(key);
+            if (existing) {
+                existing.count += 1;
+            } else {
+                grouped.set(key, {
+                    key,
+                    id: f.id,
+                    name: f.name,
+                    excluded: excludedSorted,
+                    count: 1,
+                });
+            }
+        });
+
+        return Array.from(grouped.values()).map((entry) => ({
+            ...entry,
+            total,
+            fraction: entry.count === total ? null : `${entry.count}/${total}`,
+        }));
+    }, [selectedFlavors]);
+
+    const aggregatedFlavorPreview = useMemo(
+        () => aggregatePizzaFlavors(selectedFlavors.map((f) => f.name)),
+        [selectedFlavors]
+    );
 
     const editSelectedFlavorIngredients = (flavor, index) => {
         setEditingFlavorIndex(index);
@@ -212,9 +259,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
         if (!selectedSize || selectedFlavors.length === 0) return;
 
         const sizeName = selectedSize.is_broto ? 'Broto' : `Grande (35cm)`;
-        const fractionLabel = selectedFlavors.length > 1
-            ? selectedFlavors.map(f => `1/${selectedFlavors.length} ${f.name}`).join(', ')
-            : selectedFlavors[0].name;
+        const fractionLabel = formatPizzaFlavorsSummary(selectedFlavors.map(f => f.name));
 
         // Build observation with exclusions PER FLAVOR using pipe separator
         let obsParts = [];
@@ -395,28 +440,40 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
 
                             {/* Selected Flavors Chips */}
                             {selectedFlavors.length > 0 && (
-                                <div className="flex flex-wrap gap-2 mb-5">
-                                    {selectedFlavors.map((f, idx) => (
-                                        <span key={`${f.id}-${idx}`} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary/15 text-primary border border-primary/20 text-sm font-bold shadow-sm">
-                                            <span className="text-primary/70">{selectedFlavors.length > 1 ? `1/${selectedFlavors.length}` : 'Inteira'}</span> {f.name}
-                                            {f.excludedIngredients && f.excludedIngredients.size > 0 && (
-                                                <span className="text-xs text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded ml-0.5" title="Restrições aplicadas">
-                                                    -{f.excludedIngredients.size}
-                                                </span>
-                                            )}
-                                            <button
-                                                type="button"
-                                                onClick={() => editSelectedFlavorIngredients(f, idx)}
-                                                title="Personalizar ingredientes"
-                                                className="text-primary/80 hover:text-white ml-1 flex items-center"
-                                            >
-                                                <span className="material-symbols-outlined text-[15px]">edit</span>
-                                            </button>
-                                            <button type="button" onClick={() => toggleFlavor(f)} className="text-primary/60 hover:text-red-400 flex items-center">
-                                                <span className="material-symbols-outlined text-[16px]">close</span>
-                                            </button>
-                                        </span>
-                                    ))}
+                                <div className="mb-5 space-y-2">
+                                    <div className="flex flex-wrap gap-2">
+                                        {selectedFlavors.map((f, idx) => (
+                                            <span key={`${f.id}-${idx}`} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary/15 text-primary border border-primary/20 text-sm font-bold shadow-sm">
+                                                <span className="text-primary/70">{selectedFlavors.length > 1 ? `1/${selectedFlavors.length}` : 'Inteira'}</span> {f.name}
+                                                {f.excludedIngredients && f.excludedIngredients.size > 0 && (
+                                                    <span className="text-xs text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded ml-0.5" title="Restrições aplicadas">
+                                                        -{f.excludedIngredients.size}
+                                                    </span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => editSelectedFlavorIngredients(f, idx)}
+                                                    title="Personalizar ingredientes"
+                                                    className="text-primary/80 hover:text-white ml-1 flex items-center cursor-pointer"
+                                                >
+                                                    <span className="material-symbols-outlined text-[15px]">edit</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeFlavorAtIndex(idx)}
+                                                    aria-label={`Remover parte ${idx + 1} (${f.name})`}
+                                                    className="text-primary/60 hover:text-red-400 flex items-center cursor-pointer"
+                                                >
+                                                    <span className="material-symbols-outlined text-[16px]">close</span>
+                                                </button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                    {aggregatedFlavorPreview.some((g) => g.count > 1) && (
+                                        <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                            Divisão da pizza: {aggregatedFlavorPreview.map((g) => g.label).join(' + ')}
+                                        </p>
+                                    )}
                                 </div>
                             )}
 
@@ -428,8 +485,10 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                         <p className="text-sm text-text-muted font-medium">Nenhum sabor encontrado para "{searchTerm}".</p>
                                     </div>
                                 ) : filteredFlavors.map(flavor => {
-                                    const isSelected = selectedFlavors.some(f => f.id === flavor.id);
-                                    const isFull = selectedFlavors.length >= maxFlavors && !isSelected;
+                                    const selectedCount = selectedFlavors.filter(f => f.id === flavor.id).length;
+                                    const isSelected = selectedCount > 0;
+                                    const limitReached = selectedFlavors.length >= maxFlavors;
+                                    const isFull = limitReached && !isSelected;
                                     const isInspected = inspectedFlavorIds.has(flavor.id);
                                     const isLastInspected = lastInspectedFlavorId === flavor.id;
                                     const ingredientsPreview = getFlavorIngredientsPreview(flavor);
@@ -452,8 +511,8 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                         >
                                             <button
                                                 type="button"
-                                                onClick={() => !isFull && toggleFlavor(flavor)}
-                                                disabled={isFull}
+                                                onClick={() => !limitReached && addFlavorWithCustomization(flavor)}
+                                                disabled={limitReached}
                                                 className="flex-1 min-w-0 text-left flex flex-col gap-1 disabled:cursor-not-allowed cursor-pointer"
                                             >
                                                 <h4 className="text-white font-semibold text-sm sm:text-[15px] leading-snug break-words">
@@ -484,8 +543,31 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                                     <span className="material-symbols-outlined text-[17px]">info</span>
                                                 </button>
                                                 {isSelected && (
-                                                    <div className="pf-keep-white size-7 rounded-full bg-primary flex items-center justify-center shadow-[0_0_10px_rgba(139,92,246,0.5)]">
-                                                        <span className="material-symbols-outlined text-[16px] text-white">check</span>
+                                                    <div className="flex items-center gap-1 rounded-full bg-primary/15 border border-primary/40 p-0.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => removeLastFlavorById(flavor.id)}
+                                                            aria-label={`Remover uma parte de ${flavor.name}`}
+                                                            title="Remover 1 parte"
+                                                            className="size-6 rounded-full bg-surface hover:bg-red-500/20 text-white hover:text-red-400 flex items-center justify-center cursor-pointer transition-colors"
+                                                        >
+                                                            <span className="material-symbols-outlined text-[15px]">remove</span>
+                                                        </button>
+                                                        <span className="min-w-[22px] text-center text-xs font-black text-primary px-0.5">
+                                                            {selectedCount}x
+                                                        </span>
+                                                        {maxFlavors > 1 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => addFlavorQuick(flavor)}
+                                                                disabled={limitReached}
+                                                                aria-label={`Adicionar mais uma parte de ${flavor.name}`}
+                                                                title="Repetir sabor (+1 parte)"
+                                                                className="pf-keep-white size-6 rounded-full bg-primary hover:bg-primary/80 text-white flex items-center justify-center cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                                                            >
+                                                                <span className="material-symbols-outlined text-[15px]">add</span>
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
@@ -515,15 +597,15 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                     <div className="flex justify-between items-start">
                                         <span className="text-text-muted font-medium text-sm mt-0.5">Sabores</span>
                                         <div className="text-right max-w-[70%] flex flex-col gap-2">
-                                            {selectedFlavors.map((f, i) => (
-                                                <div key={f.id} className="flex flex-col items-end">
+                                            {groupedSummaryFlavors.map((entry) => (
+                                                <div key={entry.key} className="flex flex-col items-end">
                                                     <span className="text-white font-bold">
-                                                        {selectedFlavors.length > 1 && <span className="text-primary font-mono text-sm mr-1">1/{selectedFlavors.length}</span>}
-                                                        {f.name}
+                                                        {entry.fraction && <span className="text-primary font-mono text-sm mr-1">{entry.fraction}</span>}
+                                                        {entry.name}
                                                     </span>
-                                                    {f.excludedIngredients && f.excludedIngredients.size > 0 && (
+                                                    {entry.excluded.length > 0 && (
                                                         <span className="text-red-400 font-semibold text-xs bg-red-400/10 px-2 py-0.5 rounded border border-red-400/20 mt-1">
-                                                            - Sem {[...f.excludedIngredients].join(', ')}
+                                                            - Sem {entry.excluded.join(', ')}
                                                         </span>
                                                     )}
                                                 </div>
@@ -709,8 +791,8 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
 
                 {/* ─── Info Modal (read-only + quick select) ─── */}
                 {viewingInfoFlavor && (() => {
-                    const alreadySelected = selectedFlavors.some(f => f.id === viewingInfoFlavor.id);
-                    const limitReached = selectedFlavors.length >= maxFlavors && !alreadySelected;
+                    const selectedCount = selectedFlavors.filter(f => f.id === viewingInfoFlavor.id).length;
+                    const limitReached = selectedFlavors.length >= maxFlavors;
                     const fullIngredients = getFlavorIngredientsPreview(viewingInfoFlavor) || 'Nenhum ingrediente base listado.';
 
                     return (
@@ -733,7 +815,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                         {fullIngredients}
                                     </p>
                                 </div>
-                                <div className="mt-4 flex gap-2">
+                                <div className="mt-4 flex flex-wrap gap-2">
                                     <button
                                         type="button"
                                         onClick={() => setViewingInfoFlavor(null)}
@@ -741,27 +823,34 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                     >
                                         Fechar
                                     </button>
+                                    {selectedCount > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                removeLastFlavorById(viewingInfoFlavor.id);
+                                                setViewingInfoFlavor(null);
+                                            }}
+                                            className="flex-1 py-3 px-3 rounded-xl font-bold text-sm bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-600 dark:text-red-400 transition-all flex items-center justify-center gap-1 cursor-pointer"
+                                        >
+                                            <span className="material-symbols-outlined text-[17px]">remove_circle_outline</span>
+                                            Remover ({selectedCount}x)
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         disabled={limitReached}
                                         onClick={() => {
                                             const flavor = viewingInfoFlavor;
                                             setViewingInfoFlavor(null);
-                                            toggleFlavor(flavor);
+                                            addFlavorWithCustomization(flavor);
                                         }}
-                                        className={`flex-[2] py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                            alreadySelected
-                                                ? 'bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-600 dark:text-red-400'
-                                                : 'pf-keep-white bg-primary hover:bg-[#0891b2] text-white shadow-[0_0_15px_rgba(139,92,246,0.25)]'
-                                        }`}
+                                        className="flex-[2] py-3 px-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed pf-keep-white bg-primary hover:bg-[#0891b2] text-white shadow-[0_0_15px_rgba(139,92,246,0.25)]"
                                     >
-                                        <span className="material-symbols-outlined text-[18px]">
-                                            {alreadySelected ? 'remove_circle_outline' : 'add_circle_outline'}
-                                        </span>
-                                        {alreadySelected
-                                            ? 'Remover sabor'
-                                            : limitReached
-                                                ? 'Limite atingido'
+                                        <span className="material-symbols-outlined text-[18px]">add_circle_outline</span>
+                                        {limitReached
+                                            ? 'Limite atingido'
+                                            : selectedCount > 0
+                                                ? `+ Outra parte (${selectedCount + 1}/${maxFlavors})`
                                                 : 'Selecionar este sabor'}
                                     </button>
                                 </div>

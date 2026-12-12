@@ -90,16 +90,13 @@ class CreateOrderAction
                     $newItemIds[] = (string) $orderItem->id;
 
                     $fraction = '1/'.count($flavorIds);
-                    $attachData = [];
 
                     foreach ($flavorIds as $flavorId) {
-                        $attachData[$flavorId] = [
+                        $orderItem->flavors()->attach($flavorId, [
                             'id' => Str::uuid()->toString(),
                             'fraction' => $fraction,
-                        ];
+                        ]);
                     }
-
-                    $orderItem->flavors()->attach($attachData);
                     $totalAmount += $price;
 
                     continue;

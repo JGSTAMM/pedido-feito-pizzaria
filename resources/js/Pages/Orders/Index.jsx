@@ -11,6 +11,7 @@ import ReceiptPrint from '@/Components/ReceiptPrint';
 import { useOrderChannel } from '@/hooks/useOrderChannel';
 import useI18n from '@/hooks/useI18n';
 import { getOrderFulfillmentInfo } from '@/utils/orderFormatting';
+import { aggregatePizzaFlavors } from '@/utils/pizzaFlavors';
 
 const getStatusConfig = (t) => ({
     pending: { label: t('orders.status.pending'), color: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25', icon: 'schedule' },
@@ -492,9 +493,9 @@ function OrderDetailsModal({
                                             <p className="text-sm font-black text-text-main uppercase tracking-tight">{item.name}</p>
                                             {Array.isArray(item.flavor_names) && item.flavor_names.length > 0 && (
                                                 <ul className="mt-1 space-y-0.5">
-                                                    {item.flavor_names.map((flavor, idx) => (
+                                                    {aggregatePizzaFlavors(item.flavor_names).map((flavor, idx) => (
                                                         <li key={idx} className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase">
-                                                            • {item.flavor_names.length > 1 ? `1/${item.flavor_names.length} ` : ''}{flavor}
+                                                            • {flavor.label}
                                                         </li>
                                                     ))}
                                                 </ul>

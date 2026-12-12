@@ -361,16 +361,13 @@ class ProcessOnlineCheckoutAction
 
         $count = count($item['flavor_ids']);
         $fraction = "1/{$count}";
-        $attachData = [];
 
         foreach ($item['flavor_ids'] as $flavorId) {
-            $attachData[$flavorId] = [
+            $orderItem->flavors()->attach($flavorId, [
                 'id' => Str::uuid()->toString(),
                 'fraction' => $fraction,
-            ];
+            ]);
         }
-
-        $orderItem->flavors()->attach($attachData);
 
         return $subtotal;
     }

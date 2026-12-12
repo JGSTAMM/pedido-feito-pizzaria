@@ -5,6 +5,7 @@ import CustomNumberInput from '@/Components/CustomNumberInput';
 import CheckoutModal from './components/Checkout/CheckoutModal';
 import TransferTableModal from './components/TransferTableModal';
 import { norm } from '@/utils/normalize';
+import { formatPizzaFlavorsSummary } from '@/utils/pizzaFlavors';
 import PizzaBuilderModal from '@/Pages/POS/PizzaBuilderModal';
 import ProductVariationModal from '@/Pages/POS/ProductVariationModal';
 import ProductComplementModal from '@/Components/ProductComplementModal';
@@ -811,10 +812,7 @@ export default function TableOrderDrawer({
                                                                 </p>
                                                                 {item.is_pizza && item.flavor_names?.length > 0 && (
                                                                     <p className="text-xs text-text-muted mt-1 leading-snug">
-                                                                        {item.flavor_names.length > 1
-                                                                            ? item.flavor_names.map(f => `1/${item.flavor_names.length} ${f}`).join(', ')
-                                                                            : item.flavor_names[0]
-                                                                        }
+                                                                        {formatPizzaFlavorsSummary(item.flavor_names)}
                                                                     </p>
                                                                 )}
                                                                 {item.notes && (

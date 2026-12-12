@@ -133,4 +133,64 @@ describe('PizzaBuilderModal — Full Flavor Names & Info Tracking', () => {
         // Flavor is added to selected chips (count = 1/3)
         expect(screen.getByText('1/3')).toBeInTheDocument();
     });
+
+    it('allows selecting the same flavor multiple times (2/3 + 1/3) and emits consolidated fractions and all flavor_ids', () => {
+        const onConfirm = vi.fn();
+
+        render(
+            <PizzaBuilderModal
+                isOpen={true}
+                onClose={vi.fn()}
+                onConfirm={onConfirm}
+                pizzaSizes={SAMPLE_SIZES}
+                pizzaFlavors={SAMPLE_FLAVORS}
+                borderOptions={[]}
+            />
+        );
+
+        // Step 1: Select Grande (max 3 flavors)
+        fireEvent.click(screen.getByText('Grande'));
+
+        // Select 1st part: Calabresa Especial (opens customization -> Confirmar Sabor)
+        fireEvent.click(screen.getByText('Calabresa Especial'));
+        fireEvent.click(screen.getByRole('button', { name: /Confirmar Sabor/i }));
+        expect(screen.getByText('1/3')).toBeInTheDocument();
+
+        // Add 2nd part of Calabresa Especial via 1-tap (+) stepper button on the card
+        fireEvent.click(screen.getByRole('button', { name: 'Adicionar mais uma parte de Calabresa Especial' }));
+        expect(screen.getByText('2/3')).toBeInTheDocument();
+        expect(screen.getByText('2x')).toBeInTheDocument();
+
+        // Add 3rd part: Chocolate Preto com Confetes Coloridos
+        fireEvent.click(screen.getByText('Chocolate Preto com Confetes Coloridos'));
+        fireEvent.click(screen.getByRole('button', { name: /Confirmar Sabor/i }));
+        expect(screen.getByText('3/3')).toBeInTheDocument();
+
+        // Live preview shows consolidated fractions
+        expect(screen.getByText(/Divisão da pizza: 2\/3 Calabresa Especial \+ 1\/3 Chocolate Preto com Confetes Coloridos/i)).toBeInTheDocument();
+
+        // Removing 1 part via (-) leaves 1x Calabresa (does NOT erase all parts)
+        fireEvent.click(screen.getByRole('button', { name: 'Remover uma parte de Calabresa Especial' }));
+        expect(screen.getByText('2/3')).toBeInTheDocument();
+        const calabresaCard = document.querySelector('[data-flavor-card="fl-calabresa"]');
+        expect(within(calabresaCard).getByText('1x')).toBeInTheDocument();
+
+        // Add back the 2nd part of Calabresa via (+)
+        fireEvent.click(screen.getByRole('button', { name: 'Adicionar mais uma parte de Calabresa Especial' }));
+        expect(screen.getByText('3/3')).toBeInTheDocument();
+
+        // Step 3: Summary shows 2/3 and 1/3 cleanly
+        fireEvent.click(screen.getByRole('button', { name: /Avançar/i }));
+        expect(screen.getByText('2/3')).toBeInTheDocument();
+        expect(screen.getByText('1/3')).toBeInTheDocument();
+
+        // Confirm pizza
+        fireEvent.click(screen.getByRole('button', { name: /Adicionar/i }));
+
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+        const emitted = onConfirm.mock.calls[0][0];
+        expect(emitted.flavor_ids).toEqual(['fl-calabresa', 'fl-choc-confete', 'fl-calabresa']);
+        expect(emitted.description).toBe('2/3 Calabresa Especial, 1/3 Chocolate Preto com Confetes Coloridos');
+        expect(emitted.price).toBe(80);
+    });
 });
