@@ -39,6 +39,7 @@ const SOURCE_CHANNEL_LABELS = {
     whatsapp: { label: 'WhatsApp IA', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25' },
     whatsapp_ai: { label: 'WhatsApp IA', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25' },
     digital_menu: { label: 'Cardápio Digital', cls: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/25' },
+    table_qr: { label: 'QR Code Mesa', cls: 'bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/25' },
     ifood: { label: 'iFood', cls: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/25' },
     '99food': { label: '99Food', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25' },
     rappi: { label: 'Rappi', cls: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/25' },

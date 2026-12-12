@@ -95,10 +95,20 @@ class ReportController extends Controller
             ->whereNotNull('coupon_code')
             ->sum('discount_amount')) / 100;
 
+        $channelExpr = "CASE
+            WHEN source_channel = 'table_qr' THEN 'table_qr'
+            WHEN source_channel = 'salon' OR type = 'dine_in' OR (table_id IS NOT NULL AND COALESCE(source_channel, '') <> 'table_qr') THEN 'salon'
+            WHEN source_channel = 'pos' OR (user_id IS NOT NULL AND payment_method_online IS NULL AND COALESCE(source_channel, '') IN ('', 'digital_menu')) THEN 'pos'
+            WHEN source_channel IS NULL OR source_channel = '' THEN 'digital_menu'
+            ELSE source_channel
+        END";
+
         $channelDistribution = Order::whereNotNull('paid_at')
+            ->whereNotIn('status', ['cancelled', 'rejected'])
             ->where('created_at', '>=', $last30Days)
-            ->selectRaw("COALESCE(source_channel, 'digital_menu') as channel, count(*) as count")
-            ->groupBy('channel')
+            ->selectRaw("{$channelExpr} as channel, count(*) as count")
+            ->groupByRaw($channelExpr)
+            ->orderByDesc('count')
             ->get()
             ->map(fn ($c) => ['channel' => $c->channel, 'count' => (int) $c->count]);
 

@@ -47,11 +47,16 @@ const CHANNEL_COLORS = {
 
 const SOURCE_CHANNEL_LABELS = {
     digital_menu: 'Cardápio Digital',
-    pos: 'PDV Balcão',
+    table_qr: 'QR Code Mesa',
+    pos: 'PDV / Balcão',
     whatsapp_ai: 'WhatsApp IA',
-    salon: 'Salão / Mesa',
+    salon: 'Salão / Mesas',
     ifood: 'iFood',
     whatsapp: 'WhatsApp',
+    instagram: 'Instagram DM',
+    instagram_ai: 'Instagram IA',
+    facebook: 'Messenger',
+    facebook_ai: 'Messenger IA',
 };
 
 const PAYMENT_LABELS = {
