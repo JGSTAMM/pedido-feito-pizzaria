@@ -131,7 +131,7 @@ export default function Index({
         <AppLayout>
             <div className="flex-1 overflow-y-auto">
                 {/* Header */}
-                <header className="flex items-center justify-between px-10 py-6 sticky top-0 bg-background-dark/80 backdrop-blur-md z-10 border-b border-border-subtle">
+                <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 lg:px-10 py-5 sticky top-0 bg-background-dark/80 backdrop-blur-md z-10 border-b border-border-subtle">
                     <div className="flex items-center gap-4">
                         <div className="size-10 bg-primary/20 rounded-lg flex items-center justify-center text-primary">
                             <span className="material-symbols-outlined">table_restaurant</span>
@@ -158,9 +158,9 @@ export default function Index({
                     </div>
                 </header>
 
-                <div className="p-10 space-y-8">
+                <div className="p-4 sm:p-6 lg:p-10 space-y-6 sm:space-y-8">
                     {/* Stats */}
-                    <div className="grid grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
                         <div className="bg-surface border border-border-subtle rounded-2xl p-6 flex flex-col justify-center relative overflow-hidden group">
                             <div className="absolute right-0 top-0 w-32 h-32 bg-primary/5 rounded-full blur-3xl -mr-10 -mt-10 transition-transform group-hover:scale-150"></div>
                             <span className="text-text-muted text-sm font-bold uppercase tracking-wider mb-2">{t('floor.stats.totalTables')}</span>
@@ -191,7 +191,7 @@ export default function Index({
                     </div>
 
                     <div className="flex items-center justify-between">
-                        <div className="relative w-96">
+                        <div className="relative w-full sm:w-96">
                             <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-text-muted">search</span>
                             <input
                                 type="text"
@@ -204,7 +204,7 @@ export default function Index({
                     </div>
 
                     {/* Floor Grid */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                         {filtered.length === 0 ? (
                             <div className="col-span-full p-12 text-center text-text-muted bg-surface rounded-2xl border border-border-subtle">
                                 {t('floor.empty')}
@@ -214,36 +214,49 @@ export default function Index({
                                 <div
                                     key={table.id}
                                     onClick={() => handleTableClick(table)}
-                                    className={`bg-surface border rounded-2xl p-6 relative group transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${!isEditMode ? 'cursor-pointer' : ''} ${table.status === 'occupied' ? 'border-orange-500/30 shadow-orange-500/5' : 'border-emerald-500/30 shadow-emerald-500/5'}`}
+                                    className={`bg-surface border rounded-2xl p-5 relative overflow-hidden flex flex-col justify-between group transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${!isEditMode ? 'cursor-pointer' : ''} ${table.status === 'occupied' ? 'border-orange-500/35 shadow-orange-500/5' : 'border-emerald-500/35 shadow-emerald-500/5'}`}
                                 >
                                     {/* Edit / Delete overlay actions */}
                                     {isEditMode && (
-                                        <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-20">
-                                            <button onClick={(e) => { e.stopPropagation(); openEdit(table); }} className="bg-black/50 p-1.5 rounded-lg text-text-muted hover:text-white hover:bg-black/80 transition-all backdrop-blur-md">
+                                        <div className="absolute top-3.5 right-3.5 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                                            <button onClick={(e) => { e.stopPropagation(); openEdit(table); }} className="bg-black/60 p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-black/80 transition-all backdrop-blur-md">
                                                 <span className="material-symbols-outlined text-sm">edit</span>
                                             </button>
-                                            <button onClick={(e) => { e.stopPropagation(); handleDelete(table.id); }} className="bg-black/50 p-1.5 rounded-lg text-text-muted hover:text-red-400 hover:bg-black/80 transition-all backdrop-blur-md">
+                                            <button onClick={(e) => { e.stopPropagation(); handleDelete(table.id); }} className="bg-black/60 p-1.5 rounded-lg text-white/80 hover:text-red-400 hover:bg-black/80 transition-all backdrop-blur-md">
                                                 <span className="material-symbols-outlined text-sm">delete</span>
                                             </button>
                                         </div>
                                     )}
 
-                                    <div className="flex justify-between items-start mb-4 pt-1">
-                                        <div>
-                                            <h3 className="text-base font-bold text-white mb-0.5 group-hover:text-coral transition-colors">{table.name}</h3>
-                                            {(table.capacity || table.seats) && (
-                                                <p className="text-xs text-text-muted">{(table.capacity || table.seats)} Lugares</p>
-                                            )}
+                                    <div>
+                                        {/* Row 1: Table Name + Status Badge */}
+                                        <div className="flex items-start justify-between gap-2 mb-3">
+                                            <div className="min-w-0">
+                                                <h3 className="text-base font-bold text-white leading-tight truncate group-hover:text-coral transition-colors">
+                                                    {table.name}
+                                                </h3>
+                                                {(table.capacity || table.seats) && (
+                                                    <p className="text-xs text-text-muted mt-0.5 whitespace-nowrap">
+                                                        {(table.capacity || table.seats)} Lugares
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <div className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1.5 ${table.status === 'occupied' ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/25' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'}`}>
+                                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${table.status === 'occupied' ? 'bg-orange-500 animate-pulse' : 'bg-emerald-500'}`}></span>
+                                                {table.status === 'occupied' ? t('floor.table.statusOccupied') : t('floor.table.statusFree')}
+                                            </div>
                                         </div>
-                                        <div className="flex items-center gap-1.5">
+
+                                        {/* Row 2: Quick Action Buttons (never collide with header or overflow card) */}
+                                        <div className="flex flex-wrap items-center gap-2 mb-3.5">
                                             {table.status === 'occupied' && !isEditMode && tables.length > 1 && (
                                                 <button
                                                     type="button"
                                                     onClick={(e) => { e.stopPropagation(); setTransferSourceTable(table); }}
                                                     title="Transferir Mesa"
-                                                    className="h-7 px-2 rounded-md border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                                    className="h-7 px-2.5 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                                                 >
-                                                    <span className="material-symbols-outlined text-[14px]">swap_horiz</span>
+                                                    <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
                                                     Transferir
                                                 </button>
                                             )}
@@ -251,33 +264,29 @@ export default function Index({
                                                 type="button"
                                                 onClick={(e) => { e.stopPropagation(); setQrTable(table); }}
                                                 title="QR Code da Mesa"
-                                                className="h-7 px-2 rounded-md border border-border-subtle bg-background-dark hover:border-coral text-text-muted hover:text-coral text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                                className="h-7 px-2.5 rounded-lg border border-border-subtle bg-background-dark hover:border-coral text-text-muted hover:text-coral text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                                             >
-                                                <span className="material-symbols-outlined text-[14px]">qr_code_2</span>
-                                                QR
+                                                <span className="material-symbols-outlined text-[15px]">qr_code_2</span>
+                                                QR Code
                                             </button>
-                                            <div className={`px-2 py-1 rounded-md text-[10px] font-bold border flex items-center gap-1 ${table.status === 'occupied' ? 'bg-orange-500/10 text-orange-500 border-orange-500/20' : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'}`}>
-                                                <span className={`w-1.5 h-1.5 rounded-full ${table.status === 'occupied' ? 'bg-orange-500 animate-pulse' : 'bg-emerald-500'}`}></span>
-                                                {table.status === 'occupied' ? t('floor.table.statusOccupied') : t('floor.table.statusFree')}
-                                            </div>
                                         </div>
                                     </div>
 
                                     {table.status === 'occupied' && table.active_order ? (
-                                        <div className="bg-black/40 rounded-xl p-4 border border-white/5 relative overflow-hidden group/order">
+                                        <div className="bg-background-dark rounded-xl p-3.5 border border-border-subtle relative overflow-hidden group/order">
                                             <div className="absolute inset-0 bg-gradient-to-r from-orange-500/5 to-transparent opacity-0 group-hover/order:opacity-100 transition-opacity"></div>
-                                            <div className="flex justify-between items-end relative z-10">
-                                                <div>
-                                                    <span className="text-text-muted text-xs block mb-1">{t('floor.table.currentOrder')}</span>
-                                                    <span className="text-sm font-bold text-white">#{table.active_order.short_code || String(table.active_order.id).substring(0, 5).toUpperCase()}</span>
+                                            <div className="flex justify-between items-end gap-2 relative z-10">
+                                                <div className="min-w-0">
+                                                    <span className="text-text-muted text-[11px] font-medium block mb-0.5">{t('floor.table.currentOrder')}</span>
+                                                    <span className="text-sm font-bold text-white truncate block">#{table.active_order.short_code || String(table.active_order.id).substring(0, 5).toUpperCase()}</span>
                                                 </div>
-                                                <div className="text-right">
-                                                    <span className="text-orange-400 text-xs font-bold block mb-1">
+                                                <div className="text-right shrink-0">
+                                                    <span className="text-orange-600 dark:text-orange-400 text-xs font-bold block mb-0.5 whitespace-nowrap">
                                                         {t('floor.table.elapsedMinutes', { count: Math.floor(table.active_order.elapsed_minutes) })}
                                                     </span>
-                                                    <span className="text-lg font-black text-emerald-400 tracking-tight flex items-center justify-end gap-1">
-                                                        <span className="text-xs text-text-muted font-normal">R$</span>
-                                                        {(table.active_orders?.length > 0 
+                                                    <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 tracking-tight inline-flex items-baseline justify-end gap-1 whitespace-nowrap">
+                                                        <span className="text-xs text-text-muted font-semibold">R$</span>
+                                                        {(table.active_orders?.length > 0
                                                             ? table.active_orders.reduce((sum, o) => sum + (Number(o.total) || 0), 0)
                                                             : Number(table.active_order?.total || 0)
                                                         ).toFixed(2).replace('.', ',')}
@@ -286,8 +295,8 @@ export default function Index({
                                             </div>
                                         </div>
                                     ) : table.status === 'occupied' ? (
-                                        <div className="h-[76px] flex flex-col items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/5 text-center px-3">
-                                            <span className="text-orange-500 dark:text-orange-400 text-xs font-bold">
+                                        <div className="h-[74px] flex flex-col items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/5 text-center px-3">
+                                            <span className="text-orange-600 dark:text-orange-400 text-xs font-bold">
                                                 Ocupada • Sem consumos ainda
                                             </span>
                                             <span className="text-[11px] text-text-muted mt-0.5">
@@ -295,11 +304,11 @@ export default function Index({
                                             </span>
                                         </div>
                                     ) : (
-                                        <div className="h-[76px] flex items-center justify-center rounded-xl border border-dashed border-border-subtle bg-black/20 text-text-muted text-sm">
+                                        <div className="h-[74px] flex items-center justify-center rounded-xl border border-dashed border-border-subtle bg-background-dark/60 text-text-muted text-sm">
                                             {isEditMode ? (
                                                 <span>{t('floor.table.available')}</span>
                                             ) : (
-                                                <div className="flex items-center gap-2 text-emerald-400 font-bold">
+                                                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold">
                                                     <span className="material-symbols-outlined text-lg">add_circle</span>
                                                     {t('floor.table.clickToOpen')}
                                                 </div>
