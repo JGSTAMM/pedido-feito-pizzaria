@@ -95,22 +95,28 @@ class ReportController extends Controller
             ->whereNotNull('coupon_code')
             ->sum('discount_amount')) / 100;
 
-        $channelExpr = "CASE
-            WHEN source_channel = 'table_qr' THEN 'table_qr'
-            WHEN source_channel = 'salon' OR type = 'dine_in' OR (table_id IS NOT NULL AND COALESCE(source_channel, '') <> 'table_qr') THEN 'salon'
-            WHEN source_channel = 'pos' OR (user_id IS NOT NULL AND payment_method_online IS NULL AND COALESCE(source_channel, '') IN ('', 'digital_menu')) THEN 'pos'
-            WHEN source_channel IS NULL OR source_channel = '' THEN 'digital_menu'
-            ELSE source_channel
-        END";
-
         $channelDistribution = Order::whereNotNull('paid_at')
             ->whereNotIn('status', ['cancelled', 'rejected'])
             ->where('created_at', '>=', $last30Days)
-            ->selectRaw("{$channelExpr} as channel, count(*) as count")
-            ->groupByRaw($channelExpr)
-            ->orderByDesc('count')
-            ->get()
-            ->map(fn ($c) => ['channel' => $c->channel, 'count' => (int) $c->count]);
+            ->get(['source_channel', 'type', 'table_id', 'user_id', 'payment_method_online'])
+            ->map(function (Order $o): string {
+                $raw = strtolower(trim((string) ($o->source_channel ?? '')));
+                if ($raw === 'table_qr') {
+                    return 'table_qr';
+                }
+                if ($raw === 'salon' || $o->type === 'dine_in' || $o->table_id !== null) {
+                    return 'salon';
+                }
+                if ($raw === 'pos' || ($o->user_id !== null && empty($o->payment_method_online) && in_array($raw, ['', 'digital_menu'], true))) {
+                    return 'pos';
+                }
+
+                return $raw !== '' ? $raw : 'digital_menu';
+            })
+            ->countBy()
+            ->sortDesc()
+            ->map(fn (int $count, string $channel) => ['channel' => $channel, 'count' => $count])
+            ->values();
 
         $settings = StoreSetting::current();
         $dailyReport = $this->buildDailyReportAction->execute($request->query('date'));
