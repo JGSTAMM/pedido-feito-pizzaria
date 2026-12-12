@@ -12,7 +12,7 @@ import { initMetaPixel, trackPixelEvent } from '@/utils/metaPixel';
 
 export default function Checkout() {
     const { t, formatCurrency } = useI18n();
-    const { checkoutEndpoint, storeAvailability, storeSetting } = usePage().props;
+    const { checkoutEndpoint, storeAvailability, storeSetting, qrTable } = usePage().props;
     const { items, clearCart, cartTotal, cartItemCount } = useCart();
 
     const [couponInput, setCouponInput] = useState('');
@@ -37,7 +37,7 @@ export default function Checkout() {
         handleSubmit,
         handleCreditCardToken,
         handleCreditCardError,
-    } = useCheckout({ items, clearCart, t });
+    } = useCheckout({ items, clearCart, t, qrTable });
 
     const neighborhoods = catalogData?.neighborhoods || [];
     let deliveryFee = 0;
@@ -172,8 +172,12 @@ export default function Checkout() {
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
                 </Link>
                 <div>
-                    <h1 className="text-xl font-black italic tracking-tight">{t('digital_menu.checkout.title')}</h1>
-                    <p className="text-xs font-bold text-primary tracking-widest uppercase">{t('digital_menu.checkout.subtitle')}</p>
+                    <h1 className="text-xl font-black italic tracking-tight">
+                        {qrTable ? `Pedido — ${qrTable.name}` : t('digital_menu.checkout.title')}
+                    </h1>
+                    <p className="text-xs font-bold text-primary tracking-widest uppercase">
+                        {qrTable ? 'Comanda direta para a cozinha' : t('digital_menu.checkout.subtitle')}
+                    </p>
                 </div>
             </header>
 
@@ -201,6 +205,7 @@ export default function Checkout() {
                         neighborhoods={catalogData?.neighborhoods || []}
                         tables={catalogData?.tables || []}
                         storeSetting={catalogData?.storeSetting}
+                        qrTable={qrTable}
                         handleSubmit={(e) => {
                             if (isStoreClosed) {
                                 e?.preventDefault?.();
@@ -252,16 +257,18 @@ export default function Checkout() {
                         <span>{formatCurrency(cartTotal)}</span>
                     </div>
 
-                    <div className="flex items-center justify-between text-sm font-bold text-text-muted">
-                        <span>{t('digital_menu.checkout.delivery_fee')}</span>
-                        {formValues.fulfillmentType === 'delivery' ? (
-                            <span className={deliveryFee > 0 ? "text-white" : "text-emerald-400"}>
-                                {deliveryFee > 0 ? formatCurrency(deliveryFee) : t('digital_menu.checkout.to_calculate')}
-                            </span>
-                        ) : (
-                            <span className="text-emerald-400">{t('digital_menu.checkout.free')}</span>
-                        )}
-                    </div>
+                    {!qrTable && (
+                        <div className="flex items-center justify-between text-sm font-bold text-text-muted">
+                            <span>{t('digital_menu.checkout.delivery_fee')}</span>
+                            {formValues.fulfillmentType === 'delivery' ? (
+                                <span className={deliveryFee > 0 ? "text-white" : "text-emerald-400"}>
+                                    {deliveryFee > 0 ? formatCurrency(deliveryFee) : t('digital_menu.checkout.to_calculate')}
+                                </span>
+                            ) : (
+                                <span className="text-emerald-400">{t('digital_menu.checkout.free')}</span>
+                            )}
+                        </div>
+                    )}
 
                     {/* Cupom de Desconto & Pedido Agendado */}
                     <div className="pt-3 border-t border-white/5 space-y-2.5">
@@ -311,28 +318,30 @@ export default function Checkout() {
                             </div>
                         )}
 
-                        <div className="flex items-center justify-between pt-1">
-                            <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={scheduleEnabled}
-                                    onChange={(e) => {
-                                        setScheduleEnabled(e.target.checked);
-                                        if (!e.target.checked) updateField('scheduledFor', '');
-                                    }}
-                                    className="w-3.5 h-3.5 rounded"
-                                />
-                                Agendar entrega / retirada
-                            </label>
-                            {scheduleEnabled && (
-                                <input
-                                    type="datetime-local"
-                                    value={formValues.scheduledFor || ''}
-                                    onChange={(e) => updateField('scheduledFor', e.target.value)}
-                                    className="h-8 px-2 rounded-lg bg-white/5 border border-white/10 text-[11px] text-white"
-                                />
-                            )}
-                        </div>
+                        {!qrTable && (
+                            <div className="flex items-center justify-between pt-1">
+                                <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={scheduleEnabled}
+                                        onChange={(e) => {
+                                            setScheduleEnabled(e.target.checked);
+                                            if (!e.target.checked) updateField('scheduledFor', '');
+                                        }}
+                                        className="w-3.5 h-3.5 rounded"
+                                    />
+                                    Agendar entrega / retirada
+                                </label>
+                                {scheduleEnabled && (
+                                    <input
+                                        type="datetime-local"
+                                        value={formValues.scheduledFor || ''}
+                                        onChange={(e) => updateField('scheduledFor', e.target.value)}
+                                        className="h-8 px-2 rounded-lg bg-white/5 border border-white/10 text-[11px] text-white"
+                                    />
+                                )}
+                            </div>
+                        )}
 
                         {cashbackEarned > 0 && (
                             <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-400 font-semibold flex items-center justify-between">
@@ -360,7 +369,9 @@ export default function Checkout() {
                             ? t('digital_menu.availability.checkout_blocked_btn')
                             : (isSubmitting
                                 ? t('digital_menu.checkout.submitting_order')
-                                : t('digital_menu.checkout.submit_order'))}
+                                : (qrTable
+                                    ? `Enviar pedido para a cozinha • ${qrTable.name}`
+                                    : t('digital_menu.checkout.submit_order')))}
                     </button>
 
                     <Link

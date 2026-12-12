@@ -77,7 +77,9 @@ class ProcessOnlineCheckoutAction
             $deliveryFee = $this->resolveDeliveryFee($validated);
             $orderType = ($validated['type'] ?? null) === 'dine_in' ? 'salon' : $validated['type'];
 
+            $isPayAtTable = ($validated['payment_method'] ?? '') === 'pay_at_table';
             $isCash = ($validated['payment_method'] ?? '') === 'cash';
+            $goesStraightToKitchen = $isCash || $isPayAtTable;
 
             $deliveryAddress = $validated['delivery_address'] ?? null;
             $customNeighborhood = trim((string) ($validated['custom_neighborhood'] ?? ''));
@@ -88,12 +90,12 @@ class ProcessOnlineCheckoutAction
             // Use forceFill for fields intentionally excluded from $fillable (status, total_amount)
             $order = new Order;
             $order->forceFill([
-                'status' => $isCash ? Order::STATUS_PENDING : Order::STATUS_AWAITING_PAYMENT,
+                'status' => $goesStraightToKitchen ? Order::STATUS_PENDING : Order::STATUS_AWAITING_PAYMENT,
                 'type' => $orderType,
                 'table_id' => $tableId,
                 'cash_register_id' => $availability['cash_register_id'],
                 'customer_name' => $validated['customer_name'],
-                'customer_phone' => $validated['customer_phone'],
+                'customer_phone' => $validated['customer_phone'] ?? null,
                 'neighborhood_id' => $validated['neighborhood_id'] ?? null,
                 'delivery_address' => $deliveryAddress,
                 'delivery_complement' => $validated['delivery_complement'] ?? null,
@@ -175,8 +177,12 @@ class ProcessOnlineCheckoutAction
                 'utm_campaign' => $utmCampaign,
                 'abandoned_cart_id' => $abandonedCartId,
                 'scheduled_for' => $validated['scheduled_for'] ?? null,
-                'source_channel' => 'digital_menu',
+                'source_channel' => $isPayAtTable ? 'table_qr' : 'digital_menu',
             ])->save();
+
+            if ($tableId !== null && $goesStraightToKitchen) {
+                Table::where('id', $tableId)->update(['status' => 'occupied']);
+            }
 
             // Start payment BEFORE committing so we can rollback on gateway failure
             $paymentResult = $this->startPayment($order, $validated);
@@ -195,9 +201,9 @@ class ProcessOnlineCheckoutAction
 
             DB::commit();
 
-            // Cash orders go straight to the kitchen/KDS.
-            // Online payments (PIX / Card) enqueue kitchen printing and broadcast OrderCreated inside markOrderAsPaidOnline() upon approval.
-            if ($isCash) {
+            // Cash and pay_at_table (QR Code comanda da mesa) orders go straight to the kitchen/KDS.
+            // Online payments (PIX / Card / Checkout Pro) enqueue kitchen printing and broadcast OrderCreated inside markOrderAsPaidOnline() upon approval.
+            if ($goesStraightToKitchen) {
                 try {
                     $this->printQueueService->enqueueKitchenTicket($order);
                 } catch (Throwable $queueEx) {
@@ -216,16 +222,18 @@ class ProcessOnlineCheckoutAction
                     Log::warning('Broadcast failed for online order: '.$broadcastEx->getMessage());
                 }
 
-                try {
-                    app(LoyaltyService::class)->creditForOrder($order);
-                } catch (Throwable $loyaltyEx) {
-                    Log::warning('Loyalty credit failed for cash order: '.$loyaltyEx->getMessage());
-                }
+                if (! empty($order->customer_phone)) {
+                    try {
+                        app(LoyaltyService::class)->creditForOrder($order);
+                    } catch (Throwable $loyaltyEx) {
+                        Log::warning('Loyalty credit failed for cash order: '.$loyaltyEx->getMessage());
+                    }
 
-                try {
-                    app(MetaConversionsService::class)->sendOrderPurchaseEvent($order);
-                } catch (Throwable $capiEx) {
-                    Log::warning('Meta CAPI dispatch failed for cash order: '.$capiEx->getMessage());
+                    try {
+                        app(MetaConversionsService::class)->sendOrderPurchaseEvent($order);
+                    } catch (Throwable $capiEx) {
+                        Log::warning('Meta CAPI dispatch failed for cash order: '.$capiEx->getMessage());
+                    }
                 }
             }
 
@@ -433,6 +441,16 @@ class ProcessOnlineCheckoutAction
 
     private function startPayment(Order $order, array $validated): array
     {
+        if (($validated['payment_method'] ?? '') === 'pay_at_table') {
+            return [
+                'success' => true,
+                'data' => [
+                    'id' => null,
+                    'status' => 'pay_at_table',
+                ],
+            ];
+        }
+
         if ($validated['payment_method'] === 'cash') {
             return [
                 'success' => true,
@@ -520,7 +538,9 @@ class ProcessOnlineCheckoutAction
             return [null, __('digital_menu.checkout.errors.table_not_found')];
         }
 
-        if ($table->activeOrders()->exists()) {
+        $isVerifiedTableQr = ! empty($validated['verified_table_qr']);
+
+        if (! $isVerifiedTableQr && $table->activeOrders()->exists()) {
             $ownedOrderIds = (array) session()->get('owned_order_ids', []);
             $ownsActiveOrderOnTable = ! empty($ownedOrderIds)
                 && $table->activeOrders()->whereIn('id', $ownedOrderIds)->exists();

@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\PartnerRestaurant;
 use App\Models\SaasTenant;
 use App\Models\StoreSetting;
+use App\Models\Table;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
@@ -22,6 +23,49 @@ class CustomerMenuController extends Controller
             return redirect('/');
         }
 
+        if (! $this->storeSlugExists($storeSlug)) {
+            abort(404);
+        }
+
+        return $this->index($request);
+    }
+
+    public function tableQrBySlug(Request $request, string $storeSlug, string $tableId): RedirectResponse
+    {
+        if ($this->isInternalHqSlug($storeSlug)) {
+            return redirect('/');
+        }
+
+        if (! $this->storeSlugExists($storeSlug)) {
+            abort(404);
+        }
+
+        $table = Table::find($tableId);
+        if (! $table) {
+            abort(404);
+        }
+
+        $request->session()->put('qr_table_session', [
+            'table_id' => $table->id,
+            'table_name' => $table->name,
+            'store_slug' => $storeSlug,
+            'tenant_id' => $table->saas_tenant_id,
+            'expires_at' => now()->addHours(3)->timestamp,
+        ]);
+
+        return redirect("/{$storeSlug}")
+            ->withCookie(cookie('menu_locale_selected', '1', 60 * 24 * 365));
+    }
+
+    public function exitTableQrBySlug(Request $request, string $storeSlug): RedirectResponse
+    {
+        $request->session()->forget('qr_table_session');
+
+        return redirect("/{$storeSlug}");
+    }
+
+    private function storeSlugExists(string $storeSlug): bool
+    {
         $normalized = str_replace('-', '', strtolower(trim($storeSlug)));
 
         $flagshipAliases = [
@@ -48,11 +92,7 @@ class CustomerMenuController extends Controller
                 ->exists();
         }
 
-        if (! $matched) {
-            abort(404);
-        }
-
-        return $this->index($request);
+        return $matched;
     }
 
     public function checkoutBySlug(Request $request, string $storeSlug): Response|RedirectResponse
@@ -123,7 +163,8 @@ class CustomerMenuController extends Controller
         }
         $hasLocaleSelection = $request->has('lang')
             || $request->has('locale')
-            || $request->cookie('menu_locale_selected') === '1';
+            || $request->cookie('menu_locale_selected') === '1'
+            || ($request->hasSession() && $request->session()->has('qr_table_session'));
 
         if (! $hasLocaleSelection) {
             return Inertia::render('CustomerMenu/WelcomeLanguage', [
@@ -185,7 +226,7 @@ class CustomerMenuController extends Controller
         $orders = [];
 
         if (! empty($ownedIds)) {
-            $orders = Order::with(['items.product', 'items.flavors', 'items.pizzaSize'])
+            $orders = Order::with(['table', 'items.product', 'items.flavors', 'items.pizzaSize'])
                 ->whereIn('id', $ownedIds)
                 ->orderByDesc('created_at')
                 ->limit(30)
@@ -206,6 +247,9 @@ class CustomerMenuController extends Controller
             'short_code' => $order->short_code ?? strtoupper(substr($order->id, 0, 5)),
             'status' => $order->status,
             'type' => $order->type,
+            'table_id' => $order->table_id,
+            'table_name' => $order->table?->name,
+            'source_channel' => $order->source_channel,
             'customer_name' => $order->customer_name,
             'customer_phone' => $order->customer_phone,
             'delivery_address' => $order->delivery_address,
@@ -289,7 +333,7 @@ class CustomerMenuController extends Controller
             }
         }
 
-        $order->load(['items.product', 'items.flavors', 'items.pizzaSize']);
+        $order->load(['table', 'items.product', 'items.flavors', 'items.pizzaSize']);
 
         return Inertia::render('CustomerMenu/PaymentStatus', [
             'orderId' => $order->id,

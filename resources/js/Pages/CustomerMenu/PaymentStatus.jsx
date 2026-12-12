@@ -13,8 +13,10 @@ import TabPayment from './components/checkout/TabPayment';
 
 export default function PaymentStatus() {
     const { t, formatCurrency } = useI18n();
-    const { orderId, orderDetail } = usePage().props;
+    const { orderId, orderDetail, qrTable } = usePage().props;
     const { status, paymentData, isLoading, error } = usePaymentStatusPolling(orderId);
+    const isTableComandaOrder = orderDetail?.type === 'salon' || orderDetail?.source_channel === 'table_qr';
+    const tableLabel = orderDetail?.table_name || qrTable?.name || '';
 
     const [activeTab, setActiveTab] = useState('status'); // 'status', 'order', 'payment'
 
@@ -65,7 +67,18 @@ export default function PaymentStatus() {
                 {/* Status Hero Card */}
                 <div className={`rounded-3xl border p-6 text-center shadow-lg mb-6 ${statusCfg.bg}`}>
                     <div className="text-4xl mb-3">{statusCfg.icon}</div>
+                    {isTableComandaOrder && tableLabel && (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs font-black uppercase tracking-wider mb-3">
+                            <span className="material-symbols-outlined text-[15px]">table_restaurant</span>
+                            {tableLabel} • Comanda
+                        </div>
+                    )}
                     <h1 className={`text-[22px] font-black leading-tight ${statusCfg.color}`}>{statusCfg.label}</h1>
+                    {isTableComandaOrder && (
+                        <p className="text-xs text-white/75 mt-2 leading-relaxed">
+                            Pedido enviado para a cozinha! O valor foi lançado na comanda{tableLabel ? ` da ${tableLabel}` : ''} para pagamento no final.
+                        </p>
+                    )}
 
                     {isLoading && (
                         <div className="flex items-center justify-center gap-2 mt-3" aria-live="polite">
@@ -74,6 +87,16 @@ export default function PaymentStatus() {
                         </div>
                     )}
                     {error && <p className="text-xs text-red-300 mt-3 font-medium bg-red-900/20 py-2 px-3 rounded-lg inline-block" aria-live="assertive">{t('digital_menu.payment.polling_error')}</p>}
+
+                    {isTableComandaOrder && (
+                        <Link
+                            href={menuPath('')}
+                            className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-xs font-black uppercase tracking-widest text-[#0D0D12] hover:bg-primary-dark transition-all shadow-[0_0_20px_rgba(90,90,246,0.3)]"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">add_circle</span>
+                            Pedir mais itens{tableLabel ? ` • ${tableLabel}` : ''}
+                        </Link>
+                    )}
                 </div>
 
                 {/* Tabs Navigation */}

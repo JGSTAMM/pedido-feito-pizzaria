@@ -33,6 +33,7 @@ export default function CheckoutFormPremium({
     neighborhoods,
     tables,
     storeSetting,
+    qrTable = null,
     handleSubmit,
     handleCreditCardToken,
     handleCreditCardError,
@@ -207,6 +208,63 @@ export default function CheckoutFormPremium({
             stopQrScanner();
         };
     }, []);
+
+    if (qrTable?.id) {
+        return (
+            <section className="w-full">
+                {submitError ? (
+                    <p role="alert" className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 p-3 text-sm text-red-200">
+                        {submitError}
+                    </p>
+                ) : null}
+
+                <div
+                    className="space-y-5"
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+                            if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) {
+                                return;
+                            }
+                            e.preventDefault();
+                            if (handleSubmit) handleSubmit(e);
+                        }
+                    }}
+                >
+                    <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 flex items-start gap-3">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
+                            <span className="material-symbols-outlined text-2xl">table_restaurant</span>
+                        </span>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-black uppercase tracking-widest text-emerald-300">
+                                Comanda vinculada pelo QR Code
+                            </p>
+                            <h2 className="text-xl font-black text-white leading-tight mt-0.5">
+                                {qrTable.name}
+                            </h2>
+                            <p className="text-xs text-emerald-100/80 mt-1.5 leading-relaxed">
+                                Seu pedido vai direto para a cozinha e fica lançado na comanda da <strong>{qrTable.name}</strong>. Você paga no final com o garçom ou no caixa.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-text-muted" htmlFor="customerName">
+                            Seu nome <span className="text-[10px] font-normal opacity-70">(opcional — só para identificar quem pediu)</span>
+                        </label>
+                        <input
+                            id="customerName"
+                            type="text"
+                            value={formValues.customerName}
+                            onChange={(event) => updateField('customerName', event.target.value)}
+                            placeholder="Ex: João"
+                            autoComplete="name"
+                            className={fieldClassName}
+                        />
+                    </div>
+                </div>
+            </section>
+        );
+    }
 
     return (
         <section className="w-full">

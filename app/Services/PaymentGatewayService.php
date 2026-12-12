@@ -823,6 +823,10 @@ class PaymentGatewayService
             'paid_at' => $order->paid_at ?? now(),
         ]);
 
+        if (! empty($order->table_id)) {
+            \App\Models\Table::where('id', $order->table_id)->update(['status' => 'occupied']);
+        }
+
         // Create local payment record idempotently
         $paymentAlreadyRecorded = ($gatewayPaymentId !== null && Payment::where('gateway_id', (string) $gatewayPaymentId)->exists())
             || Payment::where('order_id', $order->id)->where('amount', $order->total_amount)->exists();

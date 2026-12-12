@@ -58,7 +58,7 @@ function mapCartItemsToPayload(items) {
     });
 }
 
-function getInitialFormValues(initialValues) {
+function getInitialFormValues(initialValues, qrTable) {
     const vals = { ...INITIAL_FORM_VALUES };
     if (typeof window !== 'undefined') {
         const stored = localStorage.getItem('customerIdentity');
@@ -72,16 +72,35 @@ function getInitialFormValues(initialValues) {
             }
         }
     }
+    if (qrTable?.id) {
+        vals.fulfillmentType = 'dine_in';
+        vals.tableId = qrTable.id;
+        vals.tableCode = qrTable.name || '';
+        vals.paymentMethod = 'pay_at_table';
+    }
     return { ...vals, ...initialValues };
 }
 
-export function useCheckout({ items, clearCart, t, initialValues = {} }) {
-    const [formValues, setFormValues] = useState(() => getInitialFormValues(initialValues));
+export function useCheckout({ items, clearCart, t, initialValues = {}, qrTable = null }) {
+    const [formValues, setFormValues] = useState(() => getInitialFormValues(initialValues, qrTable));
     const [fieldErrors, setFieldErrors] = useState({});
     const [submitError, setSubmitError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const isCartEmpty = useMemo(() => items.length === 0, [items]);
+
+    // Keep table QR lock synchronized if Inertia props refresh
+    useEffect(() => {
+        if (qrTable?.id) {
+            setFormValues((prev) => ({
+                ...prev,
+                fulfillmentType: 'dine_in',
+                tableId: qrTable.id,
+                tableCode: qrTable.name || prev.tableCode,
+                paymentMethod: 'pay_at_table',
+            }));
+        }
+    }, [qrTable?.id, qrTable?.name]);
 
     const updateField = (fieldName, value) => {
         setFormValues((currentState) => {
@@ -110,6 +129,12 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
 
     const validate = () => {
         const nextErrors = {};
+
+        // In exclusive Table QR mode, customer only picks flavors and sends straight to the kitchen/table tab
+        if (qrTable?.id) {
+            setFieldErrors(nextErrors);
+            return true;
+        }
 
         if (!formValues.customerName?.trim()) {
             nextErrors.customerName = t('digital_menu.checkout.errors.customer_name_required');
@@ -160,22 +185,23 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
 
     const performSubmit = async (finalValues) => {
         try {
+            const isLockedTableQr = Boolean(qrTable?.id);
             const payload = {
-                customer_name: finalValues.customerName.trim(),
-                customer_phone: finalValues.customerPhone.trim(),
-                payer_email: finalValues.payerEmail.trim(),
-                payment_method: finalValues.paymentMethod,
-                type: finalValues.fulfillmentType || 'pickup',
+                customer_name: (finalValues.customerName || '').trim() || (isLockedTableQr ? `Cliente (${qrTable.name})` : ''),
+                customer_phone: (finalValues.customerPhone || '').trim(),
+                payer_email: (finalValues.payerEmail || '').trim(),
+                payment_method: isLockedTableQr ? 'pay_at_table' : finalValues.paymentMethod,
+                type: isLockedTableQr ? 'dine_in' : (finalValues.fulfillmentType || 'pickup'),
                 items: mapCartItemsToPayload(items),
                 coupon_code: finalValues.couponCode?.trim() || undefined,
-                scheduled_for: finalValues.scheduledFor?.trim() || undefined,
-                use_cashback: Boolean(finalValues.useCashback),
+                scheduled_for: isLockedTableQr ? undefined : (finalValues.scheduledFor?.trim() || undefined),
+                use_cashback: isLockedTableQr ? false : Boolean(finalValues.useCashback),
                 utm_campaign: finalValues.utmCampaign?.trim() || undefined,
                 session_id: finalValues.sessionId?.trim() || undefined,
             };
 
             // Only include card fields for credit_card or debit_card
-            if (finalValues.paymentMethod === 'credit_card' || finalValues.paymentMethod === 'debit_card') {
+            if (!isLockedTableQr && (finalValues.paymentMethod === 'credit_card' || finalValues.paymentMethod === 'debit_card')) {
                 payload.card_token = finalValues.cardToken;
                 payload.installments = 1;
             }
@@ -194,7 +220,8 @@ export function useCheckout({ items, clearCart, t, initialValues = {} }) {
             }
 
             if (payload.type === 'dine_in') {
-                payload.table_id = finalValues.tableId || null;
+                payload.table_id = (isLockedTableQr ? qrTable.id : finalValues.tableId) || null;
+                payload.table_code = (isLockedTableQr ? qrTable.name : finalValues.tableCode) || null;
             }
 
             const response = await submitOrder(payload);

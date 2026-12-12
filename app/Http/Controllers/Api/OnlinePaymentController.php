@@ -40,12 +40,14 @@ class OnlinePaymentController extends Controller
      */
     public function store(Request $request)
     {
+        $isPayAtTable = $request->input('payment_method') === 'pay_at_table';
+
         $validator = Validator::make($request->all(), [
-            'customer_name' => 'required|string|max:255',
-            'customer_phone' => 'required|string|max:20',
+            'customer_name' => $isPayAtTable ? 'nullable|string|max:255' : 'required|string|max:255',
+            'customer_phone' => $isPayAtTable ? 'nullable|string|max:20' : 'required|string|max:20',
             'payer_email' => 'nullable|email',
             'type' => 'required|in:pickup,delivery,dine_in',
-            'payment_method' => 'required|in:pix,credit_card,debit_card,checkout_pro,cash',
+            'payment_method' => 'required|in:pix,credit_card,debit_card,checkout_pro,cash,pay_at_table',
             'items' => 'required|array|min:1|max:50',
             'items.*.type' => 'required|in:product,pizza',
             'items.*.product_id' => ['required_if:items.*.type,product', 'nullable', 'uuid', $this->tenantExists('products')],
@@ -62,9 +64,9 @@ class OnlinePaymentController extends Controller
             'custom_neighborhood' => 'nullable|string|max:100',
             'delivery_address' => 'required_if:type,delivery|nullable|string|max:500',
             'delivery_complement' => 'nullable|string|max:255',
-            // Dine-in fields
-            'table_id' => ['required_if:type,dine_in', 'nullable', 'string', $this->tenantExists('tables')],
-            'table_code' => 'required_if:type,dine_in|nullable|string|max:50',
+            // Dine-in fields (accepts either table_id or table_code)
+            'table_id' => ['nullable', 'string', $this->tenantExists('tables')],
+            'table_code' => 'nullable|string|max:50',
             // Card fields (only meaningful for credit_card method)
             'card_token' => 'nullable|string',
             'installments' => 'nullable|integer|min:1|max:12',
@@ -84,6 +86,45 @@ class OnlinePaymentController extends Controller
         }
 
         $validated = $validator->validated();
+
+        if (
+            ($validated['type'] ?? null) === 'dine_in'
+            && empty($validated['table_id'])
+            && empty(trim((string) ($validated['table_code'] ?? '')))
+        ) {
+            return response()->json([
+                'success' => false,
+                'errors' => ['table_code' => [__('digital_menu.checkout.errors.table_code_required')]],
+            ], 422);
+        }
+
+        // Security guard: pay_at_table is ONLY allowed for an active, verified Table QR session matching that exact table
+        if ($isPayAtTable) {
+            $qrSession = $request->hasSession() ? $request->session()->get('qr_table_session') : null;
+            $sessionTableId = is_array($qrSession) ? (string) ($qrSession['table_id'] ?? '') : '';
+            $sessionExpiresAt = is_array($qrSession) ? (int) ($qrSession['expires_at'] ?? 0) : 0;
+            $requestedTableId = (string) ($validated['table_id'] ?? '');
+
+            if (
+                ($validated['type'] ?? null) !== 'dine_in'
+                || $sessionTableId === ''
+                || $sessionExpiresAt <= now()->timestamp
+                || ($requestedTableId !== '' && $requestedTableId !== $sessionTableId)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Sessão da mesa inválida ou expirada. Escaneie o QR Code da sua mesa novamente.',
+                ], 422);
+            }
+
+            $validated['table_id'] = $sessionTableId;
+            $validated['table_code'] = (string) ($qrSession['table_name'] ?? ($validated['table_code'] ?? ''));
+            $validated['customer_name'] = trim((string) ($validated['customer_name'] ?? '')) !== ''
+                ? trim((string) $validated['customer_name'])
+                : 'Cliente ('.($validated['table_code'] ?: 'Mesa').')';
+            $validated['customer_phone'] = trim((string) ($validated['customer_phone'] ?? '')) ?: null;
+            $validated['verified_table_qr'] = true;
+        }
 
         // Cross-field validation: delivery requires at least one of neighborhood_id or custom_neighborhood
         if (
@@ -109,10 +150,14 @@ class OnlinePaymentController extends Controller
 
             session()->put('current_order_id', $orderId);
             session()->put('owned_order_ids', array_slice($ownedIds, -30));
-            session()->put('customer_phone', $validated['customer_phone']);
 
-            return response()->json($result['payload'], $result['status'])
-                ->cookie('customer_phone', $validated['customer_phone'], 60 * 24 * 365);
+            $response = response()->json($result['payload'], $result['status']);
+            if (! empty($validated['customer_phone'])) {
+                session()->put('customer_phone', $validated['customer_phone']);
+                $response->cookie('customer_phone', $validated['customer_phone'], 60 * 24 * 365);
+            }
+
+            return $response;
         }
 
         return response()->json($result['payload'], $result['status']);

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useForm, router } from '@inertiajs/react';
+import { useForm, router, usePage } from '@inertiajs/react';
 import { norm } from '@/utils/normalize';
 import AppLayout from '@/Layouts/AppLayout';
 import TableOrderDrawer from './TableOrderDrawer';
@@ -40,7 +40,9 @@ export default function Index({
     borderOptions = [],
 }) {
     const { t } = useI18n();
+    const { activeTenant, storeSetting } = usePage().props;
     const [searchTerm, setSearchTerm] = useState('');
+    const [copiedQrLink, setCopiedQrLink] = useState(false);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [isEditMode, setIsEditMode] = useState(false);
@@ -118,6 +120,67 @@ export default function Index({
                 onSuccess: () => setIsFormOpen(false),
             });
         }
+    };
+
+    const storeSlug = activeTenant?.slug || 'sresralucchese';
+    const storeDisplayName = storeSetting?.store_name || activeTenant?.name || 'Pedido Feito';
+
+    const getTableQrUrl = (table) => {
+        if (!table) return '';
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.pedidofeito.tech';
+        return `${origin}/${storeSlug}/mesa/${table.id}`;
+    };
+
+    const getTableQrImageUrl = (table, size = 300) => {
+        const targetUrl = getTableQrUrl(table);
+        return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=8&data=${encodeURIComponent(targetUrl)}`;
+    };
+
+    const handleCopyQrUrl = async (table) => {
+        const url = getTableQrUrl(table);
+        if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopiedQrLink(true);
+            setTimeout(() => setCopiedQrLink(false), 2000);
+        } catch {
+            // fallback ignored
+        }
+    };
+
+    const handlePrintTableQrCard = (table) => {
+        if (!table || typeof window === 'undefined') return;
+        const qrImg = getTableQrImageUrl(table, 360);
+        const safeStore = String(storeDisplayName).replace(/[<>&"]/g, '');
+        const safeTable = String(table.name).replace(/[<>&"]/g, '');
+        const win = window.open('', '_blank', 'width=480,height=680');
+        if (!win) {
+            window.print();
+            return;
+        }
+        win.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>QR Code - ${safeTable}</title><style>
+            *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
+            body{margin:0;padding:24px;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f4f5f7;}
+            .card{width:340px;background:#fff;border:2px solid #111827;border-radius:24px;padding:28px 24px;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.08);}
+            .store{font-size:13px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#6b7280;margin:0 0 6px;}
+            .table{font-size:32px;font-weight:900;color:#111827;margin:0 0 18px;}
+            .qr-wrap{display:inline-block;padding:12px;border:2px dashed #e5e7eb;border-radius:18px;background:#fff;margin-bottom:18px;}
+            .qr-wrap img{display:block;width:230px;height:230px;}
+            .cta{font-size:15px;font-weight:800;color:#111827;margin:0 0 6px;}
+            .sub{font-size:12px;color:#4b5563;margin:0 0 14px;line-height:1.4;}
+            .foot{font-size:10px;font-weight:700;color:#9ca3af;letter-spacing:.08em;text-transform:uppercase;border-top:1px solid #f3f4f6;padding-top:12px;}
+            @media print{body{background:#fff;padding:0;}.card{box-shadow:none;}}
+        </style></head><body>
+            <div class="card">
+                <p class="store">${safeStore}</p>
+                <h1 class="table">${safeTable}</h1>
+                <div class="qr-wrap"><img src="${qrImg}" alt="QR Code ${safeTable}" onload="setTimeout(function(){window.print();}, 250)" /></div>
+                <p class="cta">Faça seu pedido direto da mesa</p>
+                <p class="sub">Aponte a câmera do celular, escolha seus sabores e envie direto para a cozinha.</p>
+                <div class="foot">QR Code Exclusivo • ${safeTable}</div>
+            </div>
+        </body></html>`);
+        win.document.close();
     };
 
     // ── Table Click Handler ──
@@ -393,25 +456,62 @@ export default function Index({
             </Modal>
 
             {/* Table QR Code Modal */}
-            <Modal isOpen={!!qrTable} onClose={() => setQrTable(null)} title={`QR Code — ${qrTable?.name || ''}`}>
+            <Modal isOpen={!!qrTable} onClose={() => { setQrTable(null); setCopiedQrLink(false); }} title={`QR Code Exclusivo — ${qrTable?.name || ''}`}>
                 {qrTable && (
                     <div className="flex flex-col items-center gap-4 text-center">
-                        <img
-                            src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(`${typeof window !== 'undefined' ? window.location.origin : ''}/menu/checkout?table=${encodeURIComponent(qrTable.name)}`)}`}
-                            alt={`QR Code ${qrTable.name}`}
-                            className="w-48 h-48 rounded-xl bg-white p-2 border border-border-subtle"
-                        />
-                        <p className="text-xs text-text-muted">
-                            Ao escanear, o cliente abre o cardápio digital já vinculado à <strong>{qrTable.name}</strong>.
-                        </p>
-                        <button
-                            type="button"
-                            onClick={() => window.print()}
-                            className="h-8 px-4 rounded-lg bg-coral-btn hover:bg-coral-hover pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                            <span className="material-symbols-outlined text-[16px]">print</span>
-                            Imprimir QR Code
-                        </button>
+                        <div className="w-full max-w-xs rounded-2xl bg-white text-slate-900 p-5 border border-border-subtle shadow-lg">
+                            <p className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">
+                                {storeDisplayName}
+                            </p>
+                            <h4 className="text-2xl font-black text-slate-900 mt-0.5 mb-3">
+                                {qrTable.name}
+                            </h4>
+                            <img
+                                src={getTableQrImageUrl(qrTable, 280)}
+                                alt={`QR Code exclusivo ${qrTable.name}`}
+                                className="w-48 h-48 mx-auto rounded-xl bg-white p-1.5 border border-slate-200"
+                            />
+                            <p className="text-xs font-bold text-slate-800 mt-3">
+                                Aponte a câmera para pedir direto da mesa
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                                Já vincula automaticamente à <strong>{qrTable.name}</strong> (sem balcão, retirada ou entrega).
+                            </p>
+                        </div>
+
+                        <div className="w-full max-w-md rounded-xl border border-border-subtle bg-background-dark px-3 py-2 flex items-center justify-between gap-2 text-left">
+                            <span className="text-[11px] font-mono text-text-muted truncate select-all">
+                                {getTableQrUrl(qrTable)}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => handleCopyQrUrl(qrTable)}
+                                className="shrink-0 h-7 px-2.5 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                                <span className="material-symbols-outlined text-[14px]">{copiedQrLink ? 'check' : 'content_copy'}</span>
+                                {copiedQrLink ? 'Copiado' : 'Copiar'}
+                            </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handlePrintTableQrCard(qrTable)}
+                                className="h-9 px-4 rounded-xl bg-coral-btn hover:bg-coral-hover pf-keep-white text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">print</span>
+                                Imprimir Placa da Mesa
+                            </button>
+                            <a
+                                href={getTableQrUrl(qrTable)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="h-9 px-4 rounded-xl border border-border-subtle bg-surface hover:bg-surface-hover text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                                Testar Link
+                            </a>
+                        </div>
                     </div>
                 )}
             </Modal>

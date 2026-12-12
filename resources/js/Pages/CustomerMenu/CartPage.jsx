@@ -12,7 +12,7 @@ import { menuPath } from './utils/menuHelpers';
 
 export default function CartPage() {
     const { t, formatCurrency } = useI18n();
-    const { storeAvailability } = usePage().props;
+    const { storeAvailability, qrTable } = usePage().props;
     const { data: catalogData } = useDigitalMenuQuery();
     const effectiveAvailability = catalogData?.store_availability ?? storeAvailability ?? null;
     const isStoreClosed = Boolean(effectiveAvailability && !effectiveAvailability.is_accepting_orders);
@@ -35,6 +35,10 @@ export default function CartPage() {
 
     const handleCheckoutClick = () => {
         if (isStoreClosed) {
+            return;
+        }
+        if (qrTable) {
+            router.visit(menuPath('/checkout'));
             return;
         }
         if (!identity) {
@@ -70,7 +74,11 @@ export default function CartPage() {
                     </Link>
                     <div>
                         <h1 className="text-xl font-black italic tracking-tight">{t('digital_menu.cart.title')}</h1>
-                        {identity && (
+                        {qrTable ? (
+                            <p className="text-xs font-bold text-emerald-400 tracking-wider uppercase">
+                                Pedido para {qrTable.name}
+                            </p>
+                        ) : identity && (
                             <p className="text-xs font-bold text-primary tracking-widest uppercase">{t('digital_menu.checkout.greeting', { name: identity.name }) || `Olá, ${identity.name}`}</p>
                         )}
                     </div>
@@ -162,10 +170,12 @@ export default function CartPage() {
                                 <span>{formatCurrency(cartTotal)}</span>
                             </div>
 
-                            <div className="flex items-center justify-between text-sm font-bold text-text-muted">
-                                <span>{t('digital_menu.checkout.delivery_fee')}</span>
-                                <span className="text-[10px] uppercase tracking-widest text-[#06b6d4]">{t('digital_menu.checkout.to_calculate')}</span>
-                            </div>
+                            {!qrTable && (
+                                <div className="flex items-center justify-between text-sm font-bold text-text-muted">
+                                    <span>{t('digital_menu.checkout.delivery_fee')}</span>
+                                    <span className="text-[10px] uppercase tracking-widest text-[#06b6d4]">{t('digital_menu.checkout.to_calculate')}</span>
+                                </div>
+                            )}
 
                             <hr className="border-white/10 my-4" />
 
@@ -184,7 +194,9 @@ export default function CartPage() {
                         >
                             {isStoreClosed
                                 ? t('digital_menu.availability.checkout_blocked_btn')
-                                : (t('digital_menu.checkout.submit_order') || 'Finalizar Pedido')}
+                                : (qrTable
+                                    ? `Confirmar pedido • ${qrTable.name}`
+                                    : (t('digital_menu.checkout.submit_order') || 'Finalizar Pedido'))}
                         </button>
 
                         <Link

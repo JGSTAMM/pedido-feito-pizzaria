@@ -356,6 +356,8 @@ Route::prefix('{storeSlug}')
     ->where(['storeSlug' => '[a-z0-9-]+'])
     ->group(function () {
         Route::get('/', [CustomerMenuController::class, 'storeBySlug'])->name('customer-menu.store-slug');
+        Route::get('/mesa/{tableId}', [CustomerMenuController::class, 'tableQrBySlug'])->name('customer-menu.slug.table-qr');
+        Route::post('/mesa/sair', [CustomerMenuController::class, 'exitTableQrBySlug'])->name('customer-menu.slug.table-qr-exit');
         Route::get('/checkout', [CustomerMenuController::class, 'checkoutBySlug'])->name('customer-menu.slug.checkout');
         Route::get('/orders', [CustomerMenuController::class, 'ordersBySlug'])->name('customer-menu.slug.orders');
         Route::get('/cart', [CustomerMenuController::class, 'cartBySlug'])->name('customer-menu.slug.cart');

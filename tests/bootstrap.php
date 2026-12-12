@@ -1,6 +1,6 @@
 <?php
 
-$loader = require __DIR__.'/../vendor/autoload.php';
+$loader = require (realpath(__DIR__.'/../vendor/autoload.php') ?: __DIR__.'/../vendor/autoload.php');
 $baseDir = dirname(__DIR__);
 $_ENV['APP_BASE_PATH'] = $baseDir;
 $_SERVER['APP_BASE_PATH'] = $baseDir;

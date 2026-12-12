@@ -29,7 +29,7 @@ import PedidoFeitoMark from '@/Components/Brand/PedidoFeitoBrand';
 
 export default function CustomerMenu() {
     const { t, formatCurrency, translateDynamic } = useI18n();
-    const { storeSetting, storeAvailability, lastOrder } = usePage().props;
+    const { storeSetting, storeAvailability, lastOrder, qrTable } = usePage().props;
     const { data, isLoading } = useDigitalMenuQuery();
     const effectiveAvailability = data?.store_availability ?? storeAvailability ?? null;
 
@@ -179,6 +179,29 @@ export default function CustomerMenu() {
                 dynamicHoursSummary={dynamicHoursSummary}
                 scrolled={scrolled}
             />
+
+            {qrTable && (
+                <div className="sticky top-0 z-30 bg-emerald-950/95 backdrop-blur-md border-b border-emerald-500/30 px-4 py-2.5 shadow-lg">
+                    <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
+                                <span className="material-symbols-outlined text-[18px]">table_restaurant</span>
+                            </span>
+                            <div className="min-w-0">
+                                <p className="text-xs font-black uppercase tracking-wider text-emerald-300 truncate">
+                                    Você está na {qrTable.name}
+                                </p>
+                                <p className="text-[11px] text-emerald-100/80 truncate">
+                                    Escolha seus sabores e envie direto para a cozinha
+                                </p>
+                            </div>
+                        </div>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-200">
+                            Comanda
+                        </span>
+                    </div>
+                </div>
+            )}
 
             <div className="px-4 mt-4">
                 <StoreClosedBanner storeAvailability={effectiveAvailability} />

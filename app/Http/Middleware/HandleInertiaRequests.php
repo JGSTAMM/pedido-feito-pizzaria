@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Order;
 use App\Models\SaasTenant;
 use App\Models\StoreSetting;
+use App\Models\Table;
 use App\Models\TrialLead;
 use App\Services\SaasHqWorkspaceService;
 use App\Services\StoreAvailabilityService;
@@ -113,6 +114,32 @@ class HandleInertiaRequests extends Middleware
                 ->all();
         }
 
+        $qrTable = null;
+        if ($request->hasSession()) {
+            $qrSession = $request->session()->get('qr_table_session');
+            if (is_array($qrSession) && ! empty($qrSession['table_id'])) {
+                $notExpired = (int) ($qrSession['expires_at'] ?? 0) > now()->timestamp;
+                $tenantMatches = $activeTenant === null
+                    || empty($qrSession['tenant_id'])
+                    || (string) $qrSession['tenant_id'] === (string) $activeTenant->id;
+
+                if ($notExpired && $tenantMatches) {
+                    $liveTable = Table::find($qrSession['table_id']);
+                    if ($liveTable) {
+                        $qrTable = [
+                            'id' => $liveTable->id,
+                            'name' => $liveTable->name,
+                            'store_slug' => $qrSession['store_slug'] ?? $activeTenant?->slug,
+                        ];
+                    } else {
+                        $request->session()->forget('qr_table_session');
+                    }
+                } elseif (! $notExpired) {
+                    $request->session()->forget('qr_table_session');
+                }
+            }
+        }
+
         return [
             ...parent::share($request),
             'auth' => [
@@ -186,6 +213,7 @@ class HandleInertiaRequests extends Middleware
             })() : null,
             'storeAvailability' => $storeAvailability,
             'activeOrdersCount' => $activeOrdersCount,
+            'qrTable' => $qrTable,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

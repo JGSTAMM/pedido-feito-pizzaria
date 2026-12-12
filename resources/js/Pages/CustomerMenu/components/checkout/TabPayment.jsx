@@ -53,12 +53,23 @@ export default function TabPayment({ statusKey, paymentData, orderDetail, format
                 </div>
             )}
 
-            {/* Info de Dinheiro */}
+            {/* Info de Comanda da Mesa ou Dinheiro */}
             {isCashPayment && statusKey !== 'delivered' && statusKey !== 'completed' && statusKey !== 'cancelled' && (
-                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 text-center">
-                    <p className="text-base font-bold text-amber-400 mb-1">💵 {t('digital_menu.payment.cash_on_delivery_title', { type: orderDetail.type === 'delivery' ? t('digital_menu.payment.delivery_type') : t('digital_menu.payment.pickup_type') })}</p>
-                    <p className="text-sm text-white/60">{t('digital_menu.payment.cash_on_delivery_desc')}</p>
-                </div>
+                orderDetail?.type === 'salon' || orderDetail?.source_channel === 'table_qr' ? (
+                    <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-center">
+                        <p className="text-base font-bold text-emerald-300 mb-1">
+                            🍽️ Lançado na comanda{orderDetail?.table_name ? ` da ${orderDetail.table_name}` : ' da mesa'}
+                        </p>
+                        <p className="text-sm text-white/70">
+                            Seu pedido já foi enviado para a cozinha. Ao terminar, basta fechar a conta com o garçom ou no caixa.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 text-center">
+                        <p className="text-base font-bold text-amber-400 mb-1">💵 {t('digital_menu.payment.cash_on_delivery_title', { type: orderDetail.type === 'delivery' ? t('digital_menu.payment.delivery_type') : t('digital_menu.payment.pickup_type') })}</p>
+                        <p className="text-sm text-white/60">{t('digital_menu.payment.cash_on_delivery_desc')}</p>
+                    </div>
+                )
             )}
 
             {/* Resumo de Valores */}
