@@ -433,7 +433,7 @@ class OmnichannelAiService
                     flavors: $flavors,
                     border: $border,
                     quantity: max(1, (int) ($pending['quantity'] ?? 1)),
-                    notes: $pending['notes'] ?? $itemNotes
+                    notes: $this->mergeItemNotes($pending['notes'] ?? null, $itemNotes)
                 );
                 if ($builtPizza) {
                     $matchedItems[] = $builtPizza;
@@ -473,6 +473,12 @@ class OmnichannelAiService
         $matchedSize = $this->matchPizzaSize($workingNorm, $sizes, false);
         $matchedBorder = $this->matchBorder($workingNorm, $borders);
 
+        $pizzaItemNotes = $this->extractItemNotes(
+            $text,
+            $matchedFlavors->pluck('name')->all(),
+            $matchedBorder?->name
+        );
+
         if ($matchedFlavors->isNotEmpty()) {
             $effectiveSize = $matchedSize ?: ($sizes->count() === 1 ? $sizes->first() : null);
 
@@ -483,7 +489,7 @@ class OmnichannelAiService
                     flavors: $flavors,
                     border: $matchedBorder,
                     quantity: $defaultQty,
-                    notes: $itemNotes
+                    notes: $pizzaItemNotes
                 );
                 if ($builtPizza) {
                     $matchedItems[] = $builtPizza;
@@ -491,13 +497,21 @@ class OmnichannelAiService
                 }
             } elseif ($sizes->isNotEmpty()) {
                 // Customer chose flavors without specifying size -> ask size next!
+                $existingPendingNotes = is_array($cart['pending_pizza'] ?? null)
+                    ? ($cart['pending_pizza']['notes'] ?? null)
+                    : null;
+                $samePendingFlavors = is_array($cart['pending_pizza'] ?? null)
+                    && (array) ($cart['pending_pizza']['flavor_ids'] ?? []) === $matchedFlavors->pluck('id')->all();
+
                 $cart['pending_pizza'] = [
                     'flavor_ids' => $matchedFlavors->pluck('id')->all(),
                     'flavor_names' => $matchedFlavors->pluck('name')->all(),
-                    'border_id' => $matchedBorder?->id,
-                    'border_name' => $matchedBorder?->name,
+                    'border_id' => $matchedBorder?->id ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_id'] ?? null) : null),
+                    'border_name' => $matchedBorder?->name ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_name'] ?? null) : null),
                     'quantity' => $defaultQty,
-                    'notes' => $itemNotes,
+                    'notes' => $samePendingFlavors
+                        ? $this->mergeItemNotes($existingPendingNotes, $pizzaItemNotes)
+                        : $pizzaItemNotes,
                 ];
             } else {
                 // Store has flavors but no PizzaSize configured: use flavor real base_price
@@ -511,7 +525,7 @@ class OmnichannelAiService
                     'quantity' => $defaultQty,
                     'unit_price' => $unitPrice,
                     'subtotal' => round($unitPrice * $defaultQty, 2),
-                    'notes' => $itemNotes,
+                    'notes' => $pizzaItemNotes,
                 ];
             }
         } elseif ($matchedBorder && ! empty($cart['items'])) {
@@ -540,6 +554,20 @@ class OmnichannelAiService
             $keywordMatched = $this->matchProductsByKeywords($workingNorm, $products, $defaultQty, $itemNotes);
             foreach ($keywordMatched as $prodItem) {
                 $matchedItems[] = $prodItem;
+            }
+        }
+
+        // 3d. If customer sent only a follow-up observation/adaptation (e.g. "com palha por cima", "sem cebola"), attach to pending pizza or last pizza
+        if ($matchedItems === [] && $matchedFlavors->isEmpty() && $pizzaItemNotes !== null) {
+            if (! empty($cart['pending_pizza'])) {
+                $cart['pending_pizza']['notes'] = $this->mergeItemNotes($cart['pending_pizza']['notes'] ?? null, $pizzaItemNotes);
+            } elseif (! empty($cart['items'])) {
+                for ($i = count($cart['items']) - 1; $i >= 0; $i--) {
+                    if (($cart['items'][$i]['type'] ?? '') === 'pizza') {
+                        $cart['items'][$i]['notes'] = $this->mergeItemNotes($cart['items'][$i]['notes'] ?? null, $pizzaItemNotes);
+                        break;
+                    }
+                }
             }
         }
 
@@ -908,11 +936,13 @@ class OmnichannelAiService
 
         if ($intent === 'need_pizza_size' && ! empty($cart['pending_pizza'])) {
             $flavorsLabel = implode(' + ', (array) ($cart['pending_pizza']['flavor_names'] ?? []));
+            $pendingNote = trim((string) ($cart['pending_pizza']['notes'] ?? ''));
+            $notePreview = $pendingNote !== '' ? " _(Obs: {$pendingNote})_" : '';
             $sizesList = $catalog['sizes']->values()->map(function (PizzaSize $s, int $i) {
                 return '*'.($i + 1)."* — {$s->name} ({$s->slices} fatias, até {$s->max_flavors} sabores)";
             })->implode("\n");
 
-            return "Anotei o sabor *{$flavorsLabel}*! 🍕\nQual *tamanho* você prefere?\n\n{$sizesList}\n\nResponda com o número ou o nome do tamanho (ex.: *Grande*).";
+            return "Anotei o sabor *{$flavorsLabel}*{$notePreview}! 🍕\nQual *tamanho* você prefere?\n\n{$sizesList}\n\nResponda com o número ou o nome do tamanho (ex.: *Grande*).";
         }
 
         if ($intent === 'add_items' || $intent === 'proceed_checkout') {
@@ -1437,19 +1467,86 @@ class OmnichannelAiService
         return $fallback;
     }
 
-    private function extractItemNotes(string $rawText): ?string
+    /**
+     * @param  array<int, string>  $matchedFlavorNames
+     */
+    private function extractItemNotes(string $rawText, array $matchedFlavorNames = [], ?string $matchedBorderName = null): ?string
     {
-        if (preg_match_all('/\b((?:sem|tirar|pouco|pouca|bem|mal)\s+[a-zà-ú]{3,20}(?:\s+[a-zà-ú]{2,15})?)/iu', $rawText, $matches)) {
-            $clean = collect($matches[1])
-                ->map(fn ($s) => trim($s))
-                ->filter(fn ($s) => ! preg_match('/\b(sem\s+taxa|sem\s+troco)\b/i', $s))
-                ->unique()
-                ->implode(', ');
+        $parts = [];
 
-            return $clean !== '' ? $clean : null;
+        // 1. Removals & preparation adjustments (sem cebola, tirar azeitona, bem assada, pouco sal...)
+        if (preg_match_all('/\b((?:sem|tirar|retirar|pouco|pouca|bem|mal)\s+[\p{L}]{3,20}(?:\s+[\p{L}]{2,15})?)/iu', $rawText, $matches)) {
+            foreach ($matches[1] as $m) {
+                $clean = trim((string) $m);
+                if (! preg_match('/\b(sem\s+taxa|sem\s+troco|bem\s+vind[oa]|bem\s+obrigad[oa])\b/iu', $clean)) {
+                    $parts[] = $clean;
+                }
+            }
         }
 
-        return null;
+        // 2. Additions / custom adaptations for kitchen notes (e.g. "com palha", "com batata palha por cima", "com extra de bacon")
+        $normalizedFlavorNames = array_map(
+            fn (string $name) => WhatsAppCatalogContextBuilder::normalize($name),
+            $matchedFlavorNames
+        );
+        $normalizedBorder = $matchedBorderName ? WhatsAppCatalogContextBuilder::normalize($matchedBorderName) : '';
+
+        if (preg_match_all('/\b((?:com|c\/|acrescentar|colocar|botar|extra\s+de|adicional\s+de)\s+[\p{L}]{3,20}(?:\s+[\p{L}]{2,15}){0,3})/iu', $rawText, $addMatches)) {
+            $nonFoodPattern = '/^(?:com|c\/)\s+(?:borda|pix|cart[aã]o|cr[eé]dito|d[eé]bito|dinheiro|troco|entrega|retirada|taxa|cupom|desconto|cashback|voc[eê]|voce|certeza|calma|urg[eê]ncia|favor|gentileza|tudo|eles|elas|a\s+gente|o\s+pedido|um\s+pedido|uma\s+pizza|duas\s+pizzas)\b/iu';
+
+            foreach ($addMatches[1] as $m) {
+                $clean = trim((string) preg_replace('/\b(?:tele|entrega|retirada|broto|grande|media|familia|gigante|pix|cartao|dinheiro)\b.*$/iu', '', (string) $m));
+                $clean = trim($clean, " \t\n\r\0\x0B.,;:!?");
+                if ($clean === '' || mb_strlen($clean) < 6) {
+                    continue;
+                }
+                if (preg_match($nonFoodPattern, $clean)) {
+                    continue;
+                }
+
+                $cleanNorm = WhatsAppCatalogContextBuilder::normalize($clean);
+                $insideMatchedFlavor = false;
+                foreach ($normalizedFlavorNames as $fNorm) {
+                    if ($fNorm !== '' && str_contains($fNorm, $cleanNorm)) {
+                        $insideMatchedFlavor = true;
+                        break;
+                    }
+                }
+                if ($insideMatchedFlavor) {
+                    continue;
+                }
+                if ($normalizedBorder !== '' && str_contains($normalizedBorder, $cleanNorm)) {
+                    continue;
+                }
+
+                $parts[] = $clean;
+            }
+        }
+
+        $result = collect($parts)
+            ->map(fn (string $s) => trim($s))
+            ->filter()
+            ->unique(fn (string $s) => WhatsAppCatalogContextBuilder::normalize($s))
+            ->implode(', ');
+
+        return $result !== '' ? $result : null;
+    }
+
+    private function mergeItemNotes(?string $existing, ?string $incoming): ?string
+    {
+        $a = trim((string) ($existing ?? ''));
+        $b = trim((string) ($incoming ?? ''));
+        if ($a === '') {
+            return $b !== '' ? $b : null;
+        }
+        if ($b === '') {
+            return $a;
+        }
+        if (str_contains(WhatsAppCatalogContextBuilder::normalize($a), WhatsAppCatalogContextBuilder::normalize($b))) {
+            return $a;
+        }
+
+        return "{$a}, {$b}";
     }
 
     /**
@@ -1983,7 +2080,8 @@ class OmnichannelAiService
                 ."4. NUNCA diga 'pedido confirmado' ou 'já vai para a cozinha' — somente o sistema confirma o pedido depois que o cliente responde SIM ou CONFIRMAR PEDIDO com itens no carrinho.\n"
                 ."5. Formatação WhatsApp: use negrito com UM asterisco (*texto*), NUNCA dois (**texto**).\n"
                 ."6. Na primeira saudação ou quando o cliente disser 'oi/olá/boa noite' com carrinho vazio, SEMPRE envie o link {$menuUrl} avisando: 'Aqui está nosso Cardápio Digital — você pode pedir sozinho(a) por lá ou montar direto aqui no WhatsApp!'\n"
-                .'7. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
+                ."7. Adaptações e acréscimos nas observações (ex.: 'filé com palha', 'batata palha por cima', 'sem cebola', 'bem assada'): quando o sabor base existe no CATÁLOGO REAL DA LOJA (ex.: *Filé*), NUNCA recuse o pedido! Confirme educadamente que você já anotou o sabor base com o acréscimo/adaptação nas *observações para a cozinha* (ex.: 'Perfeito! Anoto a pizza de *Filé* com observação *com batata palha por cima* para a cozinha!') e siga normalmente perguntando tamanho, entrega/retirada e pagamento.\n"
+                .'8. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(
                 systemPrompt: $systemPrompt,
