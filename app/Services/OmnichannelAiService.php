@@ -468,28 +468,38 @@ class OmnichannelAiService
             $workingNorm = trim(str_replace($prodNorm, ' ', $workingNorm));
         }
 
-        // 3b. Match Pizza Size + Multi-Flavor Pizzas (with real PizzaPriceService calculation)
-        $matchedFlavors = $this->matchPizzaFlavors($workingNorm, $flavors);
-        $matchedSize = $this->matchPizzaSize($workingNorm, $sizes, false);
+        // 3b. Match Pizza Size + Multi-Flavor Pizzas (supports MULTIPLE pizzas per message!)
         $matchedBorder = $this->matchBorder($workingNorm, $borders);
+        $pizzaSegments = $this->splitPizzaSegments($workingNorm, $sizes);
+        $anyMatchedFlavors = false;
+        $isMultiSegment = count($pizzaSegments) > 1;
 
-        $pizzaItemNotes = $this->extractItemNotes(
-            $text,
-            $matchedFlavors->pluck('name')->all(),
-            $matchedBorder?->name
-        );
+        foreach ($pizzaSegments as $segment) {
+            $segFlavors = $this->matchPizzaFlavors($segment, $flavors);
+            if ($segFlavors->isEmpty()) {
+                continue;
+            }
 
-        if ($matchedFlavors->isNotEmpty()) {
-            $effectiveSize = $matchedSize ?: ($sizes->count() === 1 ? $sizes->first() : null);
+            $anyMatchedFlavors = true;
+            $segSize = $this->matchPizzaSize($segment, $sizes, false);
+            $segBorder = $this->matchBorder($segment, $borders);
+            $segQty = $this->extractQuantity($segment);
+            $segNotes = $this->extractItemNotes(
+                $isMultiSegment ? $segment : $text,
+                $segFlavors->pluck('name')->all(),
+                $segBorder?->name
+            );
+
+            $effectiveSize = $segSize ?: ($sizes->count() === 1 ? $sizes->first() : null);
 
             if ($effectiveSize) {
                 $builtPizza = $this->buildPizzaCartItem(
                     size: $effectiveSize,
-                    flavorIds: $matchedFlavors->pluck('id')->all(),
+                    flavorIds: $segFlavors->pluck('id')->all(),
                     flavors: $flavors,
-                    border: $matchedBorder,
-                    quantity: $defaultQty,
-                    notes: $pizzaItemNotes
+                    border: $segBorder,
+                    quantity: $segQty,
+                    notes: $segNotes
                 );
                 if ($builtPizza) {
                     $matchedItems[] = $builtPizza;
@@ -501,34 +511,36 @@ class OmnichannelAiService
                     ? ($cart['pending_pizza']['notes'] ?? null)
                     : null;
                 $samePendingFlavors = is_array($cart['pending_pizza'] ?? null)
-                    && (array) ($cart['pending_pizza']['flavor_ids'] ?? []) === $matchedFlavors->pluck('id')->all();
+                    && (array) ($cart['pending_pizza']['flavor_ids'] ?? []) === $segFlavors->pluck('id')->all();
 
                 $cart['pending_pizza'] = [
-                    'flavor_ids' => $matchedFlavors->pluck('id')->all(),
-                    'flavor_names' => $matchedFlavors->pluck('name')->all(),
-                    'border_id' => $matchedBorder?->id ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_id'] ?? null) : null),
-                    'border_name' => $matchedBorder?->name ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_name'] ?? null) : null),
-                    'quantity' => $defaultQty,
+                    'flavor_ids' => $segFlavors->pluck('id')->all(),
+                    'flavor_names' => $segFlavors->pluck('name')->all(),
+                    'border_id' => $segBorder?->id ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_id'] ?? null) : null),
+                    'border_name' => $segBorder?->name ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_name'] ?? null) : null),
+                    'quantity' => $segQty,
                     'notes' => $samePendingFlavors
-                        ? $this->mergeItemNotes($existingPendingNotes, $pizzaItemNotes)
-                        : $pizzaItemNotes,
+                        ? $this->mergeItemNotes($existingPendingNotes, $segNotes)
+                        : $segNotes,
                 ];
             } else {
                 // Store has flavors but no PizzaSize configured: use flavor real base_price
-                $flavor = $matchedFlavors->first();
+                $flavor = $segFlavors->first();
                 $unitPrice = (float) ($flavor->base_price ?: 59.90);
                 $matchedItems[] = [
                     'type' => 'product',
                     'product_id' => null,
                     'flavor_id' => $flavor->id,
-                    'name' => 'Pizza '.$matchedFlavors->pluck('name')->implode(' / '),
-                    'quantity' => $defaultQty,
+                    'name' => 'Pizza '.$segFlavors->pluck('name')->implode(' / '),
+                    'quantity' => $segQty,
                     'unit_price' => $unitPrice,
-                    'subtotal' => round($unitPrice * $defaultQty, 2),
-                    'notes' => $pizzaItemNotes,
+                    'subtotal' => round($unitPrice * $segQty, 2),
+                    'notes' => $segNotes,
                 ];
             }
-        } elseif ($matchedBorder && ! empty($cart['items'])) {
+        }
+
+        if (! $anyMatchedFlavors && $matchedBorder && ! empty($cart['items'])) {
             // Attach border to the last pizza in cart if customer replies "com borda de catupiry"
             for ($i = count($cart['items']) - 1; $i >= 0; $i--) {
                 if (($cart['items'][$i]['type'] ?? '') === 'pizza' && empty($cart['items'][$i]['border_id'])) {
@@ -550,7 +562,7 @@ class OmnichannelAiService
         }
 
         // 3c. Secondary keyword match for beverages / products not matched by exact full name
-        if ($matchedItems === [] && $matchedFlavors->isEmpty()) {
+        if ($matchedItems === [] && ! $anyMatchedFlavors) {
             $keywordMatched = $this->matchProductsByKeywords($workingNorm, $products, $defaultQty, $itemNotes);
             foreach ($keywordMatched as $prodItem) {
                 $matchedItems[] = $prodItem;
@@ -558,18 +570,35 @@ class OmnichannelAiService
         }
 
         // 3d. If customer sent only a follow-up observation/adaptation (e.g. "com palha por cima", "sem cebola"), attach to pending pizza or last pizza
-        if ($matchedItems === [] && $matchedFlavors->isEmpty() && $pizzaItemNotes !== null) {
+        $followUpNotes = (! $anyMatchedFlavors && $matchedItems === [])
+            ? $this->extractItemNotes($text, [], $matchedBorder?->name)
+            : null;
+        if ($followUpNotes !== null) {
             if (! empty($cart['pending_pizza'])) {
-                $cart['pending_pizza']['notes'] = $this->mergeItemNotes($cart['pending_pizza']['notes'] ?? null, $pizzaItemNotes);
+                $cart['pending_pizza']['notes'] = $this->mergeItemNotes($cart['pending_pizza']['notes'] ?? null, $followUpNotes);
             } elseif (! empty($cart['items'])) {
                 for ($i = count($cart['items']) - 1; $i >= 0; $i--) {
                     if (($cart['items'][$i]['type'] ?? '') === 'pizza') {
-                        $cart['items'][$i]['notes'] = $this->mergeItemNotes($cart['items'][$i]['notes'] ?? null, $pizzaItemNotes);
+                        $cart['items'][$i]['notes'] = $this->mergeItemNotes($cart['items'][$i]['notes'] ?? null, $followUpNotes);
                         break;
                     }
                 }
             }
         }
+
+        // Consolidate identical items extracted within the same message (e.g. 2 identical pizza lines)
+        $consolidatedMatched = [];
+        foreach ($matchedItems as $newItem) {
+            $dupKey = ($newItem['name'] ?? '').'|'.($newItem['notes'] ?? '');
+            if (isset($consolidatedMatched[$dupKey])) {
+                $nextQty = (int) $consolidatedMatched[$dupKey]['quantity'] + (int) $newItem['quantity'];
+                $consolidatedMatched[$dupKey]['quantity'] = $nextQty;
+                $consolidatedMatched[$dupKey]['subtotal'] = round((float) $consolidatedMatched[$dupKey]['unit_price'] * $nextQty, 2);
+            } else {
+                $consolidatedMatched[$dupKey] = $newItem;
+            }
+        }
+        $matchedItems = array_values($consolidatedMatched);
 
         // Merge newly matched items into draft_cart
         foreach ($matchedItems as $newItem) {
@@ -1439,17 +1468,108 @@ class OmnichannelAiService
 
     private function extractQuantity(string $norm): int
     {
-        if (preg_match('/\b([2-9])\s*(?:x|pizzas?|combos?|refris?|refri|cocas?|unidades?|garrafas?|latas?)?\b/', $norm, $m)) {
+        // Strip non-quantity numbers such as "2 sabores", "4 queijos", "8 fatias", "2 litros", "1/2"
+        $cleaned = preg_replace([
+            '/\b1\/[234]\b/',
+            '/\b\d+\s*(?:sabores?|fatias?|queijos?|litros?|l|ml|g|kg|reais?)\b/',
+            '/\b(?:dois|duas|tres|quatro)\s+(?:sabores?|fatias?|queijos?)\b/',
+        ], ' ', $norm) ?? $norm;
+        $cleaned = trim(preg_replace('/\s+/', ' ', $cleaned) ?? $cleaned);
+
+        $unitPattern = '(?:x|pizzas?|brotos?|brotinhos?|grandes?|medias?|familias?|gigantes?|inteiras?|pequenas?|combos?|refris?|refri|cocas?|unidades?|garrafas?|latas?)';
+
+        if (preg_match('/\b([2-9])\s*'.$unitPattern.'\b/', $cleaned, $m)) {
             return (int) $m[1];
         }
-        if (preg_match('/\b(duas|dois)\b/', $norm)) {
+        if (preg_match('/\b(?:duas|dois)\s+'.$unitPattern.'\b/', $cleaned)) {
             return 2;
         }
-        if (preg_match('/\b(tres)\b/', $norm)) {
+        if (preg_match('/\btres\s+'.$unitPattern.'\b/', $cleaned)) {
             return 3;
+        }
+        if (preg_match('/^([2-9])\s+[a-z]/', $cleaned, $m)) {
+            return (int) $m[1];
         }
 
         return 1;
+    }
+
+    /**
+     * Splits a multi-pizza WhatsApp message into independent per-pizza text segments
+     * (e.g. "1 pizza grande - 2 sabores: Filé, Camarão \n 1 pizza broto: Chocolate" -> 2 segments).
+     *
+     * @param  Collection<int, PizzaSize>  $sizes
+     * @return array<int, string>
+     */
+    private function splitPizzaSegments(string $workingNorm, Collection $sizes): array
+    {
+        $sizeTerms = [
+            'extra grande',
+            'brotinhos',
+            'brotinho',
+            'pequenas',
+            'pequena',
+            'familias',
+            'familia',
+            'gigantes',
+            'gigante',
+            'grandes',
+            'grande',
+            'inteiras',
+            'inteira',
+            'brotos',
+            'broto',
+            'medias',
+            'media',
+        ];
+
+        foreach ($sizes as $size) {
+            $sNorm = WhatsAppCatalogContextBuilder::normalize($size->name);
+            if ($sNorm !== '' && mb_strlen($sNorm) >= 3) {
+                $sizeTerms[] = $sNorm;
+            }
+        }
+
+        $sizeTerms = array_values(array_unique($sizeTerms));
+        usort($sizeTerms, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
+        $sizeAlt = implode('|', array_map(fn (string $t) => preg_quote($t, '/'), $sizeTerms));
+
+        $qtyPrefix = '(?:(?:[1-9]\s*x?|\buma\b|\bum\b|\bduas\b|\bdois\b|\btres\b)\s+)';
+        $anchorPattern = '/(?:'
+            .'(?:'.$qtyPrefix.')?\bpizzas?\b(?:\s+(?:'.$sizeAlt.')\b)?'
+            .'|'.$qtyPrefix.'(?:'.$sizeAlt.')\b'
+            .'|\b(?:e|mais)\s+(?:'.$sizeAlt.')\b'
+            .')/';
+
+        if (! preg_match_all($anchorPattern, $workingNorm, $matches, PREG_OFFSET_CAPTURE)) {
+            return [$workingNorm];
+        }
+
+        $anchors = $matches[0];
+        if (count($anchors) <= 1) {
+            return [$workingNorm];
+        }
+
+        $segments = [];
+        $firstOffset = (int) $anchors[0][1];
+        if ($firstOffset > 0) {
+            $prefix = trim(substr($workingNorm, 0, $firstOffset));
+            if ($prefix !== '') {
+                $segments[] = $prefix;
+            }
+        }
+
+        $count = count($anchors);
+        for ($i = 0; $i < $count; $i++) {
+            $start = (int) $anchors[$i][1];
+            $end = ($i + 1 < $count) ? (int) $anchors[$i + 1][1] : strlen($workingNorm);
+            $chunk = trim(substr($workingNorm, $start, $end - $start));
+            if ($chunk !== '') {
+                $segments[] = $chunk;
+            }
+        }
+
+        return $segments !== [] ? $segments : [$workingNorm];
     }
 
     private function extractQuantityNearMatch(string $norm, string $targetNorm, int $fallback): int
@@ -1563,11 +1683,11 @@ class OmnichannelAiService
         }
 
         $aliases = [
-            'broto' => ['broto', 'brotinho', 'pequena', 'p '],
-            'media' => ['media', 'm '],
-            'grande' => ['grande', 'g '],
-            'familia' => ['familia', 'gigante', 'gg', 'big', 'extra grande'],
-            'gigante' => ['gigante', 'familia', 'gg', 'big'],
+            'broto' => ['broto', 'brotos', 'brotinho', 'brotinhos', 'pequena', 'pequenas', 'p '],
+            'media' => ['media', 'medias', 'm '],
+            'grande' => ['grande', 'grandes', 'inteira', 'inteiras', 'g '],
+            'familia' => ['familia', 'familias', 'gigante', 'gigantes', 'gg', 'big', 'extra grande'],
+            'gigante' => ['gigante', 'gigantes', 'familia', 'familias', 'gg', 'big'],
         ];
 
         foreach ($sizes->sortByDesc(fn (PizzaSize $s) => mb_strlen($s->name)) as $size) {

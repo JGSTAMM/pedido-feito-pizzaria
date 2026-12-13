@@ -385,4 +385,159 @@ class WhatsAppOrderAndPaymentFlowTest extends TestCase
 
         $this->assertNull($silentRes->json('reply'));
     }
+
+    public function test_multi_pizza_message_with_grande_two_flavors_and_broto_extracts_separate_pizzas_with_exact_quantities(): void
+    {
+        Http::fake([
+            'http://127.0.0.1:3010/sessions/*/send' => Http::response(['ok' => true, 'message_ids' => ['m-desiree']], 200),
+        ]);
+
+        $sizeBroto = PizzaSize::create([
+            'name' => 'Broto',
+            'slices' => 4,
+            'max_flavors' => 1,
+            'is_special_broto_rule' => true,
+        ]);
+
+        $fileCebola = PizzaFlavor::create([
+            'name' => 'Filé com Cebola',
+            'base_price' => 95.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $camarao = PizzaFlavor::create([
+            'name' => 'Camarão',
+            'base_price' => 100.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $chocMorango = PizzaFlavor::create([
+            'name' => 'Chocolate Preto com Morango',
+            'base_price' => 80.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        // Desiree's exact real WhatsApp message
+        $desireeMessage = "Boa noite! Gostaria de fazer um pedido:\n\n"
+            ."🍕 1 pizza grande – 2 sabores:\n\n"
+            ."• Filé com cebola caramelizada\n"
+            ."• Camarão\n\n"
+            ."🍫 1 pizza broto:\n\n"
+            ."• Chocolate preto com morango\n\n"
+            .'Desde já, obrigada!';
+
+        $res = $this->postSignedBridgeWebhook([
+            'source' => 'whatsapp_bridge',
+            'event' => 'inbound_message',
+            'phone' => '5551998086000',
+            'remote_jid' => '5551998086000@s.whatsapp.net',
+            'message_id' => 'wa-desiree-1',
+            'customer_name' => 'Desiree',
+            'message' => $desireeMessage,
+        ]);
+
+        $res->assertOk()->assertJson(['success' => true]);
+
+        $items = $res->json('draft_cart.items');
+        $this->assertCount(2, $items);
+
+        $grandeItem = collect($items)->firstWhere('pizza_size_id', $this->sizeGrande->id);
+        $brotoItem = collect($items)->firstWhere('pizza_size_id', $sizeBroto->id);
+
+        $this->assertNotNull($grandeItem, 'Pizza Grande must be extracted as its own item');
+        $this->assertNotNull($brotoItem, 'Pizza Broto must be extracted as its own item');
+
+        $this->assertSame(1, $grandeItem['quantity']);
+        $this->assertEqualsCanonicalizing(
+            [$fileCebola->id, $camarao->id],
+            $grandeItem['flavor_ids']
+        );
+        $this->assertNotContains($chocMorango->id, $grandeItem['flavor_ids']);
+
+        $this->assertSame(1, $brotoItem['quantity']);
+        $this->assertSame([$chocMorango->id], $brotoItem['flavor_ids']);
+
+        // Grande (max 95/100 = 100) + Broto (special broto rule, priced separately, never 200 for 2x Grande)
+        $this->assertEquals(100.0, (float) $grandeItem['subtotal']);
+        $this->assertLessThan(100.0, (float) $brotoItem['subtotal']);
+    }
+
+    public function test_quantity_parser_ignores_flavor_and_slice_counts_and_scopes_quantities_and_borders_per_pizza(): void
+    {
+        Http::fake([
+            'http://127.0.0.1:3010/sessions/*/send' => Http::response(['ok' => true, 'message_ids' => ['m-qty']], 200),
+        ]);
+
+        $sizeBroto = PizzaSize::create([
+            'name' => 'Broto',
+            'slices' => 4,
+            'max_flavors' => 1,
+            'is_special_broto_rule' => true,
+        ]);
+
+        $choc = PizzaFlavor::create([
+            'name' => 'Chocolate Preto com Morango',
+            'base_price' => 80.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        // Case 1: "4 queijos", "8 fatias", "2 sabores" must NOT trigger qty 4, 8, or 2
+        $res1 = $this->postSignedBridgeWebhook([
+            'source' => 'whatsapp_bridge',
+            'event' => 'inbound_message',
+            'phone' => '5551991110001',
+            'message_id' => 'wa-qty-1',
+            'customer_name' => 'Marcos',
+            'message' => 'Quero 1 pizza grande (8 fatias, 2 sabores): 4 queijos e calabresa',
+        ]);
+        $res1->assertOk();
+        $items1 = $res1->json('draft_cart.items');
+        $this->assertCount(1, $items1);
+        $this->assertSame(1, $items1[0]['quantity']);
+
+        // Case 2: 2 Pizzas Grandes with border + 1 Pizza Broto without border + "pizza inteira" alias
+        $res2 = $this->postSignedBridgeWebhook([
+            'source' => 'whatsapp_bridge',
+            'event' => 'inbound_message',
+            'phone' => '5551991110002',
+            'message_id' => 'wa-qty-2',
+            'customer_name' => 'Fernanda',
+            'message' => 'Quero 2 pizzas grandes de calabresa com borda de catupiry e 1 broto de chocolate preto com morango',
+        ]);
+        $res2->assertOk();
+        $items2 = $res2->json('draft_cart.items');
+        $this->assertCount(2, $items2);
+
+        $grande = collect($items2)->firstWhere('pizza_size_id', $this->sizeGrande->id);
+        $broto = collect($items2)->firstWhere('pizza_size_id', $sizeBroto->id);
+
+        $this->assertSame(2, $grande['quantity']);
+        $this->assertSame($this->bordaCatupiry->id, $grande['border_id']);
+        $this->assertSame(1, $broto['quantity']);
+        $this->assertNull($broto['border_id']);
+        $this->assertSame([$choc->id], $broto['flavor_ids']);
+
+        // Case 3: "1 pizza inteira" alias maps to Grande alongside "1 broto"
+        $res3 = $this->postSignedBridgeWebhook([
+            'source' => 'whatsapp_bridge',
+            'event' => 'inbound_message',
+            'phone' => '5551991110003',
+            'message_id' => 'wa-qty-3',
+            'customer_name' => 'Paulo',
+            'message' => 'Quero 1 pizza inteira de calabresa e 1 broto de chocolate preto com morango',
+        ]);
+        $res3->assertOk();
+        $items3 = $res3->json('draft_cart.items');
+        $this->assertCount(2, $items3);
+        $this->assertNotNull(collect($items3)->firstWhere('pizza_size_id', $this->sizeGrande->id));
+        $this->assertNotNull(collect($items3)->firstWhere('pizza_size_id', $sizeBroto->id));
+    }
 }
