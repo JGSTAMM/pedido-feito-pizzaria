@@ -409,11 +409,11 @@ function OrderDetailsModal({
                                 )}
                         </div>
                         {order.notes && (
-                            <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-start gap-2">
-                                <span className="material-symbols-outlined text-amber-400 text-[18px] mt-0.5">sticky_note_2</span>
-                                <div>
-                                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Observação do Pedido</p>
-                                    <p className="text-xs text-amber-100 mt-0.5">{order.notes}</p>
+                            <div className="mt-3 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/25 rounded-xl flex items-start gap-2">
+                                <span className="material-symbols-outlined text-amber-700 dark:text-amber-400 text-[18px] mt-0.5 shrink-0">sticky_note_2</span>
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">Observação do Pedido</p>
+                                    <p className="text-xs font-semibold text-amber-950 dark:text-amber-100 mt-0.5 leading-relaxed">{order.notes}</p>
                                 </div>
                             </div>
                         )}
@@ -465,11 +465,11 @@ function OrderDetailsModal({
 
                     {/* Order Notes */}
                     {order.notes && (
-                        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5">
-                            <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest block mb-1">
+                        <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-2xl p-3.5">
+                            <span className="text-[10px] font-black text-amber-800 dark:text-amber-400 uppercase tracking-widest block mb-1">
                                 Observações Gerais do Pedido
                             </span>
-                            <p className="text-xs font-bold text-text-main">{order.notes}</p>
+                            <p className="text-xs font-bold text-amber-950 dark:text-text-main">{order.notes}</p>
                         </div>
                     )}
 
