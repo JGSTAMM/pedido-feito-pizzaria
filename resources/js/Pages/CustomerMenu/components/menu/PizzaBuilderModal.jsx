@@ -279,7 +279,9 @@ export default function PizzaBuilderModal({
 
                             const instance = selectedFlavorInstances[index];
                             const flavor = instance ? flavorProductsMap.get(String(instance.flavorId)) : null;
-                            const flavorImg = flavor?.image_url ? (flavor.image_url.startsWith('http') ? flavor.image_url : `/storage/${flavor.image_url}`) : 'https://images.unsplash.com/photo-1604381536136-57f99201f92e?q=80&w=800&auto=format&fit=crop';
+                            const flavorImg = flavor?.image_url
+                                ? (flavor.image_url.startsWith('http') || flavor.image_url.startsWith('/') ? flavor.image_url : `/storage/${flavor.image_url}`)
+                                : '/images/banners/studio/pizza-salgada.webp';
 
                             return (
                                 <div
@@ -474,29 +476,50 @@ export default function PizzaBuilderModal({
                             />
                         </div>
 
-                        <div className="flex flex-col gap-2 max-h-64 overflow-y-auto custom-scrollbar pr-2">
-                            {filteredPizzaFlavors.map((flavor) => (
-                                <button
-                                    key={flavor.id}
-                                    onClick={() => addFlavorInstance(flavor)}
-                                    className={`${luccheseMenuTheme.glass} border-transparent flex items-center justify-between p-4 rounded-2xl border-2 transition-all duration-300 hover:bg-white/10`}
-                                >
-                                    <div className="flex items-center gap-4">
-                                        <div className="w-6 h-6 rounded-full flex items-center justify-center border-2 border-slate-500 shrink-0">
-                                            <span className="material-symbols-outlined text-[14px]">add</span>
+                        <div className="flex flex-col gap-2 max-h-72 overflow-y-auto custom-scrollbar pr-2">
+                            {filteredPizzaFlavors.map((flavor) => {
+                                const thumbSrc = flavor?.image_url
+                                    ? (flavor.image_url.startsWith('http') || flavor.image_url.startsWith('/') ? flavor.image_url : `/storage/${flavor.image_url}`)
+                                    : null;
+                                return (
+                                    <button
+                                        key={flavor.id}
+                                        type="button"
+                                        onClick={() => addFlavorInstance(flavor)}
+                                        className={`${luccheseMenuTheme.glass} border-transparent flex items-center justify-between p-3 rounded-2xl border-2 transition-all duration-300 hover:bg-white/10`}
+                                    >
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            {thumbSrc ? (
+                                                <img
+                                                    src={thumbSrc}
+                                                    alt={translateDynamic(flavor.name)}
+                                                    width={48}
+                                                    height={48}
+                                                    loading="lazy"
+                                                    decoding="async"
+                                                    className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0 bg-zinc-900"
+                                                />
+                                            ) : (
+                                                <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+                                                    <span className="material-symbols-outlined text-slate-400 text-[20px]">local_pizza</span>
+                                                </div>
+                                            )}
+                                            <div className="text-left min-w-0">
+                                                <p className="font-bold text-sm text-white truncate">{translateDynamic(flavor.name)}</p>
+                                                {flavor.ingredients && <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{translateDynamic(flavor.ingredients)}</p>}
+                                            </div>
                                         </div>
-                                        <div className="text-left">
-                                            <p className="font-bold text-sm text-slate-300">{translateDynamic(flavor.name)}</p>
-                                            {flavor.ingredients && <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">{translateDynamic(flavor.ingredients)}</p>}
+                                        <div className="flex items-center gap-2.5 pl-3 shrink-0">
+                                            <p className="font-black text-sm tracking-wide text-amber-300">
+                                                {formatCurrency(flavor.base_price)}
+                                            </p>
+                                            <div className="w-6 h-6 rounded-full flex items-center justify-center border-2 border-primary/70 text-primary shrink-0">
+                                                <span className="material-symbols-outlined text-[14px]">add</span>
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div className="text-right pl-4 shrink-0">
-                                        <p className="font-black text-sm tracking-wide text-slate-400">
-                                            {formatCurrency(flavor.base_price)}
-                                        </p>
-                                    </div>
-                                </button>
-                            ))}
+                                    </button>
+                                );
+                            })}
                             {filteredPizzaFlavors.length === 0 && (
                                 <div className="text-center py-6 text-slate-500 text-sm font-medium">
                                     Nenhum sabor encontrado.

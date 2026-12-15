@@ -41,7 +41,17 @@ class PizzaFlavor extends Model
 
     protected function imageUrl(): Attribute
     {
-        return Attribute::get(fn () => $this->image ? asset('storage/'.$this->image) : null);
+        return Attribute::get(function (): ?string {
+            if (! $this->image) {
+                return null;
+            }
+            $raw = (string) $this->image;
+            if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://') || str_starts_with($raw, '/')) {
+                return $raw;
+            }
+
+            return asset('storage/'.$raw);
+        });
     }
 
     /**
