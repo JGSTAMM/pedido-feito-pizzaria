@@ -1,47 +1,82 @@
-import { useState } from 'react';
-import { Head, router, Link } from '@inertiajs/react';
+import { useState, useEffect } from 'react';
+import { Head, router, Link, usePage } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 
+const STUDIO_PRESETS = [
+    { slug: '', label: 'Automático (Foto do produto / IA / Estúdio)', thumb: null },
+    { slug: 'pizza-salgada', label: 'Pizza Salgada Artesanal', thumb: '/images/banners/studio/pizza-salgada.webp' },
+    { slug: 'pizza-doce', label: 'Pizza Doce Chocolate & Morango', thumb: '/images/banners/studio/pizza-doce.webp' },
+    { slug: 'combo-bebida', label: 'Combo Pizza + Bebida Gelada', thumb: '/images/banners/studio/combo-bebida.webp' },
+    { slug: 'burger-artesanal', label: 'Hambúrguer Artesanal + Fritas', thumb: '/images/banners/studio/burger-artesanal.webp' },
+    { slug: 'porcao-lanche', label: 'Porção Crocante & Molho', thumb: '/images/banners/studio/porcao-lanche.webp' },
+    { slug: 'prato-gourmet', label: 'Prato Gourmet / Massas', thumb: '/images/banners/studio/prato-gourmet.webp' },
+];
+
 export default function Banners({ banners = [], products = [] }) {
+    const { flash } = usePage().props;
     const [selectedProductId, setSelectedProductId] = useState(products[0]?.id || '');
     const [themePrompt, setThemePrompt] = useState('Iluminação de estúdio gastronômica, contraste quente');
+    const [badgeText, setBadgeText] = useState('');
+    const [customSubtitle, setCustomSubtitle] = useState('');
+    const [studioPreset, setStudioPreset] = useState('');
+    const [customFile, setCustomFile] = useState(null);
+    const [customPreviewUrl, setCustomPreviewUrl] = useState(null);
     const [isGenerating, setIsGenerating] = useState(false);
-    const [tab, setTab] = useState('ai');
+    const [regeneratingId, setRegeneratingId] = useState(null);
+    const [tab, setTab] = useState('ai'); // 'ai' | 'upload'
     const [draggedBannerId, setDraggedBannerId] = useState(null);
 
     const selectedProduct = products.find((p) => p.id === selectedProductId) || products[0];
     const activeBanners = banners.filter((b) => b.is_active);
     const libraryBanners = banners.filter((b) => !b.is_active);
 
+    useEffect(() => {
+        if (!customFile) {
+            setCustomPreviewUrl(null);
+            return undefined;
+        }
+        const objUrl = URL.createObjectURL(customFile);
+        setCustomPreviewUrl(objUrl);
+        return () => URL.revokeObjectURL(objUrl);
+    }, [customFile]);
+
     const handleGenerate = (e) => {
         e.preventDefault();
         if (!selectedProductId || isGenerating) return;
 
         setIsGenerating(true);
-        router.post(
-            '/products/banners/generate',
-            {
-                product_id: selectedProductId,
-                theme: themePrompt,
+        const payload = {
+            product_id: selectedProductId,
+            theme: themePrompt,
+            badge_text: badgeText.trim() || undefined,
+            subtitle: customSubtitle.trim() || undefined,
+            studio_preset: tab === 'ai' ? (studioPreset || undefined) : undefined,
+            image: tab === 'upload' && customFile ? customFile : undefined,
+        };
+
+        router.post('/products/banners/generate', payload, {
+            forceFormData: tab === 'upload' && Boolean(customFile),
+            preserveScroll: true,
+            onSuccess: () => {
+                setCustomFile(null);
+                setBadgeText('');
+                setCustomSubtitle('');
             },
-            {
-                preserveScroll: true,
-                onFinish: () => setIsGenerating(false),
-            }
-        );
+            onFinish: () => setIsGenerating(false),
+        });
     };
 
-    const handleGenerateAnother = (banner) => {
-        if (banner.product_id) {
-            setSelectedProductId(banner.product_id);
-        }
-        if (banner.theme_prompt) {
-            setThemePrompt(banner.theme_prompt);
-        }
-        setTab('ai');
-        if (typeof window !== 'undefined') {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
+    const handleRegenerate = (banner) => {
+        if (regeneratingId) return;
+        setRegeneratingId(banner.id);
+        router.post(
+            `/products/banners/${banner.id}/regenerate`,
+            { theme: banner.theme_prompt || themePrompt },
+            {
+                preserveScroll: true,
+                onFinish: () => setRegeneratingId(null),
+            }
+        );
     };
 
     const handleToggle = (banner, field = 'is_active') => {
@@ -72,6 +107,16 @@ export default function Banners({ banners = [], products = [] }) {
         router.delete(`/products/banners/${banner.id}`, { preserveScroll: true });
     };
 
+    const previewImageSrc = tab === 'upload' && customPreviewUrl
+        ? customPreviewUrl
+        : studioPreset
+            ? `/images/banners/studio/${studioPreset}.webp`
+            : selectedProduct?.image
+                ? (String(selectedProduct.image).startsWith('/') || String(selectedProduct.image).startsWith('http')
+                    ? selectedProduct.image
+                    : `/storage/${selectedProduct.image}`)
+                : '/images/banners/studio/pizza-salgada.webp';
+
     const renderBannerCard = (banner) => {
         const linkedProduct = banner.product || products.find((p) => p.id === banner.product_id);
         const hasSchedule = Array.isArray(linkedProduct?.availability_schedule) && linkedProduct.availability_schedule.length > 0;
@@ -89,28 +134,42 @@ export default function Banners({ banners = [], products = [] }) {
                         : 'border-border-subtle hover:border-purple-500/40'
                 }`}
             >
-                <div className="relative aspect-video bg-zinc-900 overflow-hidden cursor-grab active:cursor-grabbing">
+                <div className="relative aspect-[16/8] bg-zinc-950 overflow-hidden cursor-grab active:cursor-grabbing">
                     <img
                         src={banner.image_url}
                         alt={banner.title}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover object-right"
                     />
-                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/70 text-[10px] font-bold text-white inline-flex items-center gap-1">
+                    <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/45 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[10px] font-bold text-white inline-flex items-center gap-1">
                         <span className="material-symbols-outlined text-[12px]">drag_indicator</span>
                         Arraste
                     </span>
-                    {banner.price && (
-                        <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-xs font-black text-xs text-amber-400 shadow-md">
-                            R$ {Number(banner.price).toFixed(2).replace('.', ',')}
-                        </span>
-                    )}
+
+                    <div className="absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2">
+                        <div className="min-w-0 max-w-[70%]">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-black uppercase tracking-wider">
+                                {banner.badge_text || 'Destaque'}
+                            </span>
+                            <p className="text-xs font-black text-white leading-tight line-clamp-2 mt-1 drop-shadow">
+                                {banner.title}
+                            </p>
+                        </div>
+                        {banner.price && (
+                            <span className="px-2 py-1 rounded-lg bg-black/75 backdrop-blur-xs font-black text-[11px] text-amber-300 border border-amber-400/35 shrink-0">
+                                R$ {Number(banner.price).toFixed(2).replace('.', ',')}
+                            </span>
+                        )}
+                    </div>
                 </div>
 
                 <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
                     <div>
                         <h3 className="text-xs font-bold text-text-main truncate">{banner.title}</h3>
                         <p className="text-[11px] text-text-muted line-clamp-1 mt-0.5">
-                            {banner.subtitle || 'Banner promocional com IA'}
+                            {banner.subtitle || 'Banner gastronômico HD'}
                         </p>
                         {linkedProduct && (
                             <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
@@ -118,7 +177,7 @@ export default function Banners({ banners = [], products = [] }) {
                                     Segue produto: {linkedProduct.name}
                                 </span>
                                 {hasSchedule && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 text-[9.5px] font-bold">
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[9.5px] font-bold">
                                         Herda horário
                                     </span>
                                 )}
@@ -142,11 +201,13 @@ export default function Banners({ banners = [], products = [] }) {
                         <div className="flex items-center gap-1.5">
                             <button
                                 type="button"
-                                onClick={() => handleGenerateAnother(banner)}
-                                className="px-2 py-1 rounded-lg bg-surface-card hover:bg-surface-hover border border-border-subtle text-text-main text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                onClick={() => handleRegenerate(banner)}
+                                disabled={regeneratingId === banner.id}
+                                className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                title="Substituir por fotografia gastronômica HD sem texto pixelado"
                             >
-                                <span className="material-symbols-outlined text-[13px]">refresh</span>
-                                Gerar outro
+                                <span className="material-symbols-outlined text-[13px]">auto_awesome</span>
+                                {regeneratingId === banner.id ? 'Atualizando...' : 'Foto HD'}
                             </button>
 
                             <Link
@@ -154,7 +215,7 @@ export default function Banners({ banners = [], products = [] }) {
                                 className="px-2 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-300 text-[10.5px] font-bold flex items-center gap-1 transition-colors"
                             >
                                 <span className="material-symbols-outlined text-[13px]">campaign</span>
-                                Virar anúncio
+                                Anúncio
                             </Link>
 
                             <button
@@ -178,11 +239,24 @@ export default function Banners({ banners = [], products = [] }) {
                 <title>Banners com IA no Cardápio | Pedido Feito</title>
                 <meta
                     name="description"
-                    content="Gere banners gastronômicos de alta conversão para o topo do seu cardápio digital e transforme em anúncios automáticos."
+                    content="Gere banners gastronômicos HD para o topo do seu cardápio digital ou envie sua própria foto e transforme em anúncios automáticos."
                 />
             </Head>
 
             <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
+                {flash?.success && (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                        <span>{flash.success}</span>
+                    </div>
+                )}
+                {flash?.error && (
+                    <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-700/60 text-red-900 dark:text-red-200 text-xs font-semibold flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[18px]">error</span>
+                        <span>{flash.error}</span>
+                    </div>
+                )}
+
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <div className="flex items-center gap-2">
@@ -195,7 +269,7 @@ export default function Banners({ banners = [], products = [] }) {
                             Banners no topo do cardápio
                         </h1>
                         <p className="text-xs text-text-muted mt-0.5">
-                            Ao clicar, o cliente vai direto pro produto — e o banner herda automaticamente os horários e estoque do prato vinculado.
+                            Fotografia gastronômica HD com texto nítido no cardápio — ao clicar, o cliente vai direto pro produto.
                         </p>
                     </div>
 
@@ -218,7 +292,7 @@ export default function Banners({ banners = [], products = [] }) {
                         <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                             <h2 className="text-sm font-bold text-text-main flex items-center gap-2">
                                 <span className="material-symbols-outlined text-[18px] text-purple-500">auto_fix_high</span>
-                                Criar Banner
+                                Criar Banner HD
                             </h2>
                             <div className="flex items-center gap-1 bg-surface-card p-0.5 rounded-lg border border-border-subtle text-[11px]">
                                 <button
@@ -230,7 +304,7 @@ export default function Banners({ banners = [], products = [] }) {
                                             : 'text-text-muted hover:text-text-main'
                                     }`}
                                 >
-                                    Gerar com IA
+                                    Estúdio / IA
                                 </button>
                                 <button
                                     type="button"
@@ -241,15 +315,45 @@ export default function Banners({ banners = [], products = [] }) {
                                             : 'text-text-muted hover:text-text-main'
                                     }`}
                                 >
-                                    Dicas
+                                    Enviar minha foto
                                 </button>
                             </div>
                         </div>
 
-                        <form onSubmit={handleGenerate} className="space-y-4">
-                            <div className="space-y-1.5">
+                        {/* Live Preview */}
+                        {selectedProduct && (
+                            <div className="relative rounded-xl overflow-hidden aspect-[16/8] bg-zinc-950 border border-border-subtle">
+                                <img
+                                    src={previewImageSrc}
+                                    alt="Pré-visualização do banner"
+                                    className="w-full h-full object-cover object-right"
+                                />
+                                <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/50 to-transparent" />
+                                <div className="absolute inset-0 p-3.5 flex flex-col justify-between">
+                                    <div className="max-w-[70%] space-y-1">
+                                        <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-black uppercase tracking-wider">
+                                            {badgeText.trim() || 'OFERTA DO DIA'}
+                                        </span>
+                                        <p className="text-xs sm:text-sm font-black text-white leading-tight line-clamp-2 drop-shadow">
+                                            {selectedProduct.name}
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="px-2.5 py-1 rounded-lg bg-black/75 text-amber-300 border border-amber-400/35 text-xs font-black">
+                                            R$ {Number(selectedProduct.promotional_price || selectedProduct.price).toFixed(2).replace('.', ',')}
+                                        </span>
+                                        <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 text-[10px] font-black">
+                                            Pedir agora →
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <form onSubmit={handleGenerate} className="space-y-3.5">
+                            <div className="space-y-1">
                                 <label className="text-xs font-semibold text-text-muted">
-                                    Selecione o produto vinculado (clique no banner abre o prato)
+                                    Produto vinculado (clique no banner abre o prato)
                                 </label>
                                 <select
                                     value={selectedProductId}
@@ -264,38 +368,106 @@ export default function Banners({ banners = [], products = [] }) {
                                 </select>
                             </div>
 
-                            {selectedProduct && (
-                                <div className="p-3 rounded-xl bg-surface-card border border-border-subtle flex items-center justify-between text-xs">
-                                    <div>
-                                        <p className="font-bold text-text-main">{selectedProduct.name}</p>
-                                        <p className="text-text-muted text-[11px]">{selectedProduct.category}</p>
+                            {tab === 'ai' ? (
+                                <div className="space-y-2">
+                                    <label className="text-xs font-semibold text-text-muted block">
+                                        Escolha a fotografia de estúdio (ou deixe Automático)
+                                    </label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {STUDIO_PRESETS.map((preset) => (
+                                            <button
+                                                key={preset.slug || 'auto'}
+                                                type="button"
+                                                onClick={() => setStudioPreset(preset.slug)}
+                                                className={`rounded-xl border overflow-hidden text-left transition-all cursor-pointer ${
+                                                    studioPreset === preset.slug
+                                                        ? 'border-purple-500 ring-2 ring-purple-500/30'
+                                                        : 'border-border-subtle hover:border-purple-500/40'
+                                                }`}
+                                            >
+                                                {preset.thumb ? (
+                                                    <img
+                                                        src={preset.thumb}
+                                                        alt={preset.label}
+                                                        className="w-full h-12 object-cover"
+                                                    />
+                                                ) : (
+                                                    <div className="w-full h-12 bg-purple-500/10 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                                                        <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
+                                                    </div>
+                                                )}
+                                                <span className="block px-1.5 py-1 text-[10px] font-bold text-text-main truncate bg-surface-card">
+                                                    {preset.slug === '' ? 'Automático' : preset.label.split(' ')[0] + ' ' + (preset.label.split(' ')[1] || '')}
+                                                </span>
+                                            </button>
+                                        ))}
                                     </div>
-                                    <span className="font-extrabold text-amber-500">
-                                        R$ {Number(selectedProduct.promotional_price || selectedProduct.price).toFixed(2).replace('.', ',')}
-                                    </span>
+                                </div>
+                            ) : (
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-semibold text-text-muted block">
+                                        Foto real do seu prato (JPG, PNG ou WebP até 5 MB)
+                                    </label>
+                                    <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp"
+                                        onChange={(e) => setCustomFile(e.target.files?.[0] || null)}
+                                        className="w-full text-xs text-text-main file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-purple-600 file:text-white file:text-xs file:font-bold file:cursor-pointer bg-surface-card border border-border-subtle rounded-xl p-1.5"
+                                    />
                                 </div>
                             )}
 
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-text-muted">Tema visual do banner</label>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <div className="space-y-1">
+                                    <label className="text-xs font-semibold text-text-muted">Selo (opcional)</label>
+                                    <input
+                                        type="text"
+                                        value={badgeText}
+                                        onChange={(e) => setBadgeText(e.target.value)}
+                                        maxLength={30}
+                                        placeholder="Ex: OFERTA DO DIA"
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-main"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-xs font-semibold text-text-muted">Estilo / Luz</label>
+                                    <input
+                                        type="text"
+                                        value={themePrompt}
+                                        onChange={(e) => setThemePrompt(e.target.value)}
+                                        placeholder="Luz quente de estúdio"
+                                        className="w-full bg-surface-card border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-main"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-1">
+                                <label className="text-xs font-semibold text-text-muted">Frase curta (opcional)</label>
                                 <input
                                     type="text"
-                                    value={themePrompt}
-                                    onChange={(e) => setThemePrompt(e.target.value)}
-                                    placeholder="Ex: Restaurante japonês, luz quente ou Hamburgueria artesanal"
-                                    className="w-full bg-surface-card border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-main placeholder-text-muted focus:border-purple-500 focus:ring-0"
+                                    value={customSubtitle}
+                                    onChange={(e) => setCustomSubtitle(e.target.value)}
+                                    maxLength={120}
+                                    placeholder="Ex: Massa artesanal assada em forno de pedra, entregue quentinha!"
+                                    className="w-full bg-surface-card border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-main"
                                 />
                             </div>
 
                             <button
                                 type="submit"
-                                disabled={isGenerating || !selectedProductId}
-                                className="w-full bg-rose-500 hover:bg-rose-600 pf-keep-white text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                                disabled={isGenerating || !selectedProductId || (tab === 'upload' && !customFile)}
+                                className="w-full bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                             >
                                 <span className="material-symbols-outlined text-[16px]">
-                                    {isGenerating ? 'sync' : 'add'}
+                                    {isGenerating ? 'sync' : 'add_photo_alternate'}
                                 </span>
-                                <span>{isGenerating ? 'Gerando banner gastronômico...' : '+ Gerar banner'}</span>
+                                <span>
+                                    {isGenerating
+                                        ? 'Criando banner HD...'
+                                        : tab === 'upload'
+                                            ? 'Publicar banner com minha foto'
+                                            : '+ Criar banner gastronômico HD'}
+                                </span>
                             </button>
                         </form>
                     </div>
@@ -320,7 +492,7 @@ export default function Banners({ banners = [], products = [] }) {
 
                             {activeBanners.length === 0 ? (
                                 <div className="p-6 rounded-2xl bg-surface border border-border-subtle text-center text-xs text-text-muted">
-                                    Nenhum banner publicado no topo ainda. Gere um ao lado ou ative da biblioteca abaixo.
+                                    Nenhum banner publicado no topo ainda. Crie um ao lado ou ative da biblioteca abaixo.
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

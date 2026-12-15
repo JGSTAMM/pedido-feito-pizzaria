@@ -41,56 +41,46 @@ class BannerGeneratorService
             return null;
         }
 
-        $prompt = "Fotografia gastronômica comercial ultra realista de '{$subjectName}', {$themePrompt}, close-up apetitoso, iluminação profissional de estúdio, sem texto sobreposto.";
+        $prompt = "Ultra-realistic commercial widescreen 16:9 studio food photography of '{$subjectName}', {$themePrompt}. Compose the food dish hero on the right two-thirds of the frame over a dark rustic slate or wood surface, leaving clean moody dark negative space on the left third for UI typography. Warm editorial restaurant lighting, mouthwatering textures, shallow depth of field, 85mm lens. STRICTLY NO TEXT, NO LETTERS, NO PRICES, NO LOGOS, NO WATERMARKS.";
         $rawBytes = null;
 
         try {
             if ($provider === 'gemini') {
-                $res = Http::timeout(25)
-                    ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->post(
-                        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
-                        [
-                        'contents' => [
-                            ['parts' => [['text' => $prompt]]],
-                        ],
-                        'generationConfig' => [
-                            'responseModalities' => ['TEXT', 'IMAGE'],
-                        ],
-                    ]
-                );
+                foreach (['gemini-3.1-flash-image', 'gemini-2.5-flash-image'] as $geminiModel) {
+                    $res = Http::timeout(25)
+                        ->withHeaders(['x-goog-api-key' => $apiKey])
+                        ->post(
+                            "https://generativelanguage.googleapis.com/v1beta/models/{$geminiModel}:generateContent",
+                            [
+                                'contents' => [
+                                    ['parts' => [['text' => $prompt]]],
+                                ],
+                                'generationConfig' => [
+                                    'responseModalities' => ['IMAGE'],
+                                    'imageConfig' => [
+                                        'aspectRatio' => '16:9',
+                                    ],
+                                ],
+                            ]
+                        );
 
-                if ($res->successful()) {
-                    $parts = (array) $res->json('candidates.0.content.parts', []);
-                    foreach ($parts as $part) {
-                        $b64 = $part['inlineData']['data'] ?? $part['inline_data']['data'] ?? null;
-                        if (is_string($b64) && $b64 !== '') {
-                            $decoded = base64_decode($b64, true);
-                            if ($decoded !== false && strlen($decoded) > 32) {
-                                $rawBytes = $decoded;
-                                break;
+                    if ($res->successful()) {
+                        $parts = (array) $res->json('candidates.0.content.parts', []);
+                        foreach ($parts as $part) {
+                            $b64 = $part['inlineData']['data'] ?? $part['inline_data']['data'] ?? null;
+                            if (is_string($b64) && $b64 !== '') {
+                                $decoded = base64_decode($b64, true);
+                                if ($decoded !== false && strlen($decoded) > 32) {
+                                    $rawBytes = $decoded;
+                                    break 2;
+                                }
                             }
                         }
                     }
-                }
 
-                if ($rawBytes === null) {
-                    $imagenRes = Http::timeout(25)->post(
-                        "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={$apiKey}",
-                        [
-                            'instances' => [['prompt' => $prompt]],
-                            'parameters' => ['sampleCount' => 1, 'aspectRatio' => '1:1'],
-                        ]
-                    );
-
-                    if ($imagenRes->successful()) {
-                        $b64 = $imagenRes->json('predictions.0.bytesBase64Encoded');
-                        if (is_string($b64) && $b64 !== '') {
-                            $decoded = base64_decode($b64, true);
-                            if ($decoded !== false && strlen($decoded) > 32) {
-                                $rawBytes = $decoded;
-                            }
-                        }
+                    // Avoid burning quota on subsequent models when the API key itself returned 429/403
+                    if (in_array($res->status(), [401, 403, 429], true)) {
+                        break;
                     }
                 }
             } elseif ($provider === 'openai') {
@@ -101,7 +91,7 @@ class BannerGeneratorService
                         'model' => 'dall-e-3',
                         'prompt' => $prompt,
                         'n' => 1,
-                        'size' => '1024x1024',
+                        'size' => '1792x1024',
                         'response_format' => 'b64_json',
                     ]);
 
@@ -144,105 +134,36 @@ class BannerGeneratorService
     }
 
     /**
-     * Generates a high-quality promotional banner for a product using real product photography
-     * or real AI-generated food photography (Gemini / OpenAI).
+     * Generates a clean, full-bleed widescreen HD food photography banner for a product
+     * (no pixelated GD bitmap text, no cartoon circles). Typography & CTA are rendered cleanly
+     * in HTML/CSS by MenuBannerCarousel.
      */
-    public function generateForProduct(Product $product, string $themePrompt = 'Iluminação de estúdio gastronômica, contraste quente'): MenuBanner
-    {
-        $dir = public_path('images/banners');
-        if (! file_exists($dir)) {
-            mkdir($dir, 0755, true);
-        }
+    public function generateForProduct(
+        Product $product,
+        string $themePrompt = 'Iluminação de estúdio gastronômica, contraste quente',
+        ?string $customImagePath = null,
+        ?string $studioPreset = null,
+        ?string $customBadge = null,
+        ?string $customTitle = null,
+        ?string $customSubtitle = null,
+    ): MenuBanner {
+        $publicUrl = $this->renderCleanWidescreenPhoto(
+            product: $product,
+            themePrompt: $themePrompt,
+            customImagePath: $customImagePath,
+            studioPreset: $studioPreset,
+        );
 
-        $filename = 'banner_'.Str::slug($product->name).'_'.Str::lower(Str::random(6)).'.jpg';
-        $fullPath = $dir.DIRECTORY_SEPARATOR.$filename;
-        $publicUrl = '/images/banners/'.$filename;
-
-        $width = 900;
-        $height = 480;
-
-        $image = imagecreatetruecolor($width, $height);
-
-        // Colors
-        $darkBg = imagecolorallocate($image, 18, 16, 26);
-        $accentGold = imagecolorallocate($image, 245, 158, 11);
-        $white = imagecolorallocate($image, 255, 255, 255);
-        $zincLight = imagecolorallocate($image, 228, 228, 231);
-        $cardBg = imagecolorallocate($image, 32, 28, 48);
-        $ctaRed = imagecolorallocate($image, 225, 29, 72);
-
-        // Fill background
-        imagefilledrectangle($image, 0, 0, $width, $height, $darkBg);
-
-        // Draw ambient gradient / decorative circles
-        for ($r = 300; $r > 0; $r -= 15) {
-            $alphaColor = imagecolorallocatealpha($image, 124, 58, 237, (int) (127 - ($r / 300) * 40));
-            imagefilledellipse($image, $width - 150, (int) ($height / 2), $r * 2, $r * 2, $alphaColor);
-        }
-
-        for ($r = 200; $r > 0; $r -= 20) {
-            $goldAlpha = imagecolorallocatealpha($image, 245, 158, 11, (int) (127 - ($r / 200) * 35));
-            imagefilledellipse($image, 100, 80, $r * 2, $r * 2, $goldAlpha);
-        }
-
-        // Left Container card
-        imagefilledrectangle($image, 40, 40, (int) ($width / 2) + 60, $height - 40, $cardBg);
-
-        // 1. Try existing product photo or generate via AI (Gemini / OpenAI)
-        $sourcePath = $this->resolveExistingProductImagePath($product);
-        if ($sourcePath === null) {
-            $sourcePath = $this->requestAiFoodIllustration($product->name, $themePrompt);
-        }
-
-        $hasPhoto = false;
-        if ($sourcePath !== null && file_exists($sourcePath)) {
-            $source = @imagecreatefromstring((string) file_get_contents($sourcePath));
-            if ($source) {
-                $srcW = imagesx($source);
-                $srcH = imagesy($source);
-                $targetW = 380;
-                $targetH = 380;
-                imagecopyresampled($image, $source, $width - 410, 50, 0, 0, $targetW, $targetH, $srcW, $srcH);
-                imagedestroy($source);
-                $hasPhoto = true;
-            }
-        }
-
-        if (! $hasPhoto) {
-            $this->drawArtisanalFoodEmblem($image, $width - 220, (int) ($height / 2));
-        }
-
-        // Text Badges & Labels
-        $badgeText = strtoupper(Str::ascii(Str::limit($product->name, 22)));
-        imagefilledrectangle($image, 65, 75, 65 + (strlen($badgeText) * 10) + 24, 115, $accentGold);
-        imagestring($image, 5, 75, 88, $badgeText, $darkBg);
-
-        // Price formatting
         $priceVal = (float) ($product->promotional_price ?: $product->price);
-        $priceText = 'R$ '.number_format($priceVal, 2, ',', '.');
-        imagestring($image, 5, 65, 150, $priceText, $accentGold);
-
-        // Subtitle / Description
-        $subtitleRaw = $product->description ?: 'Feito na hora com ingredientes frescos e selecionados.';
-        $subtitle = Str::ascii(Str::limit($subtitleRaw, 45));
-        imagestring($image, 4, 65, 200, $subtitle, $zincLight);
-
-        // CTA Button
-        imagefilledrectangle($image, 65, $height - 120, 240, $height - 70, $ctaRed);
-        imagestring($image, 5, 85, $height - 102, 'PECA AGORA >', $white);
-
-        // Pixirica signature badge
-        imagestring($image, 2, 65, $height - 55, 'Pedido Feito por Pixirica Tecnologias', $zincLight);
-
-        // Save JPEG
-        imagejpeg($image, $fullPath, 90);
-        imagedestroy($image);
+        $subtitleRaw = trim((string) ($customSubtitle ?: $product->description ?: 'Preparado na hora com ingredientes frescos e selecionados.'));
+        $badge = trim((string) ($customBadge ?: $this->resolveSmartBadgeText($product)));
+        $title = trim((string) ($customTitle ?: $product->name));
 
         return MenuBanner::create([
             'product_id' => $product->id,
-            'title' => $product->name,
-            'subtitle' => Str::limit($subtitleRaw, 45),
-            'badge_text' => strtoupper(Str::limit($product->name, 22)),
+            'title' => Str::limit($title, 110, ''),
+            'subtitle' => Str::limit($subtitleRaw, 120),
+            'badge_text' => Str::upper(Str::limit($badge, 28, '')),
             'price' => $priceVal,
             'image_url' => $publicUrl,
             'theme_prompt' => $themePrompt,
@@ -250,6 +171,210 @@ class BannerGeneratorService
             'is_ad_ready' => true,
             'display_order' => MenuBanner::count(),
         ]);
+    }
+
+    /**
+     * Regenerates an existing banner with a clean full-bleed HD widescreen photograph,
+     * replacing legacy GD bitmap banners in place.
+     */
+    public function regenerateBanner(
+        MenuBanner $banner,
+        ?string $themePrompt = null,
+        ?string $customImagePath = null,
+        ?string $studioPreset = null,
+    ): MenuBanner {
+        $product = $banner->product ?: ($banner->product_id ? Product::find($banner->product_id) : null);
+        $theme = trim((string) ($themePrompt ?: $banner->theme_prompt ?: 'Iluminação de estúdio gastronômica, contraste quente'));
+
+        $publicUrl = $this->renderCleanWidescreenPhoto(
+            product: $product,
+            themePrompt: $theme,
+            customImagePath: $customImagePath,
+            studioPreset: $studioPreset,
+            fallbackName: $banner->title,
+        );
+
+        $oldUrl = (string) $banner->image_url;
+        if ($oldUrl !== '' && str_starts_with($oldUrl, '/images/banners/') && ! str_starts_with($oldUrl, '/images/banners/studio/')) {
+            $oldPath = public_path(ltrim($oldUrl, '/'));
+            if (is_file($oldPath)) {
+                @unlink($oldPath);
+            }
+        }
+
+        $badge = $product ? $this->resolveSmartBadgeText($product) : 'DESTAQUE DO DIA';
+        $subtitleRaw = trim((string) ($product?->description ?: $banner->subtitle ?: 'Preparado na hora com ingredientes frescos e selecionados.'));
+
+        $banner->update([
+            'image_url' => $publicUrl,
+            'theme_prompt' => $theme,
+            'badge_text' => Str::upper(Str::limit($badge, 28, '')),
+            'subtitle' => Str::limit($subtitleRaw, 120),
+            'price' => $product ? (float) ($product->promotional_price ?: $product->price) : $banner->price,
+        ]);
+
+        return $banner->fresh();
+    }
+
+    /**
+     * Produces a clean 1200x540 full-bleed widescreen food photograph with subtle left-edge vignette
+     * for crisp HTML typography contrast. Never burns bitmap text or cartoon shapes into the photo.
+     */
+    private function renderCleanWidescreenPhoto(
+        ?Product $product,
+        string $themePrompt,
+        ?string $customImagePath = null,
+        ?string $studioPreset = null,
+        ?string $fallbackName = null,
+    ): string {
+        $dir = public_path('images/banners');
+        if (! file_exists($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $subjectName = $product?->name ?: ($fallbackName ?: 'Destaque do Cardápio');
+        $sourcePath = null;
+
+        // 1. Explicit uploaded photo from the store owner
+        if ($customImagePath !== null && is_file($customImagePath)) {
+            $sourcePath = $customImagePath;
+        }
+
+        // 2. Explicit curated studio photo preset chosen by the store owner
+        if ($sourcePath === null && $studioPreset !== null && $studioPreset !== '') {
+            $sourcePath = $this->resolveStudioPresetBySlug($studioPreset);
+        }
+
+        // 3. Real product photo already uploaded on the catalog item
+        if ($sourcePath === null && $product !== null) {
+            $sourcePath = $this->resolveExistingProductImagePath($product);
+        }
+
+        // 4. Real AI photography (Gemini / OpenAI) when configured with available quota
+        if ($sourcePath === null) {
+            $sourcePath = $this->requestAiFoodIllustration($subjectName, $themePrompt);
+        }
+
+        // 5. Curated 16:9 HD studio food photography matching the dish category (never cartoon circles!)
+        if ($sourcePath === null) {
+            $sourcePath = $this->resolveStudioStockPhotoPath($subjectName, $product?->category);
+        }
+
+        $slug = Str::slug(Str::limit($subjectName, 42, ''));
+        $ext = function_exists('imagewebp') ? 'webp' : 'jpg';
+        $filename = 'banner_'.($slug ?: 'destaque').'_'.Str::lower(Str::random(6)).'.'.$ext;
+        $fullPath = $dir.DIRECTORY_SEPARATOR.$filename;
+        $publicUrl = '/images/banners/'.$filename;
+
+        $targetW = 1200;
+        $targetH = 540;
+        $canvas = imagecreatetruecolor($targetW, $targetH);
+        imagealphablending($canvas, true);
+        imagesavealpha($canvas, true);
+
+        $bgDark = imagecolorallocate($canvas, 14, 12, 20);
+        imagefilledrectangle($canvas, 0, 0, $targetW, $targetH, $bgDark);
+
+        if ($sourcePath !== null && is_file($sourcePath)) {
+            $source = @imagecreatefromstring((string) file_get_contents($sourcePath));
+            if ($source) {
+                $srcW = imagesx($source);
+                $srcH = imagesy($source);
+
+                // Cover-crop cleanly to 1200x540 while preserving the dish focal point
+                $targetRatio = $targetW / $targetH;
+                $srcRatio = $srcW / max(1, $srcH);
+
+                if ($srcRatio > $targetRatio) {
+                    $cropH = $srcH;
+                    $cropW = (int) round($srcH * $targetRatio);
+                    $srcX = (int) round(($srcW - $cropW) / 2);
+                    $srcY = 0;
+                } else {
+                    $cropW = $srcW;
+                    $cropH = (int) round($srcW / $targetRatio);
+                    $srcX = 0;
+                    $srcY = (int) round(($srcH - $cropH) / 2);
+                }
+
+                imagecopyresampled($canvas, $source, 0, 0, $srcX, $srcY, $targetW, $targetH, $cropW, $cropH);
+            }
+        }
+
+        // Subtle left-side moody studio vignette so white/amber HTML text always has crisp contrast
+        $vignetteWidth = (int) round($targetW * 0.46);
+        for ($x = 0; $x < $vignetteWidth; $x += 2) {
+            $progress = $x / max(1, $vignetteWidth);
+            // Smooth cubic falloff from ~45% dark on far left to 0% transparent toward the dish
+            $alpha = (int) round(72 + ($progress * $progress * 55));
+            $alpha = max(68, min(127, $alpha));
+            $shade = imagecolorallocatealpha($canvas, 10, 9, 14, $alpha);
+            imagefilledrectangle($canvas, $x, 0, min($targetW, $x + 1), $targetH, $shade);
+        }
+
+        if ($ext === 'webp') {
+            imagewebp($canvas, $fullPath, 84);
+        } else {
+            imagejpeg($canvas, $fullPath, 88);
+        }
+
+        return $publicUrl;
+    }
+
+    private function resolveSmartBadgeText(Product $product): string
+    {
+        $nameLower = mb_strtolower($product->name);
+        if ((float) ($product->promotional_price ?? 0) > 0 && (float) $product->promotional_price < (float) $product->price) {
+            return 'OFERTA ESPECIAL';
+        }
+        if (str_contains($nameLower, 'do dia')) {
+            return 'OFERTA DO DIA';
+        }
+        if (str_contains($nameLower, 'combo')) {
+            return 'COMBO ESPECIAL';
+        }
+        $cat = trim((string) ($product->category ?? ''));
+        if ($cat !== '' && mb_strlen($cat) <= 22) {
+            return 'DESTAQUE • '.$cat;
+        }
+
+        return 'DESTAQUE DA CASA';
+    }
+
+    /**
+     * Resolves a curated HD 16:9 studio food photograph based on product name and category.
+     */
+    public function resolveStudioStockPhotoPath(string $subjectName, ?string $category = null): ?string
+    {
+        $haystack = Str::ascii(mb_strtolower($subjectName.' '.($category ?? '')));
+
+        $slug = match (true) {
+            preg_match('/(doce|chocol|morango|nutella|brigadeiro|prestigio|banoffee|sobremesa|romeu|sensacao|ouro branco|confete|ninho)/', $haystack) === 1 => 'pizza-doce',
+            preg_match('/(combo|refri|coca|guarana|bebida|suco|cerveja|chopp)/', $haystack) === 1 => 'combo-bebida',
+            preg_match('/(pizza|calabresa|mussarela|mucarela|frango|catupiry|marguerita|portuguesa|quatro queijos|pepperoni|broto|forno|borda)/', $haystack) === 1 => 'pizza-salgada',
+            preg_match('/(burger|hamburg|smash|x-bacon|x-salada|x-tudo|xis|cheddar|brioche)/', $haystack) === 1 => 'burger-artesanal',
+            preg_match('/(porcao|batata|fritas|isca|pastel|lanche|petisco|salgado|onion|aneis)/', $haystack) === 1 => 'porcao-lanche',
+            default => 'prato-gourmet',
+        };
+
+        return $this->resolveStudioPresetBySlug($slug);
+    }
+
+    private function resolveStudioPresetBySlug(string $slug): ?string
+    {
+        $clean = preg_replace('/[^a-z0-9_-]/', '', strtolower($slug));
+        if ($clean === '') {
+            return null;
+        }
+
+        foreach (['jpg', 'webp', 'png'] as $ext) {
+            $path = public_path("images/banners/studio/{$clean}.{$ext}");
+            if (is_file($path)) {
+                return $path;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -301,19 +426,15 @@ class BannerGeneratorService
         if ($sourcePath === null) {
             $sourcePath = $this->requestAiFoodIllustration($subjectName, 'Fotografia comercial para Instagram e redes sociais');
         }
+        if ($sourcePath === null) {
+            $sourcePath = $this->resolveStudioStockPhotoPath($subjectName, $product?->category);
+        }
 
-        $hasPhoto = false;
         if ($sourcePath !== null && file_exists($sourcePath)) {
             $source = @imagecreatefromstring((string) file_get_contents($sourcePath));
             if ($source) {
-                imagecopyresampled($image, $source, 190, 90, 0, 0, 700, 560, imagesx($source), imagesy($source));
-                imagedestroy($source);
-                $hasPhoto = true;
+                imagecopyresampled($image, $source, 90, 70, 0, 0, 900, 560, imagesx($source), imagesy($source));
             }
-        }
-
-        if (! $hasPhoto) {
-            $this->drawArtisanalFoodEmblem($image, 540, 360, 220);
         }
 
         // Bottom info card

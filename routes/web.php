@@ -200,6 +200,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/products', [ProductController::class, 'index'])->name('products');
         Route::get('/products/banners', [ProductController::class, 'banners'])->name('products.banners');
         Route::post('/products/banners/generate', [ProductController::class, 'generateBanner'])->name('products.banners.generate');
+        Route::post('/products/banners/{banner}/regenerate', [ProductController::class, 'regenerateBanner'])->name('products.banners.regenerate');
         Route::post('/products/banners/reorder', [ProductController::class, 'reorderBanners'])->name('products.banners.reorder');
         Route::post('/products/banners/{banner}/toggle', [ProductController::class, 'toggleBanner'])->name('products.banners.toggle');
         Route::delete('/products/banners/{banner}', [ProductController::class, 'destroyBanner'])->name('products.banners.destroy');

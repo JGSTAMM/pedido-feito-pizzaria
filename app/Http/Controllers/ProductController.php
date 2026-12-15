@@ -323,22 +323,56 @@ class ProductController extends Controller
         $request->validate([
             'product_id' => 'required|exists:products,id',
             'theme' => 'nullable|string|max:255',
+            'studio_preset' => 'nullable|string|max:40',
+            'badge_text' => 'nullable|string|max:40',
+            'title' => 'nullable|string|max:120',
+            'subtitle' => 'nullable|string|max:160',
+            'image' => 'nullable|image|mimes:jpeg,jpg,png,webp|max:5120',
         ]);
 
         $product = Product::findOrFail($request->input('product_id'));
         $theme = $request->input('theme') ?: 'Iluminação de estúdio gastronômica, contraste quente';
+        $uploadedPath = $request->hasFile('image') ? $request->file('image')->getRealPath() : null;
 
-        $banner = $generator->generateForProduct($product, $theme);
+        $banner = $generator->generateForProduct(
+            product: $product,
+            themePrompt: $theme,
+            customImagePath: is_string($uploadedPath) ? $uploadedPath : null,
+            studioPreset: $request->input('studio_preset') ?: null,
+            customBadge: $request->input('badge_text') ?: null,
+            customTitle: $request->input('title') ?: null,
+            customSubtitle: $request->input('subtitle') ?: null,
+        );
 
         // Enforce max 3 active banners by pausing newly created banner when cap already reached
         $activeCount = MenuBanner::where('is_active', true)->count();
         if ($activeCount > 3 && $banner->is_active) {
             $banner->update(['is_active' => false]);
 
-            return redirect()->back()->with('success', "Banner gerado para '{$product->name}' na biblioteca (desative 1 dos 3 ativos no topo para publicá-lo).");
+            return redirect()->back()->with('success', "Banner criado para '{$product->name}' na biblioteca (desative 1 dos 3 ativos no topo para publicá-lo).");
         }
 
-        return redirect()->back()->with('success', "Banner criado com sucesso para o produto '{$product->name}'!");
+        return redirect()->back()->with('success', "Banner HD criado com sucesso para '{$product->name}'!");
+    }
+
+    public function regenerateBanner(MenuBanner $banner, Request $request, BannerGeneratorService $generator)
+    {
+        $request->validate([
+            'theme' => 'nullable|string|max:255',
+            'studio_preset' => 'nullable|string|max:40',
+            'image' => 'nullable|image|mimes:jpeg,jpg,png,webp|max:5120',
+        ]);
+
+        $uploadedPath = $request->hasFile('image') ? $request->file('image')->getRealPath() : null;
+
+        $generator->regenerateBanner(
+            banner: $banner,
+            themePrompt: $request->input('theme') ?: null,
+            customImagePath: is_string($uploadedPath) ? $uploadedPath : null,
+            studioPreset: $request->input('studio_preset') ?: null,
+        );
+
+        return redirect()->back()->with('success', 'Banner atualizado com foto gastronômica em alta definição!');
     }
 
     public function toggleBanner(MenuBanner $banner, Request $request)
