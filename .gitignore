@@ -113,3 +113,5 @@ composer.phar
 ##########################
 /public/images/banners/*
 !/public/images/banners/.gitkeep
+!/public/images/banners/studio/
+!/public/images/banners/studio/*
