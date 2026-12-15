@@ -75,17 +75,18 @@ class OrderNotificationService
         }
     }
 
-    public function notifyStatusChange(Order $order, string $newStatus, ?Courier $courier = null): void
+    /**
+     * Sends automatic WhatsApp updates on order status transitions (to customer and, on dispatch, to courier).
+     *
+     * @return array<string, mixed>|null Courier WhatsApp dispatch result when dispatched to a courier.
+     */
+    public function notifyStatusChange(Order $order, string $newStatus, ?Courier $courier = null): ?array
     {
         $settings = StoreSetting::current();
-        if (! ($settings->whatsapp_order_updates_enabled ?? true)) {
-            return;
-        }
-
-        $storeName = $settings->store_name ?: 'Pedido Feito';
+        $storeName = $settings?->store_name ?: 'Pedido Feito';
         $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
 
-        if (! empty($order->customer_phone)) {
+        if (($settings?->whatsapp_order_updates_enabled ?? true) && ! empty($order->customer_phone)) {
             $customerMsg = match ($newStatus) {
                 'preparing' => "👨‍🍳 Olá {$order->customer_name}! Seu pedido *#{$shortCode}* entrou em preparo na cozinha da *{$storeName}*.",
                 'ready' => $order->type === 'pickup'
@@ -112,21 +113,37 @@ class OrderNotificationService
         }
 
         if ($newStatus === 'dispatched' && $courier && ! empty($courier->phone)) {
+            $order->loadMissing('neighborhood');
             $address = trim((string) ($order->delivery_address ?? 'Retirada / Balcão'));
             if (! empty($order->delivery_complement)) {
                 $address .= " ({$order->delivery_complement})";
             }
+            $neighborhoodName = trim((string) ($order->neighborhood?->name ?? $order->custom_neighborhood ?? ''));
 
-            $paymentStatus = $order->paid_at !== null
-                ? '✅ JÁ PAGO ONLINE'
-                : '💵 COBRAR NA ENTREGA: R$ '.number_format((float) $order->total_amount, 2, ',', '.');
+            if ($order->paid_at !== null || $order->online_payment_status === 'approved') {
+                $paymentStatus = '✅ JÁ PAGO ONLINE';
+            } else {
+                $notesLower = mb_strtolower((string) ($order->notes ?? ''));
+                $totalFormatted = number_format((float) $order->total_amount, 2, ',', '.');
+                if (str_contains($notesLower, 'maquininha') || str_contains($notesLower, 'cartão na entrega') || str_contains($notesLower, 'cartao na entrega')) {
+                    $paymentStatus = "💳 LEVAR MAQUININHA — COBRAR R$ {$totalFormatted}";
+                } else {
+                    $paymentStatus = "💵 COBRAR NA ENTREGA: R$ {$totalFormatted}";
+                    if ((float) ($order->change_amount ?? 0) > 0) {
+                        $paymentStatus .= ' (Troco: R$ '.number_format((float) $order->change_amount, 2, ',', '.').')';
+                    } elseif (preg_match('/troco\s+para\s+r\$\s*[\d\.,]+/iu', (string) ($order->notes ?? ''), $m)) {
+                        $paymentStatus .= " ({$m[0]})";
+                    }
+                }
+            }
 
-            $mapsUrl = 'https://www.google.com/maps/search/?api=1&query='.urlencode($address);
+            $mapsQuery = trim($address.($neighborhoodName !== '' ? ", {$neighborhoodName}" : ''));
+            $mapsUrl = 'https://www.google.com/maps/search/?api=1&query='.urlencode($mapsQuery);
             $routeInfoLine = '';
             try {
                 $gmaps = app(GoogleMapsService::class);
                 if ($gmaps->isConfigured($settings)) {
-                    $quote = $gmaps->calculateDeliveryQuote($address, null, $settings);
+                    $quote = $gmaps->calculateDeliveryQuote($mapsQuery, null, $settings);
                     if (! empty($quote['distance_text']) && ! empty($quote['duration_text'])) {
                         $routeInfoLine = "🛣️ Distância: {$quote['distance_text']} (~{$quote['duration_text']})\n";
                     }
@@ -135,23 +152,27 @@ class OrderNotificationService
                 // Best-effort route distance enrichment
             }
 
-            $courierMsg = "🛵 *Nova Entrega #{$shortCode}*\n"
-                ."Cliente: {$order->customer_name}\n"
-                ."Endereço: {$address}\n"
+            $courierMsg = "🛵 *Nova Entrega #{$shortCode} — PODE VIR BUSCAR!*\n\n"
+                ."• Cliente: *{$order->customer_name}*\n"
+                ."• Endereço: *{$address}*\n"
+                .($neighborhoodName !== '' ? "• Bairro: *{$neighborhoodName}*\n" : '')
                 .$routeInfoLine
-                ."{$paymentStatus}\n"
-                ."📍 Rota GPS: {$mapsUrl}";
+                ."• {$paymentStatus}\n\n"
+                ."📍 Rota GPS: {$mapsUrl}\n"
+                ."🏪 *{$storeName}* — Pedido pronto, pode vir buscar!";
 
             try {
-                $this->dispatchService->sendMessage(
+                return $this->dispatchService->sendMessage(
                     (string) $courier->phone,
                     $courierMsg,
                     $settings,
-                    "courier_{$order->id}_{$courier->id}"
+                    "courier_{$order->id}_{$courier->id}_".time()
                 );
             } catch (\Throwable $e) {
                 Log::warning("OrderNotificationService courier notify failed for #{$order->id}: ".$e->getMessage());
             }
         }
+
+        return null;
     }
 }

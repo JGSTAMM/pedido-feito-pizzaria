@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import CallCourierModal from '@/Components/CallCourierModal';
 
 export default function Index({ couriers = [], activeDeliveries = [] }) {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
+    const [callModalOpen, setCallModalOpen] = useState(false);
+    const [courierToCall, setCourierToCall] = useState(null);
 
     const { data, setData, post, put, processing, reset, errors } = useForm({
         name: '',
@@ -67,14 +70,29 @@ export default function Index({ couriers = [], activeDeliveries = [] }) {
                             <p className="text-[11px] text-text-muted">Despacho com rota GPS no WhatsApp e acerto automático de taxas</p>
                         </div>
                     </div>
-                    <button
-                        type="button"
-                        onClick={openCreate}
-                        className="h-8 px-3 rounded-lg bg-coral-btn hover:bg-coral-hover pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                        <span className="material-symbols-outlined text-[16px]">add</span>
-                        Novo Motoboy
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {couriers.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setCourierToCall(null);
+                                    setCallModalOpen(true);
+                                }}
+                                className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">chat</span>
+                                Chamar Motoboy
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={openCreate}
+                            className="h-8 px-3 rounded-lg bg-coral-btn hover:bg-coral-hover pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">add</span>
+                            Novo Motoboy
+                        </button>
+                    </div>
                 </header>
 
                 <div className="p-6 max-w-7xl mx-auto space-y-5">
@@ -110,6 +128,17 @@ export default function Index({ couriers = [], activeDeliveries = [] }) {
                                             <td className="px-4 py-2.5 font-mono font-bold text-emerald-500">{formatBRL(c.total_payout_today)}</td>
                                             <td className="px-4 py-2.5 text-right">
                                                 <div className="inline-flex items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setCourierToCall(c);
+                                                            setCallModalOpen(true);
+                                                        }}
+                                                        className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                                    >
+                                                        <span className="material-symbols-outlined text-[14px]">chat</span>
+                                                        Chamar no WhatsApp
+                                                    </button>
                                                     <a
                                                         href={buildPayoutWhatsApp(c)}
                                                         target="_blank"
@@ -203,6 +232,16 @@ export default function Index({ couriers = [], activeDeliveries = [] }) {
                     </div>
                 </div>
             )}
+            <CallCourierModal
+                isOpen={callModalOpen}
+                onClose={() => {
+                    setCallModalOpen(false);
+                    setCourierToCall(null);
+                }}
+                couriers={couriers}
+                preselectedCourier={courierToCall}
+                activeDeliveryOrders={activeDeliveries}
+            />
         </AppLayout>
     );
 }

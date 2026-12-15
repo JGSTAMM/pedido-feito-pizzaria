@@ -40,13 +40,21 @@ class Courier extends Model
             $digits = '55'.$digits;
         }
 
+        $order->loadMissing('neighborhood');
         $address = trim((string) ($order->delivery_address ?? ''));
-        $mapsUrl = $address !== '' ? 'https://www.google.com/maps/search/?api=1&query='.urlencode($address) : '';
-        $message = "🛵 *Entrega Pedido #{$order->short_code}*\n"
+        $neighborhood = trim((string) ($order->neighborhood?->name ?? $order->custom_neighborhood ?? ''));
+        $mapsQuery = trim($address.($neighborhood !== '' ? ", {$neighborhood}" : ''));
+        $mapsUrl = $mapsQuery !== '' ? 'https://www.google.com/maps/search/?api=1&query='.urlencode($mapsQuery) : '';
+        $paymentLine = $order->paid_at !== null
+            ? '✅ JÁ PAGO ONLINE'
+            : '💵 COBRAR NA ENTREGA: R$ '.number_format((float) $order->total_amount, 2, ',', '.');
+
+        $message = "🛵 *Nova Entrega #{$order->short_code} — PODE VIR BUSCAR!*\n"
             ."Cliente: {$order->customer_name}\n"
             ."Endereço: {$address}\n"
             .($order->delivery_complement ? "Comp: {$order->delivery_complement}\n" : '')
-            .'Total: R$ '.number_format((float) $order->total_amount, 2, ',', '.')."\n"
+            .($neighborhood !== '' ? "Bairro: {$neighborhood}\n" : '')
+            ."{$paymentLine}\n"
             .($mapsUrl ? "📍 Rota GPS: {$mapsUrl}" : '');
 
         return "https://wa.me/{$digits}?text=".urlencode($message);

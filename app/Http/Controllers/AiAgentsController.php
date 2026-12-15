@@ -10,6 +10,7 @@ use App\Models\AgentChatMessage;
 use App\Models\AiPendingAction;
 use App\Models\BlockedContact;
 use App\Models\Coupon;
+use App\Models\Courier;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\SocialPost;
@@ -217,6 +218,7 @@ class AiAgentsController extends Controller
 
     /**
      * Sends a manual operator message inside a conversation (and dispatches via WhatsApp if applicable).
+     * Automatically pauses the AI bot for this conversation until the operator manually reactivates it.
      */
     public function sendOperatorMessage(Request $request, AiConversation $conversation): JsonResponse
     {
@@ -231,12 +233,21 @@ class AiAgentsController extends Controller
             'content' => $validated['message'],
         ]);
 
-        $conversation->update(['last_message_at' => now()]);
+        $conversation->update([
+            'ai_enabled' => false,
+            'status' => 'human_takeover',
+            'human_takeover_until' => null,
+            'last_message_at' => now(),
+        ]);
 
         $delivery = $this->omnichannelDispatch->sendReply($conversation, $validated['message'], true);
+        $wasSent = ($delivery['status'] ?? null) === 'delivered'
+            || in_array($delivery['delivered_via'] ?? '', ['whatsapp_bridge', 'coexy_meta_proxy', 'api_gateway', 'meta_messaging_api', 'google_business_messages'], true);
 
         return response()->json([
             'success' => true,
+            'auto_paused' => true,
+            'sent' => $wasSent,
             'message' => $msg,
             'conversation' => $conversation->fresh(['messages']),
             'whatsapp_delivery' => $delivery,
@@ -253,11 +264,35 @@ class AiAgentsController extends Controller
         $conversation->update([
             'ai_enabled' => $newAiEnabled,
             'status' => $newAiEnabled ? 'bot_attending' : 'human_takeover',
+            'human_takeover_until' => null,
         ]);
 
         return response()->json([
             'success' => true,
             'conversation' => $conversation->fresh(['messages']),
+        ]);
+    }
+
+    /**
+     * Toggles the global AI bot switch for the entire store (pauses/resumes AI replies across all chats).
+     */
+    public function toggleGlobalAi(Request $request): JsonResponse
+    {
+        $settings = StoreSetting::current();
+        $enabled = $request->has('enabled')
+            ? $request->boolean('enabled')
+            : ! (bool) ($settings->whatsapp_ai_enabled ?? true);
+
+        $settings->update([
+            'whatsapp_ai_enabled' => $enabled,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'enabled' => $enabled,
+            'message' => $enabled
+                ? 'Bot de atendimento da loja reativado para novas mensagens.'
+                : 'Bot de atendimento da loja pausado globalmente. As mensagens continuam chegando no Inbox.',
         ]);
     }
 
@@ -783,6 +818,9 @@ class AiAgentsController extends Controller
                         }
 
                         $fromPhone = preg_replace('/\D+/', '', (string) ($msg['from'] ?? ($contacts[0]['wa_id'] ?? '')));
+                        if ($fromPhone !== '' && $this->isRegisteredCourierPhone($fromPhone)) {
+                            continue;
+                        }
                         $type = (string) ($msg['type'] ?? 'text');
                         $mediaResult = null;
                         $clientMetadata = [];
@@ -879,6 +917,9 @@ class AiAgentsController extends Controller
         }
 
         $phone = preg_replace('/\D+/', '', (string) ($request->input('phone') ?? $request->input('from') ?? $request->input('data.key.remoteJid') ?? ''));
+        if ($channel === 'whatsapp' && $phone !== '' && $this->isRegisteredCourierPhone($phone)) {
+            return response()->json(['success' => true, 'ignored' => 'registered_courier']);
+        }
         $handle = $request->input('handle') ?? $request->input('username') ?? null;
         $recipientId = $request->input('recipient_id') ?? $request->input('sender_id') ?? null;
         $threadId = $request->input('thread_id') ?? null;
@@ -1016,6 +1057,11 @@ class AiAgentsController extends Controller
         // Respect blocked contacts list
         if ($phone !== '' && BlockedContact::where('phone', $phone)->exists()) {
             return response()->json(['success' => true, 'ignored' => 'blocked_contact']);
+        }
+
+        // Ignore inbound messages from registered active couriers so Maya IA never treats them as customers
+        if ($phone !== '' && $this->isRegisteredCourierPhone($phone)) {
+            return response()->json(['success' => true, 'ignored' => 'registered_courier']);
         }
 
         $settings = StoreSetting::first();
@@ -1400,5 +1446,55 @@ class AiAgentsController extends Controller
             'message' => 'Automações de Avaliações e Recuperação salvas com sucesso!',
             'settings' => $settings->fresh(),
         ]);
+    }
+
+    /**
+     * Checks whether an inbound WhatsApp phone number belongs to an active registered courier
+     * (handles BR country code 55 and optional 9th mobile digit variations).
+     */
+    private function isRegisteredCourierPhone(string $incomingPhone): bool
+    {
+        $normalizedIncoming = $this->normalizeBrPhoneDigits($incomingPhone);
+        if (strlen($normalizedIncoming) < 8) {
+            return false;
+        }
+
+        $incomingLast8 = substr($normalizedIncoming, -8);
+        $incomingDdd = strlen($normalizedIncoming) >= 10 ? substr($normalizedIncoming, 0, 2) : null;
+
+        $courierPhones = Courier::where('is_active', true)->pluck('phone');
+
+        foreach ($courierPhones as $rawCourierPhone) {
+            $normalizedCourier = $this->normalizeBrPhoneDigits((string) $rawCourierPhone);
+            if (strlen($normalizedCourier) < 8) {
+                continue;
+            }
+
+            if ($normalizedCourier === $normalizedIncoming) {
+                return true;
+            }
+
+            $courierLast8 = substr($normalizedCourier, -8);
+            if ($courierLast8 !== $incomingLast8) {
+                continue;
+            }
+
+            $courierDdd = strlen($normalizedCourier) >= 10 ? substr($normalizedCourier, 0, 2) : null;
+            if ($incomingDdd === null || $courierDdd === null || $incomingDdd === $courierDdd) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function normalizeBrPhoneDigits(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+        if (str_starts_with($digits, '55') && strlen($digits) >= 12) {
+            $digits = substr($digits, 2);
+        }
+
+        return $digits;
     }
 }

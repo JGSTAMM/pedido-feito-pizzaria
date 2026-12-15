@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout';
@@ -31,9 +31,13 @@ export default function Index({
     const [selectedConvId, setSelectedConvId] = useState(initialConversations[0]?.id || null);
     const [channelFilter, setChannelFilter] = useState('all');
     const [chatInput, setChatInput] = useState('');
-    const [sendMode, setSendMode] = useState('client_sim'); // client_sim | operator
+    const [sendMode, setSendMode] = useState('operator'); // operator | client_sim
     const [sending, setSending] = useState(false);
+    const [globalBotEnabled, setGlobalBotEnabled] = useState(Boolean(whatsappConfig.enabled ?? true));
+    const [togglingGlobalBot, setTogglingGlobalBot] = useState(false);
+    const [deliveryFeedback, setDeliveryFeedback] = useState(null);
     const [creatingOrder, setCreatingOrder] = useState(false);
+    const chatEndRef = useRef(null);
     const [lastCreatedOrder, setLastCreatedOrder] = useState(null);
     const [savingLead, setSavingLead] = useState(false);
     const [convertingTrial, setConvertingTrial] = useState(false);
@@ -65,7 +69,28 @@ export default function Index({
         }
     }, [initialConversations]);
 
+    useEffect(() => {
+        setGlobalBotEnabled(Boolean(whatsappConfig.enabled ?? true));
+    }, [whatsappConfig.enabled]);
+
+    // Light auto-refresh for new WhatsApp messages every 8s while viewing Inbox
+    useEffect(() => {
+        if (activeSection !== 'all' && activeSection !== 'omnichannel') return undefined;
+        const interval = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            if (sending) return;
+            router.reload({ only: ['conversations'], preserveState: true, preserveScroll: true });
+        }, 8000);
+        return () => clearInterval(interval);
+    }, [activeSection, sending]);
+
     const activeConversation = conversations.find((c) => c.id === selectedConvId) || conversations[0] || null;
+
+    useEffect(() => {
+        if (typeof chatEndRef.current?.scrollIntoView === 'function') {
+            chatEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }
+    }, [activeConversation?.id, activeConversation?.messages?.length]);
 
     useEffect(() => {
         if (!isSaasHqMode || !activeConversation) return;
@@ -112,12 +137,43 @@ export default function Index({
         });
     };
 
+    const buildWaFallbackUrl = (phone, messageText) => {
+        const digits = String(phone || '').replace(/\D+/g, '');
+        if (!digits) return null;
+        const full = digits.startsWith('55') ? digits : `55${digits}`;
+        return `https://wa.me/${full}?text=${encodeURIComponent(messageText)}`;
+    };
+
+    const handleToggleGlobalBot = async () => {
+        if (togglingGlobalBot) return;
+        setTogglingGlobalBot(true);
+        try {
+            const nextState = !globalBotEnabled;
+            const res = await axios.post('/ai-agents/toggle-global-ai', { enabled: nextState });
+            const resolved = Boolean(res.data?.enabled ?? nextState);
+            setGlobalBotEnabled(resolved);
+            configForm.setData('enabled', resolved);
+            setDeliveryFeedback({
+                type: resolved ? 'success' : 'warning',
+                text: res.data?.message || (resolved ? 'Bot da loja reativado.' : 'Bot da loja pausado globalmente.'),
+            });
+        } catch (err) {
+            setDeliveryFeedback({
+                type: 'error',
+                text: 'Não foi possível alterar o status global do bot: ' + (err.response?.data?.message || err.message),
+            });
+        } finally {
+            setTogglingGlobalBot(false);
+        }
+    };
+
     const handleSendMessage = async (e) => {
         e.preventDefault();
         if (!chatInput.trim() || sending) return;
         const text = chatInput.trim();
         setChatInput('');
         setSending(true);
+        setDeliveryFeedback(null);
 
         try {
             if (sendMode === 'operator' && activeConversation) {
@@ -126,6 +182,20 @@ export default function Index({
                 });
                 if (res.data.conversation) {
                     updateConversationInList(res.data.conversation);
+                }
+                const delivery = res.data.whatsapp_delivery || res.data.omnichannel_delivery || {};
+                const wasDelivered = Boolean(res.data.sent) || delivery.status === 'delivered' || Boolean(delivery.sent);
+                if (wasDelivered) {
+                    setDeliveryFeedback({
+                        type: 'success',
+                        text: 'Mensagem enviada no WhatsApp do cliente! O bot foi pausado automaticamente nesta conversa.',
+                    });
+                } else {
+                    setDeliveryFeedback({
+                        type: 'warning',
+                        text: 'Mensagem registrada e bot pausado, mas o envio automático via WhatsApp não está conectado agora.',
+                        fallbackUrl: buildWaFallbackUrl(activeConversation.customer_phone, text),
+                    });
                 }
             } else {
                 const res = await axios.post('/ai-agents/simulate', {
@@ -141,7 +211,10 @@ export default function Index({
                 }
             }
         } catch (err) {
-            alert('Erro ao processar mensagem: ' + (err.response?.data?.message || err.message));
+            setDeliveryFeedback({
+                type: 'error',
+                text: 'Erro ao processar mensagem: ' + (err.response?.data?.message || err.message),
+            });
         } finally {
             setSending(false);
         }
@@ -153,6 +226,12 @@ export default function Index({
             const res = await axios.post(`/ai-agents/conversations/${activeConversation.id}/toggle-ai`);
             if (res.data.conversation) {
                 updateConversationInList(res.data.conversation);
+                setDeliveryFeedback({
+                    type: res.data.conversation.ai_enabled ? 'success' : 'warning',
+                    text: res.data.conversation.ai_enabled
+                        ? `Bot reativado para ${res.data.conversation.customer_name}.`
+                        : `Bot pausado para ${res.data.conversation.customer_name}. Você está no atendimento manual.`,
+                });
             }
         } catch (err) {
             alert('Não foi possível alternar o modo de atendimento.');
@@ -398,15 +477,105 @@ export default function Index({
                                     ))}
                                 </div>
 
-                                <button
-                                    type="button"
-                                    onClick={() => setIsNewConvOpen(true)}
-                                    className="h-7 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shadow-xs"
-                                >
-                                    <span className="material-symbols-outlined text-[14px]">add_comment</span>
-                                    Nova Conversa Omnichannel
-                                </button>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <button
+                                        type="button"
+                                        onClick={handleToggleGlobalBot}
+                                        disabled={togglingGlobalBot}
+                                        className={`h-8 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer shadow-xs ${
+                                            globalBotEnabled
+                                                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white pf-keep-white'
+                                                : 'bg-red-600 hover:bg-red-700 border-red-600 text-white pf-keep-white'
+                                        }`}
+                                        title="Pausar ou reativar respostas automáticas do bot para todos os clientes"
+                                    >
+                                        <span className="material-symbols-outlined text-[15px]">
+                                            {globalBotEnabled ? 'smart_toy' : 'pause_circle'}
+                                        </span>
+                                        {togglingGlobalBot
+                                            ? 'Atualizando...'
+                                            : globalBotEnabled
+                                                ? 'Bot da Loja: Ligado'
+                                                : 'Bot da Loja: Pausado'}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => router.reload({ only: ['conversations'], preserveState: true, preserveScroll: true })}
+                                        className="h-8 px-2.5 rounded-lg bg-surface hover:bg-surface-hover border border-border-subtle text-text-main text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                        title="Atualizar conversas agora"
+                                    >
+                                        <span className="material-symbols-outlined text-[15px]">refresh</span>
+                                        Atualizar
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsNewConvOpen(true)}
+                                        className="h-8 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                                    >
+                                        <span className="material-symbols-outlined text-[14px]">add_comment</span>
+                                        Nova Conversa
+                                    </button>
+                                </div>
                             </div>
+
+                            {!globalBotEnabled && (
+                                <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-700/60 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2 text-xs font-semibold text-red-900 dark:text-red-200">
+                                        <span className="material-symbols-outlined text-[18px] text-red-700 dark:text-red-300">pause_circle</span>
+                                        <span>
+                                            <strong>Bot Pausado Globalmente:</strong> a IA não está respondendo automaticamente nenhum cliente. As mensagens continuam chegando aqui para resposta manual.
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleToggleGlobalBot}
+                                        disabled={togglingGlobalBot}
+                                        className="h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-xs font-bold cursor-pointer shadow-xs"
+                                    >
+                                        Religar Bot da Loja
+                                    </button>
+                                </div>
+                            )}
+
+                            {deliveryFeedback && (
+                                <div className={`p-3 rounded-xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
+                                    deliveryFeedback.type === 'success'
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
+                                        : deliveryFeedback.type === 'error'
+                                            ? 'bg-red-50 dark:bg-red-950/35 border-red-300 dark:border-red-700/60 text-red-900 dark:text-red-200'
+                                            : 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200'
+                                }`}>
+                                    <div className="flex items-center gap-2">
+                                        <span className="material-symbols-outlined text-[16px]">
+                                            {deliveryFeedback.type === 'success' ? 'check_circle' : deliveryFeedback.type === 'error' ? 'error' : 'info'}
+                                        </span>
+                                        <span>{deliveryFeedback.text}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        {deliveryFeedback.fallbackUrl && (
+                                            <a
+                                                href={deliveryFeedback.fallbackUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-[11px] font-bold inline-flex items-center gap-1"
+                                            >
+                                                <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                                                Abrir no WhatsApp
+                                            </a>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => setDeliveryFeedback(null)}
+                                            className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+                                            aria-label="Fechar aviso"
+                                        >
+                                            <span className="material-symbols-outlined text-[15px]">close</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
 
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                                 {/* Col 1: Thread List */}
@@ -477,10 +646,17 @@ export default function Index({
                                             <button
                                                 type="button"
                                                 onClick={handleToggleConversationAi}
-                                                className="h-7 px-2 rounded-lg bg-black/25 hover:bg-black/40 text-white text-[10px] font-semibold cursor-pointer"
-                                                title="Alternar entre Bot IA e Operador Humano"
+                                                className={`h-7 px-2.5 rounded-lg text-[10px] font-bold cursor-pointer inline-flex items-center gap-1 transition-colors ${
+                                                    activeConversation?.ai_enabled
+                                                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                                                        : 'bg-emerald-500 hover:bg-emerald-600 text-slate-950'
+                                                }`}
+                                                title="Alternar entre Bot IA e Operador Humano nesta conversa"
                                             >
-                                                {activeConversation?.ai_enabled ? 'Pausar IA' : 'Ativar IA'}
+                                                <span className="material-symbols-outlined text-[13px]">
+                                                    {activeConversation?.ai_enabled ? 'pause' : 'play_arrow'}
+                                                </span>
+                                                {activeConversation?.ai_enabled ? 'Pausar Bot' : 'Reativar Bot'}
                                             </button>
                                             <button
                                                 type="button"
@@ -497,6 +673,22 @@ export default function Index({
                                             </button>
                                         </div>
                                     </div>
+
+                                    {activeConversation && !activeConversation.ai_enabled && (
+                                        <div className="px-3.5 py-2 bg-amber-100 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-700/60 flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-950 dark:text-amber-200">
+                                            <span className="flex items-center gap-1.5">
+                                                <span className="material-symbols-outlined text-[15px] text-amber-800 dark:text-amber-300">front_hand</span>
+                                                Atendimento manual ativo (Bot pausado para este cliente)
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={handleToggleConversationAi}
+                                                className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white pf-keep-white text-[10px] font-bold cursor-pointer shrink-0"
+                                            >
+                                                Reativar Bot
+                                            </button>
+                                        </div>
+                                    )}
 
                                     <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#ECE5DD] dark:bg-[#0B141A]">
                                         {(activeConversation?.messages || []).map((m, idx) => (
@@ -515,41 +707,48 @@ export default function Index({
                                                 </div>
                                             </div>
                                         ))}
+                                        <div ref={chatEndRef} />
                                     </div>
 
                                     <form onSubmit={handleSendMessage} className="p-2.5 border-t border-border-subtle bg-surface space-y-1.5">
-                                        <div className="flex items-center justify-between text-[10px]">
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setSendMode('client_sim')}
-                                                    className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                                                        sendMode === 'client_sim' ? 'bg-purple-600 text-white pf-keep-white' : 'text-text-muted'
-                                                    }`}
-                                                >
-                                                    Simular Cliente (Testar IA)
-                                                </button>
+                                        <div className="flex items-center justify-between gap-2 flex-wrap text-[10px]">
+                                            <div className="flex items-center gap-1.5">
                                                 <button
                                                     type="button"
                                                     onClick={() => setSendMode('operator')}
-                                                    className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                                                        sendMode === 'operator' ? 'bg-emerald-600 text-white pf-keep-white' : 'text-text-muted'
+                                                    className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
+                                                        sendMode === 'operator' ? 'bg-emerald-600 text-white pf-keep-white' : 'text-text-muted hover:text-text-main'
                                                     }`}
                                                 >
                                                     Responder como Loja
                                                 </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSendMode('client_sim')}
+                                                    className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                                                        sendMode === 'client_sim' ? 'bg-purple-600 text-white pf-keep-white' : 'text-text-muted hover:text-text-main'
+                                                    }`}
+                                                >
+                                                    Simular Cliente (Testar IA)
+                                                </button>
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => setChatInput(
-                                                    isSaasHqMode
-                                                        ? 'Tenho uma pizzaria em Torres com 40 pedidos/dia e pago muito iFood. Quanto custa?'
-                                                        : 'Quero 1 Pizza Calabresa na Rua Sete de Setembro, 500 no PIX'
-                                                )}
-                                                className="text-purple-500 hover:underline cursor-pointer"
-                                            >
-                                                + Preencher exemplo
-                                            </button>
+                                            {sendMode === 'operator' ? (
+                                                <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                                                    Envia no WhatsApp e pausa o bot
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setChatInput(
+                                                        isSaasHqMode
+                                                            ? 'Tenho uma pizzaria em Torres com 40 pedidos/dia e pago muito iFood. Quanto custa?'
+                                                            : 'Quero 1 Pizza Calabresa na Rua Sete de Setembro, 500 no PIX'
+                                                    )}
+                                                    className="text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                                                >
+                                                    + Preencher exemplo
+                                                </button>
+                                            )}
                                         </div>
                                         <div className="flex gap-2">
                                             <input
@@ -557,11 +756,11 @@ export default function Index({
                                                 value={chatInput}
                                                 onChange={(e) => setChatInput(e.target.value)}
                                                 placeholder={
-                                                    sendMode === 'client_sim'
-                                                        ? (isSaasHqMode
+                                                    sendMode === 'operator'
+                                                        ? 'Digite sua mensagem manual para enviar ao WhatsApp do cliente...'
+                                                        : (isSaasHqMode
                                                             ? 'Simule um dono de restaurante (ex: Tenho uma pizzaria e quero testar 15 dias)...'
-                                                            : 'Digite um pedido real (ex: Quero 2 pizzas, bairro Centro, cupom VOLTA10)...')
-                                                        : 'Digite uma mensagem para o contato...'
+                                                            : 'Digite um pedido teste (ex: Quero 2 pizzas, bairro Centro, cupom VOLTA10)...')
                                                 }
                                                 className="flex-1 h-8 px-3 rounded-full border border-border-subtle bg-background-dark text-xs text-text-main"
                                             />

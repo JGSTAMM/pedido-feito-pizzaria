@@ -641,9 +641,10 @@ export default function AppLayout({ children, topBar = null }) {
                         'attendance',
                         'chat',
                         'Atendimento',
-                        url.startsWith('/attendance') || url.includes('tab=whatsapp'),
+                        url.startsWith('/attendance') || (url.startsWith('/ai-agents') && url.includes('tab=whatsapp')),
                         [
-                            { href: '/attendance?tab=configuracoes', label: 'Configurações', active: url.includes('tab=configuracoes') || (url.includes('tab=whatsapp') && !url.includes('recuperador')) },
+                            { href: '/ai-agents?tab=whatsapp', label: 'Inbox WhatsApp (Chat)', active: url.startsWith('/ai-agents') && url.includes('tab=whatsapp') },
+                            { href: '/attendance?tab=configuracoes', label: 'Configurações', active: url.startsWith('/attendance') && (url.includes('tab=configuracoes') || url === '/attendance') },
                             { href: '/attendance?tab=conexoes', label: 'Conexões', active: url.includes('tab=conexoes') },
                             { href: '/attendance?tab=informacoes', label: 'Informações', active: url.includes('tab=informacoes') },
                             { href: '/attendance?tab=recuperador', label: 'Recuperador', active: url.includes('tab=recuperador') },

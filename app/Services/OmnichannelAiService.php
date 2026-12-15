@@ -148,8 +148,9 @@ class OmnichannelAiService
         // Parse entities from the message against the real catalog (always keeps draft_cart updated)
         $parseResult = $this->parseMessageAndUpdateCart($conversation, $messageText, $catalog);
 
-        // If human takeover is active and AI is disabled for this conversation, don't auto-reply
-        if (! $conversation->ai_enabled || $conversation->status === 'human_takeover') {
+        // If human takeover is active OR AI is disabled globally/for this conversation, don't auto-reply
+        $aiGloballyEnabled = (bool) ($catalog['settings']?->whatsapp_ai_enabled ?? true);
+        if (! $aiGloballyEnabled || ! $conversation->ai_enabled || $conversation->status === 'human_takeover') {
             $conversation->update(['last_message_at' => now()]);
 
             return [

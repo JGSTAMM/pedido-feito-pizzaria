@@ -6,6 +6,7 @@ import AppLayout from '@/Layouts/AppLayout';
 import PinDeleteConfirmModal from '@/Components/PinDeleteConfirmModal';
 import ReceiveOrderPaymentModal from '@/Components/ReceiveOrderPaymentModal';
 import CancelRefundOrderModal from '@/Components/Orders/CancelRefundOrderModal';
+import CallCourierModal from '@/Components/CallCourierModal';
 import KitchenReceiptPrint from '@/Components/KitchenReceiptPrint';
 import ReceiptPrint from '@/Components/ReceiptPrint';
 import { useOrderChannel } from '@/hooks/useOrderChannel';
@@ -182,10 +183,12 @@ function OrderDetailsModal({
     typeConfig,
     formatCurrency,
 }) {
-    const [selectedCourier, setSelectedCourier] = useState(order?.courier_id || '');
+    const [selectedCourier, setSelectedCourier] = useState(
+        order?.courier_id || (couriers.length === 1 ? couriers[0].id : '')
+    );
     useEffect(() => {
-        setSelectedCourier(order?.courier_id || '');
-    }, [order]);
+        setSelectedCourier(order?.courier_id || (couriers.length === 1 ? couriers[0].id : ''));
+    }, [order, couriers]);
     if (!order) return null;
 
     const fulfillmentInfo = getOrderFulfillmentInfo(order);
@@ -446,7 +449,7 @@ function OrderDetailsModal({
                                     onClick={() => onAssignCourier(order.id, selectedCourier)}
                                     className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                                 >
-                                    Despachar
+                                    Despachar e Avisar Motoboy
                                 </button>
                                 {order.whatsapp_route_url && (
                                     <a
@@ -644,6 +647,8 @@ export default function Index({
     const [orderToDelete, setOrderToDelete] = useState(null);
     const [orderToCancelRefund, setOrderToCancelRefund] = useState(null);
     const [orderToPay, setOrderToPay] = useState(null);
+    const [orderToDispatch, setOrderToDispatch] = useState(null);
+    const [isCallCourierOpen, setIsCallCourierOpen] = useState(false);
     const [printingOrderId, setPrintingOrderId] = useState(null);
     const [printFeedback, setPrintFeedback] = useState(null);
 
@@ -831,8 +836,26 @@ export default function Index({
         return items;
     }, [orders, statusFilter, searchTerm]);
 
+    const activeDeliveryOrders = useMemo(
+        () => (orders.data || []).filter((o) => o.type === 'delivery' && ['pending', 'accepted', 'preparing', 'ready', 'dispatched'].includes(o.status)),
+        [orders]
+    );
+
     const handleAdvanceStatus = (order, nextStatus) => {
         if (!nextStatus) return;
+
+        // Smart courier dispatch for delivery orders ("tele"):
+        // 1 active courier -> assign & notify automatically via WhatsApp
+        // 2+ active couriers -> open 1-click quick picker modal
+        if (nextStatus === 'dispatched' && order.type === 'delivery' && couriers.length > 0) {
+            if (couriers.length === 1) {
+                handleAssignCourier(order.id, couriers[0].id);
+                return;
+            }
+            setOrderToDispatch(order);
+            return;
+        }
+
         router.post(`/orders/${order.id}/status`, { status: nextStatus }, { preserveScroll: true });
     };
 
@@ -848,7 +871,13 @@ export default function Index({
         if (!courierId) return;
         router.post(`/orders/${orderId}/assign-courier`, { courier_id: courierId }, {
             preserveScroll: true,
-            onSuccess: () => setSelectedOrder(null),
+            onSuccess: (page) => {
+                setSelectedOrder(null);
+                setOrderToDispatch(null);
+                const msg = page?.props?.flash?.success || 'Pedido despachado e aviso enviado ao motoboy!';
+                setPrintFeedback({ type: 'success', text: msg });
+                setTimeout(() => setPrintFeedback(null), 5000);
+            },
         });
     };
 
@@ -945,6 +974,16 @@ export default function Index({
                         >
                             <span className="material-symbols-outlined text-[15px] text-coral">local_fire_department</span>
                             <span className="hidden lg:inline">Alta demanda</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setIsCallCourierOpen(true)}
+                            className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                            title="Enviar mensagem no WhatsApp para o motoboy"
+                        >
+                            <span className="material-symbols-outlined text-[15px]">two_wheeler</span>
+                            <span>Chamar Motoboy</span>
                         </button>
 
                         <Link
@@ -1295,6 +1334,105 @@ export default function Index({
                 onSuccessMessage={(text) => {
                     setPrintFeedback({ type: 'success', text });
                     setTimeout(() => setPrintFeedback(null), 5000);
+                }}
+            />
+
+            {orderToDispatch && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+                    onClick={() => setOrderToDispatch(null)}
+                    role="dialog"
+                    aria-modal="true"
+                >
+                    <div
+                        className="bg-surface w-full max-w-md rounded-2xl border border-border-subtle shadow-2xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-5 py-4 border-b border-border-subtle bg-surface-card flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <span className="material-symbols-outlined text-emerald-600 dark:text-emerald-400 text-[20px]">two_wheeler</span>
+                                <div>
+                                    <h3 className="text-sm font-black text-text-main">
+                                        Despachar Tele #{orderToDispatch.short_code}
+                                    </h3>
+                                    <p className="text-[11px] text-text-muted">
+                                        Escolha o motoboy para receber o endereço e vir buscar
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setOrderToDispatch(null)}
+                                className="w-8 h-8 rounded-lg border border-border-subtle text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[18px]">close</span>
+                            </button>
+                        </div>
+
+                        <div className="p-5 space-y-3">
+                            <div className="p-3 rounded-xl bg-surface-card border border-border-subtle text-xs space-y-0.5">
+                                <p className="font-bold text-text-main">{orderToDispatch.customer_name}</p>
+                                <p className="text-text-muted">{orderToDispatch.delivery_address || 'Endereço não informado'}</p>
+                                {orderToDispatch.neighborhood && (
+                                    <p className="text-[11px] font-bold text-purple-600 dark:text-purple-400 uppercase">{orderToDispatch.neighborhood}</p>
+                                )}
+                            </div>
+
+                            <div className="space-y-2">
+                                {couriers.map((c) => (
+                                    <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => handleAssignCourier(orderToDispatch.id, c.id)}
+                                        className="w-full px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 pf-keep-white text-white text-xs font-bold flex items-center justify-between gap-2 cursor-pointer shadow-xs"
+                                    >
+                                        <span className="flex items-center gap-2">
+                                            <span className="material-symbols-outlined text-[18px]">two_wheeler</span>
+                                            <span>{c.name}</span>
+                                        </span>
+                                        <span className="text-[10px] opacity-90">Enviar WhatsApp →</span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="pt-2 border-t border-border-subtle flex items-center justify-between gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const ord = orderToDispatch;
+                                        setOrderToDispatch(null);
+                                        router.post(`/orders/${ord.id}/status`, { status: 'dispatched' }, { preserveScroll: true });
+                                    }}
+                                    className="text-xs font-semibold text-text-muted hover:text-text-main underline cursor-pointer"
+                                >
+                                    Despachar sem vincular motoboy
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setOrderToDispatch(null)}
+                                    className="h-8 px-3 rounded-lg border border-border-subtle text-xs font-semibold text-text-main cursor-pointer"
+                                >
+                                    Cancelar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            <CallCourierModal
+                isOpen={isCallCourierOpen}
+                onClose={() => setIsCallCourierOpen(false)}
+                couriers={couriers}
+                activeDeliveryOrders={activeDeliveryOrders}
+                onSent={(data) => {
+                    if (data?.sent) {
+                        setPrintFeedback({
+                            type: 'success',
+                            text: `WhatsApp enviado para ${data.courier?.name || 'o motoboy'}!`,
+                        });
+                        setTimeout(() => setPrintFeedback(null), 4000);
+                    }
                 }}
             />
 

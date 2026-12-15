@@ -679,8 +679,9 @@ class OrderController extends Controller
             Log::warning('Broadcast failed after courier assign: '.$e->getMessage());
         }
 
+        $courierDelivery = null;
         try {
-            app(OrderNotificationService::class)->notifyStatusChange($order->fresh(), Order::STATUS_DISPATCHED, $courier);
+            $courierDelivery = app(OrderNotificationService::class)->notifyStatusChange($order->fresh(), Order::STATUS_DISPATCHED, $courier);
         } catch (\Throwable $e) {
             Log::warning('OrderNotificationService failed on assignCourier: '.$e->getMessage());
         }
@@ -691,12 +692,19 @@ class OrderController extends Controller
             Log::warning('IfoodIntegrationService failed on assignCourier: '.$e->getMessage());
         }
 
-        $msg = "Entregador {$courier->name} vinculado ao pedido #{$order->short_code}.";
+        $deliveredLive = is_array($courierDelivery)
+            && in_array((string) ($courierDelivery['delivered_via'] ?? ''), ['whatsapp_bridge', 'coexy_meta_proxy', 'api_gateway'], true);
+
+        $msg = $deliveredLive
+            ? "Pedido #{$order->short_code} despachado! Endereço e aviso \"Pode vir buscar!\" enviados no WhatsApp de {$courier->name}."
+            : "Entregador {$courier->name} vinculado ao pedido #{$order->short_code}.";
 
         if ($request->expectsJson()) {
             return response()->json([
                 'success' => true,
                 'message' => $msg,
+                'courier_notified' => $deliveredLive,
+                'courier_delivery' => $courierDelivery,
                 'whatsapp_route_url' => $courier->buildWhatsAppRouteUrl($order),
             ]);
         }

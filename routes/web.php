@@ -131,6 +131,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/couriers', [CourierController::class, 'store'])->name('couriers.store');
         Route::put('/couriers/{courier}', [CourierController::class, 'update'])->name('couriers.update');
         Route::delete('/couriers/{courier}', [CourierController::class, 'destroy'])->name('couriers.destroy');
+        Route::post('/couriers/{courier}/call', [CourierController::class, 'callCourier'])
+            ->middleware('throttle:30,1')
+            ->name('couriers.call');
 
         Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
         Route::post('/marketing/smart-rules', [MarketingController::class, 'saveSmartRules'])->name('marketing.smart-rules.save');
@@ -168,6 +171,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/ai-agents/conversations', [AiAgentsController::class, 'createConversation'])->name('ai-agents.conversations.store');
         Route::post('/ai-agents/conversations/{conversation}/operator-message', [AiAgentsController::class, 'sendOperatorMessage'])->name('ai-agents.conversations.operator-message');
         Route::post('/ai-agents/conversations/{conversation}/toggle-ai', [AiAgentsController::class, 'toggleConversationAi'])->name('ai-agents.conversations.toggle-ai');
+        Route::post('/ai-agents/toggle-global-ai', [AiAgentsController::class, 'toggleGlobalAi'])->name('ai-agents.toggle-global-ai');
         Route::post('/ai-agents/conversations/{conversation}/save-lead', [AiAgentsController::class, 'saveLeadFromChat'])->name('ai-agents.conversations.save-lead');
         Route::post('/ai-agents/conversations/{conversation}/convert-trial', [AiAgentsController::class, 'convertConversationToTrial'])->name('ai-agents.conversations.convert-trial');
         Route::post('/ai-agents/create-order', [AiAgentsController::class, 'createOrderFromChat'])->name('ai-agents.create-order');
