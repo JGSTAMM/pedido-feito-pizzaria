@@ -159,6 +159,8 @@
             '@type' => 'LocalBusiness',
             '@id' => $baseUrl . '/#localbusiness',
             'name' => 'Pedido Feito — Pixirica Tecnologias',
+            'legalName' => '52.421.758 JOAO GABRIEL STAMM DA SILVA',
+            'taxID' => '52.421.758/0001-05',
             'image' => [$ogCover, $ogSquare],
             'url' => $baseUrl . '/',
             'telephone' => '+55-51-99700-4458',
@@ -512,7 +514,7 @@
                 <h2>Perguntas Frequentes (FAQ)</h2>
                 <p><strong>O Pedido Feito cobra taxa por pedido?</strong> Não. Todos os pedidos no cardápio digital próprio e no WhatsApp têm 0% de comissão.</p>
                 <p><strong>Posso testar grátis antes de assinar?</strong> Sim, são 15 dias grátis sem cartão de crédito e sem multa de cancelamento.</p>
-                <p><strong>Onde fica a sede e qual o contato?</strong> Desenvolvido por Pixirica Tecnologias em Torres - RS, Brasil. Atendimento via WhatsApp: +55 (51) 99700-4458.</p>
+                <p><strong>Onde fica a sede e qual o contato?</strong> Desenvolvido por Pixirica Tecnologias — Razão Social: 52.421.758 JOAO GABRIEL STAMM DA SILVA (CNPJ 52.421.758/0001-05), Rua Edmundo Ferreira Porto, 2001, Itapeva, Torres - RS, CEP 95560-000, Brasil. Atendimento via WhatsApp: +55 (51) 99700-4458.</p>
             </section>
         </noscript>
     @endif

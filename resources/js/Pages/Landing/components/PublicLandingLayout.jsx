@@ -474,9 +474,14 @@ export default function PublicLandingLayout({
                     </div>
 
                     <div className="pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-white/75">
-                        <span>
-                            © 2026 PEDIDO FEITO 2.0 • PIXIRICA TECNOLOGIAS. TODOS OS DIREITOS RESERVADOS.
-                        </span>
+                        <div className="space-y-1">
+                            <span className="block">
+                                © 2026 PEDIDO FEITO 2.0 • PIXIRICA TECNOLOGIAS. TODOS OS DIREITOS RESERVADOS.
+                            </span>
+                            <span className="block text-[10px] text-white/65">
+                                Razão Social: 52.421.758 JOAO GABRIEL STAMM DA SILVA • CNPJ: 52.421.758/0001-05 • Rua Edmundo Ferreira Porto, 2001, Itapeva, Torres - RS, CEP 95560-000
+                            </span>
+                        </div>
                         <div className="flex flex-wrap items-center gap-4">
                             <Link href="/politica-de-privacidade" className="text-white/75 hover:text-white underline-offset-2 hover:underline">
                                 Privacidade
