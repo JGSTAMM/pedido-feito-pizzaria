@@ -170,6 +170,70 @@ class AiAgentToolRegistry
                 ],
                 ['combo_name', 'regular_price', 'promotional_price']
             ),
+            'propose_adjust_menu_prices' => $this->schema(
+                'propose_adjust_menu_prices',
+                'Prepara reajuste real de preços no cardápio (sabores de pizza e/ou produtos) em lote por faixa de preço, categoria ou itens específicos, gerando botão de aprovação em 1 clique.',
+                [
+                    'target' => [
+                        'type' => 'string',
+                        'enum' => ['pizza_flavors', 'products', 'both'],
+                        'description' => 'Onde aplicar: pizza_flavors (sabores de pizza), products (produtos/bebidas/bordas/combos) ou both (ambos).',
+                    ],
+                    'operation' => [
+                        'type' => 'string',
+                        'enum' => ['add_amount', 'percent', 'set_price'],
+                        'description' => 'Tipo de reajuste: add_amount (somar/subtrair R$, ex: 10 ou -5), percent (percentual, ex: 10 para +10% ou -10 para -10%), ou set_price (definir preço fixo em R$).',
+                    ],
+                    'value' => [
+                        'type' => 'number',
+                        'description' => 'Valor numérico do reajuste (ex: 10 para +R$ 10,00 ou +10%, -5 para desconto de R$ 5,00, ou 89.90 para preço fixo).',
+                    ],
+                    'min_price' => [
+                        'type' => 'number',
+                        'description' => 'Filtro opcional de preço mínimo atual em R$ (inclusive). Ex: 75 para itens a partir de R$ 75,00.',
+                    ],
+                    'max_price' => [
+                        'type' => 'number',
+                        'description' => 'Filtro opcional de preço máximo atual em R$ (inclusive). Ex: 85 para itens até R$ 85,00.',
+                    ],
+                    'flavor_category' => [
+                        'type' => 'string',
+                        'enum' => ['all', 'salgada', 'doce'],
+                        'description' => 'Filtro opcional para sabores de pizza: all, salgada ou doce.',
+                    ],
+                    'category' => [
+                        'type' => 'string',
+                        'description' => 'Filtro opcional de categoria de produto (ex: Bebidas, Bordas, Combos).',
+                    ],
+                    'item_names' => [
+                        'type' => 'array',
+                        'items' => ['type' => 'string'],
+                        'description' => 'Filtro opcional com nomes ou palavras-chave de sabores/produtos específicos (ex: ["Calabresa", "Mussarela"]).',
+                    ],
+                ],
+                ['target', 'operation', 'value']
+            ),
+            'propose_toggle_menu_items' => $this->schema(
+                'propose_toggle_menu_items',
+                'Prepara pausar (desativar) ou reativar sabores de pizza ou produtos específicos no cardápio digital, gerando aprovação em 1 clique.',
+                [
+                    'target' => [
+                        'type' => 'string',
+                        'enum' => ['pizza_flavors', 'products', 'both'],
+                        'description' => 'Onde aplicar: pizza_flavors, products ou both.',
+                    ],
+                    'active' => [
+                        'type' => 'boolean',
+                        'description' => 'false para pausar/ocultar do cardápio digital, true para reativar.',
+                    ],
+                    'item_names' => [
+                        'type' => 'array',
+                        'items' => ['type' => 'string'],
+                        'description' => 'Nomes ou palavras-chave dos itens a pausar/reativar (ex: ["Camarão", "Siri"]).',
+                    ],
+                ],
+                ['target', 'active', 'item_names']
+            ),
             'propose_coupon_and_dispatch' => $this->schema(
                 'propose_coupon_and_dispatch',
                 'Prepara um cupom real e uma campanha segmentada no WhatsApp para aprovação em 1 clique do gestor.',
@@ -221,7 +285,7 @@ class AiAgentToolRegistry
             'bia' => ['get_sales_summary', 'get_cmv_and_expenses', 'get_kitchen_kds_status', 'get_catalog_insights', 'get_integrations_status', 'handoff_to_specialist'],
             'theo' => ['get_sales_summary', 'get_catalog_insights', 'get_integrations_status', 'propose_meta_ad_draft', 'handoff_to_specialist'],
             'lucas' => ['get_catalog_insights', 'get_sales_summary', 'get_integrations_status', 'propose_social_post', 'handoff_to_specialist'],
-            'enzo' => ['get_catalog_insights', 'get_sales_summary', 'get_cmv_and_expenses', 'propose_create_promo_or_combo', 'handoff_to_specialist'],
+            'enzo' => ['get_catalog_insights', 'get_sales_summary', 'get_cmv_and_expenses', 'propose_adjust_menu_prices', 'propose_toggle_menu_items', 'propose_create_promo_or_combo', 'handoff_to_specialist'],
             'clara' => ['get_kitchen_kds_status', 'get_delivery_and_couriers_status', 'propose_toggle_high_demand', 'handoff_to_specialist'],
             'maya' => ['get_whatsapp_attendance_overview', 'get_abandoned_carts', 'get_integrations_status', 'propose_whatsapp_broadcast', 'propose_update_whatsapp_greeting', 'handoff_to_specialist'],
             'otavio' => ['get_delivery_and_couriers_status', 'get_kitchen_kds_status', 'get_integrations_status', 'handoff_to_specialist'],
@@ -276,6 +340,8 @@ class AiAgentToolRegistry
             'propose_whatsapp_broadcast' => $this->proposeWhatsappBroadcast($args, $agentId, $settings, $collector),
             'propose_update_whatsapp_greeting' => $this->proposeUpdateWhatsappGreeting($args, $agentId, $collector),
             'propose_create_promo_or_combo' => $this->proposePromoOrCombo($args, $agentId, $collector),
+            'propose_adjust_menu_prices' => $this->proposeAdjustMenuPrices($args, $agentId, $collector),
+            'propose_toggle_menu_items' => $this->proposeToggleMenuItems($args, $agentId, $collector),
             'propose_coupon_and_dispatch' => $this->proposeCouponAndDispatch($args, $agentId, $settings, $collector),
             'propose_social_post' => $this->proposeSocialPost($args, $agentId, $settings, $collector),
             'propose_meta_ad_draft' => $this->proposeMetaAdDraft($args, $agentId, $settings, $collector),
@@ -578,9 +644,21 @@ class AiAgentToolRegistry
         $products = Product::where('is_active_delivery', true)->get(['id', 'name', 'category', 'price', 'promotional_price', 'image', 'description']);
         $missingMedia = $products->filter(fn (Product $p) => empty($p->image) || empty(trim((string) $p->description)))->count();
         $activePromos = $products->filter(fn (Product $p) => $p->promotional_price !== null && (float) $p->promotional_price > 0)->count();
-        $flavorsCount = PizzaFlavor::where('is_active_delivery', true)->count();
 
-        $topProducts = $products->sortByDesc('price')->take(5)->map(fn (Product $p) => [
+        $flavors = PizzaFlavor::where('is_active_delivery', true)->orderBy('base_price')->orderBy('name')->get(['id', 'name', 'flavor_category', 'base_price', 'image']);
+        $flavorsMissingPhoto = $flavors->filter(fn (PizzaFlavor $f) => empty($f->image))->count();
+
+        $flavorsByPrice = $flavors
+            ->groupBy(fn (PizzaFlavor $f) => number_format((float) $f->base_price, 2, '.', ''))
+            ->map(fn ($group, $price) => [
+                'price_brl' => (float) $price,
+                'count' => $group->count(),
+                'sample_names' => $group->pluck('name')->take(6)->values()->all(),
+            ])
+            ->values()
+            ->all();
+
+        $topProducts = $products->sortByDesc('price')->take(8)->map(fn (Product $p) => [
             'name' => $p->name,
             'category' => $p->category,
             'price_brl' => (float) $p->price,
@@ -589,9 +667,12 @@ class AiAgentToolRegistry
 
         return [
             'active_products_count' => $products->count(),
-            'active_pizza_flavors_count' => $flavorsCount,
+            'active_pizza_flavors_count' => $flavors->count(),
+            'pizza_flavors_missing_photo' => $flavorsMissingPhoto,
+            'pizza_flavors_by_price' => $flavorsByPrice,
             'active_promotions_count' => $activePromos,
             'products_missing_photo_or_desc' => $missingMedia,
+            'product_categories' => $products->pluck('category')->filter()->unique()->values()->all(),
             'highlighted_products' => $topProducts,
         ];
     }
@@ -802,6 +883,252 @@ class AiAgentToolRegistry
                 'regular_price' => round($regular, 2),
                 'promotional_price' => round($promo, 2),
                 'description' => $desc,
+            ],
+            collector: $collector,
+        );
+    }
+
+    private function proposeAdjustMenuPrices(array $args, string $agentId, array &$collector): array
+    {
+        $rawTarget = (string) ($args['target'] ?? 'pizza_flavors');
+        $target = in_array($rawTarget, ['pizza_flavors', 'products', 'both'], true)
+            ? $rawTarget
+            : 'pizza_flavors';
+        $rawOp = (string) ($args['operation'] ?? 'add_amount');
+        $operation = in_array($rawOp, ['add_amount', 'percent', 'set_price'], true)
+            ? $rawOp
+            : 'add_amount';
+        $value = (float) ($args['value'] ?? 0);
+        if ($operation !== 'set_price' && abs($value) < 0.01) {
+            return ['ok' => false, 'error' => 'Informe um valor de reajuste diferente de zero.'];
+        }
+        if ($operation === 'set_price' && $value < 1.0) {
+            return ['ok' => false, 'error' => 'O preço fixo deve ser de pelo menos R$ 1,00.'];
+        }
+
+        $minPrice = isset($args['min_price']) && $args['min_price'] !== '' ? (float) $args['min_price'] : null;
+        $maxPrice = isset($args['max_price']) && $args['max_price'] !== '' ? (float) $args['max_price'] : null;
+        $rawFlavorCategory = (string) ($args['flavor_category'] ?? 'all');
+        $flavorCategory = in_array($rawFlavorCategory, ['all', 'salgada', 'doce'], true)
+            ? $rawFlavorCategory
+            : 'all';
+        $productCategory = isset($args['category']) ? trim((string) $args['category']) : '';
+        $itemNames = array_values(array_filter(array_map(
+            fn ($v) => mb_strtolower(trim((string) $v)),
+            is_array($args['item_names'] ?? null) ? $args['item_names'] : []
+        )));
+
+        $computeNewPrice = static function (float $current) use ($operation, $value): float {
+            $next = match ($operation) {
+                'add_amount' => $current + $value,
+                'percent' => $current * (1 + ($value / 100)),
+                'set_price' => $value,
+            };
+
+            return round(max(1.0, $next), 2);
+        };
+
+        $matchesName = static function (string $name) use ($itemNames): bool {
+            if ($itemNames === []) {
+                return true;
+            }
+            $haystack = Str::ascii(mb_strtolower($name));
+            foreach ($itemNames as $needle) {
+                $cleanNeedle = Str::ascii($needle);
+                if ($cleanNeedle !== '' && str_contains($haystack, $cleanNeedle)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        $matchedFlavorIds = [];
+        $matchedProductIds = [];
+        $previewLines = [];
+
+        if (in_array($target, ['pizza_flavors', 'both'], true)) {
+            $flavors = PizzaFlavor::query()
+                ->when($flavorCategory !== 'all', fn ($q) => $q->where('flavor_category', $flavorCategory))
+                ->orderBy('base_price')
+                ->orderBy('name')
+                ->get(['id', 'name', 'base_price', 'flavor_category']);
+
+            foreach ($flavors as $flavor) {
+                $curr = (float) $flavor->base_price;
+                if ($minPrice !== null && $curr + 0.001 < $minPrice) {
+                    continue;
+                }
+                if ($maxPrice !== null && $curr - 0.001 > $maxPrice) {
+                    continue;
+                }
+                if (! $matchesName($flavor->name)) {
+                    continue;
+                }
+                $newPrice = $computeNewPrice($curr);
+                $matchedFlavorIds[] = $flavor->id;
+                if (count($previewLines) < 5) {
+                    $previewLines[] = sprintf('%s: R$ %s → R$ %s', $flavor->name, number_format($curr, 2, ',', '.'), number_format($newPrice, 2, ',', '.'));
+                }
+            }
+        }
+
+        if (in_array($target, ['products', 'both'], true)) {
+            $products = Product::query()
+                ->when($productCategory !== '', fn ($q) => $q->where('category', 'like', "%{$productCategory}%"))
+                ->orderBy('price')
+                ->orderBy('name')
+                ->get(['id', 'name', 'price', 'category']);
+
+            foreach ($products as $product) {
+                $curr = (float) $product->price;
+                if ($minPrice !== null && $curr + 0.001 < $minPrice) {
+                    continue;
+                }
+                if ($maxPrice !== null && $curr - 0.001 > $maxPrice) {
+                    continue;
+                }
+                if (! $matchesName($product->name)) {
+                    continue;
+                }
+                $newPrice = $computeNewPrice($curr);
+                $matchedProductIds[] = $product->id;
+                if (count($previewLines) < 5) {
+                    $previewLines[] = sprintf('%s: R$ %s → R$ %s', $product->name, number_format($curr, 2, ',', '.'), number_format($newPrice, 2, ',', '.'));
+                }
+            }
+        }
+
+        $totalMatched = count($matchedFlavorIds) + count($matchedProductIds);
+        if ($totalMatched === 0) {
+            return [
+                'ok' => false,
+                'error' => 'Nenhum sabor de pizza ou produto encontrado com esses critérios de preço/filtro.',
+                'matched_count' => 0,
+            ];
+        }
+
+        $opLabel = match ($operation) {
+            'add_amount' => ($value >= 0 ? '+R$ ' : '-R$ ').number_format(abs($value), 2, ',', '.'),
+            'percent' => ($value >= 0 ? '+' : '').number_format($value, 1, ',', '.').'%',
+            'set_price' => 'definir para R$ '.number_format($value, 2, ',', '.'),
+        };
+
+        $rangeLabel = '';
+        if ($minPrice !== null && $maxPrice !== null) {
+            $rangeLabel = ' (faixa R$ '.number_format($minPrice, 2, ',', '.').' a R$ '.number_format($maxPrice, 2, ',', '.').')';
+        } elseif ($minPrice !== null) {
+            $rangeLabel = ' (a partir de R$ '.number_format($minPrice, 2, ',', '.').')';
+        } elseif ($maxPrice !== null) {
+            $rangeLabel = ' (até R$ '.number_format($maxPrice, 2, ',', '.').')';
+        }
+
+        $parts = [];
+        if (count($matchedFlavorIds) > 0) {
+            $parts[] = count($matchedFlavorIds).' sabor(es) de pizza';
+        }
+        if (count($matchedProductIds) > 0) {
+            $parts[] = count($matchedProductIds).' produto(s)';
+        }
+
+        $title = "Reajustar preços ({$opLabel}) em ".implode(' e ', $parts).$rangeLabel;
+        $summary = 'Ex.: '.implode(' · ', $previewLines).($totalMatched > count($previewLines) ? ' · +'.($totalMatched - count($previewLines)).' item(ns)' : '');
+
+        $res = $this->registerPendingAction(
+            agentId: $agentId,
+            actionType: 'adjust_menu_prices',
+            title: Str::limit($title, 180),
+            summary: Str::limit($summary, 280),
+            payload: [
+                'target' => $target,
+                'operation' => $operation,
+                'value' => round($value, 2),
+                'min_price' => $minPrice,
+                'max_price' => $maxPrice,
+                'flavor_category' => $flavorCategory,
+                'category' => $productCategory !== '' ? $productCategory : null,
+                'flavor_ids' => $matchedFlavorIds,
+                'product_ids' => $matchedProductIds,
+                'matched_count' => $totalMatched,
+                'preview' => $previewLines,
+            ],
+            collector: $collector,
+        );
+
+        $res['matched_count'] = $totalMatched;
+        $res['matched_flavors_count'] = count($matchedFlavorIds);
+        $res['matched_products_count'] = count($matchedProductIds);
+        $res['preview'] = $previewLines;
+
+        return $res;
+    }
+
+    private function proposeToggleMenuItems(array $args, string $agentId, array &$collector): array
+    {
+        $rawTarget = (string) ($args['target'] ?? 'both');
+        $target = in_array($rawTarget, ['pizza_flavors', 'products', 'both'], true)
+            ? $rawTarget
+            : 'both';
+        $active = (bool) ($args['active'] ?? false);
+        $itemNames = array_values(array_filter(array_map(
+            fn ($v) => mb_strtolower(trim((string) $v)),
+            is_array($args['item_names'] ?? null) ? $args['item_names'] : []
+        )));
+
+        if ($itemNames === []) {
+            return ['ok' => false, 'error' => 'Informe pelo menos um nome de sabor ou produto para pausar/ativar.'];
+        }
+
+        $matchesName = static function (string $name) use ($itemNames): bool {
+            $haystack = Str::ascii(mb_strtolower($name));
+            foreach ($itemNames as $needle) {
+                $cleanNeedle = Str::ascii($needle);
+                if ($cleanNeedle !== '' && str_contains($haystack, $cleanNeedle)) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        $flavorIds = [];
+        $productIds = [];
+        $matchedNames = [];
+
+        if (in_array($target, ['pizza_flavors', 'both'], true)) {
+            foreach (PizzaFlavor::orderBy('name')->get(['id', 'name']) as $f) {
+                if ($matchesName($f->name)) {
+                    $flavorIds[] = $f->id;
+                    $matchedNames[] = $f->name;
+                }
+            }
+        }
+        if (in_array($target, ['products', 'both'], true)) {
+            foreach (Product::orderBy('name')->get(['id', 'name']) as $p) {
+                if ($matchesName($p->name)) {
+                    $productIds[] = $p->id;
+                    $matchedNames[] = $p->name;
+                }
+            }
+        }
+
+        $total = count($flavorIds) + count($productIds);
+        if ($total === 0) {
+            return ['ok' => false, 'error' => 'Nenhum sabor ou produto encontrado com os nomes informados.'];
+        }
+
+        $verb = $active ? 'Reativar' : 'Pausar';
+
+        return $this->registerPendingAction(
+            agentId: $agentId,
+            actionType: 'toggle_menu_items',
+            title: "{$verb} {$total} item(ns) no cardápio digital",
+            summary: implode(', ', array_slice($matchedNames, 0, 8)).($total > 8 ? ' e mais '.($total - 8) : ''),
+            payload: [
+                'active' => $active,
+                'flavor_ids' => $flavorIds,
+                'product_ids' => $productIds,
+                'matched_names' => $matchedNames,
             ],
             collector: $collector,
         );

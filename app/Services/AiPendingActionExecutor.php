@@ -7,6 +7,7 @@ use App\Models\AgentChatMessage;
 use App\Models\AiPendingAction;
 use App\Models\Coupon;
 use App\Models\MarketingCampaign;
+use App\Models\PizzaFlavor;
 use App\Models\Product;
 use App\Models\SocialPost;
 use App\Models\StoreSetting;
@@ -54,6 +55,8 @@ class AiPendingActionExecutor
                 'send_whatsapp_broadcast' => $this->executeSendWhatsappBroadcast($payload),
                 'update_whatsapp_greeting' => $this->executeUpdateWhatsappGreeting($payload, $settings),
                 'create_promo_or_combo' => $this->executeCreatePromoOrCombo($payload),
+                'adjust_menu_prices' => $this->executeAdjustMenuPrices($payload),
+                'toggle_menu_items' => $this->executeToggleMenuItems($payload),
                 'create_coupon_and_dispatch' => $this->executeCreateCouponAndDispatch($payload),
                 'create_social_post' => $this->executeCreateSocialPost($payload),
                 'create_meta_ad_draft' => $this->executeCreateMetaAdDraft($payload, $settings),
@@ -178,6 +181,98 @@ class AiPendingActionExecutor
 
         return "Produto/Combo '{$combo->name}' publicado no cardápio digital de R$ "
             .number_format($regular, 2, ',', '.').' por R$ '.number_format($promo, 2, ',', '.').'.';
+    }
+
+    private function executeAdjustMenuPrices(array $payload): string
+    {
+        $operation = (string) ($payload['operation'] ?? 'add_amount');
+        $value = (float) ($payload['value'] ?? 0);
+        $flavorIds = is_array($payload['flavor_ids'] ?? null) ? $payload['flavor_ids'] : [];
+        $productIds = is_array($payload['product_ids'] ?? null) ? $payload['product_ids'] : [];
+
+        $computeNewPrice = static function (float $current) use ($operation, $value): float {
+            $next = match ($operation) {
+                'add_amount' => $current + $value,
+                'percent' => $current * (1 + ($value / 100)),
+                'set_price' => $value,
+                default => $current + $value,
+            };
+
+            return round(max(1.0, $next), 2);
+        };
+
+        $updatedFlavors = 0;
+        if ($flavorIds !== []) {
+            $flavors = PizzaFlavor::whereIn('id', $flavorIds)->get();
+            foreach ($flavors as $flavor) {
+                $newPrice = $computeNewPrice((float) $flavor->base_price);
+                $flavor->update(['base_price' => $newPrice]);
+                $updatedFlavors++;
+            }
+        }
+
+        $updatedProducts = 0;
+        if ($productIds !== []) {
+            $products = Product::whereIn('id', $productIds)->get();
+            foreach ($products as $product) {
+                $newPrice = $computeNewPrice((float) $product->price);
+                $updateData = ['price' => $newPrice];
+                if ($product->promotional_price !== null && (float) $product->promotional_price > 0) {
+                    $updateData['promotional_price'] = min($newPrice, $computeNewPrice((float) $product->promotional_price));
+                }
+                $product->update($updateData);
+                $updatedProducts++;
+            }
+        }
+
+        $opLabel = match ($operation) {
+            'add_amount' => ($value >= 0 ? '+R$ ' : '-R$ ').number_format(abs($value), 2, ',', '.'),
+            'percent' => ($value >= 0 ? '+' : '').number_format($value, 1, ',', '.').'%',
+            'set_price' => 'para R$ '.number_format($value, 2, ',', '.'),
+            default => '',
+        };
+
+        $parts = [];
+        if ($updatedFlavors > 0) {
+            $parts[] = "{$updatedFlavors} sabor(es) de pizza";
+        }
+        if ($updatedProducts > 0) {
+            $parts[] = "{$updatedProducts} produto(s)";
+        }
+
+        if ($parts === []) {
+            return 'Nenhum item precisou ser atualizado.';
+        }
+
+        return 'Preços atualizados ('.$opLabel.') em '.implode(' e ', $parts).' no cardápio digital e PDV.';
+    }
+
+    private function executeToggleMenuItems(array $payload): string
+    {
+        $active = (bool) ($payload['active'] ?? false);
+        $flavorIds = is_array($payload['flavor_ids'] ?? null) ? $payload['flavor_ids'] : [];
+        $productIds = is_array($payload['product_ids'] ?? null) ? $payload['product_ids'] : [];
+
+        $flavorsCount = 0;
+        if ($flavorIds !== []) {
+            $flavorsCount = PizzaFlavor::whereIn('id', $flavorIds)->update([
+                'is_active_delivery' => $active,
+                'show_on_digital_menu' => $active,
+            ]);
+        }
+
+        $productsCount = 0;
+        if ($productIds !== []) {
+            $productsCount = Product::whereIn('id', $productIds)->update([
+                'is_active_delivery' => $active,
+                'show_on_digital_menu' => $active,
+            ]);
+        }
+
+        $verb = $active ? 'reativado(s)' : 'pausado(s)';
+        $total = $flavorsCount + $productsCount;
+
+        return "{$total} item(ns) {$verb} no cardápio digital.";
     }
 
     private function executeCreateCouponAndDispatch(array $payload): string

@@ -105,9 +105,9 @@ class AgentChatService
                 'color' => 'amber',
                 'bg' => 'bg-amber-500/15 text-amber-400 border-amber-500/30',
                 'suggestion_chips' => [
-                    'Qual produto tem a maior margem de lucro?',
+                    'Aumente R$ 10 nas pizzas de R$ 75 a R$ 85',
                     'Crie um combo promocional com bebida',
-                    'Como melhorar as fotos e descrições do cardápio?',
+                    'Qual produto tem a maior margem de lucro?',
                 ],
             ],
             [
@@ -723,7 +723,7 @@ class AgentChatService
             'bia' => 'Visão executiva, vendas da semana/mês, ticket médio, metas de faturamento e descontos/cashback.',
             'theo' => 'Tráfego pago, anúncios Meta Ads, orçamento diário, raio local e rascunhos de campanha.',
             'lucas' => 'Redes sociais (Instagram, Facebook, Google Meu Negócio), legendas, Reels/Stories e agenda de posts.',
-            'enzo' => 'Cardápio digital, preços, margem de produtos, descrições e criação de combos/promoções no cardápio.',
+            'enzo' => 'Cardápio digital, reajuste real de preços (em lote por faixa de preço, percentual ou itens específicos em sabores de pizza e produtos), pausar/reativar sabores ou produtos, margem de lucro, descrições e criação de combos/promoções.',
             'clara' => 'Operação da cozinha e KDS, tempo de preparo, atrasos e ativação do Modo Alta Demanda.',
             'maya' => 'Atendimento WhatsApp/Omnichannel 24h, disparos de avisos e promoções no WhatsApp (ex.: pizzaria aberta, pizza do dia), carrinhos abandonados, bloqueios e saudação do bot.',
             'otavio' => 'Logística de entregas, motoboys ativos, entregas em rota e taxas por bairro.',
@@ -750,7 +750,7 @@ class AgentChatService
             ."REGRAS DE OURO (OBRIGATÓRIAS):\n"
             ."1. **Foco total no seu assunto:** Responda e aja apenas dentro da sua especialidade. Se o gestor pedir algo que claramente pertence a outro especialista da equipe abaixo, CHAME a ferramenta `handoff_to_specialist` com o ID certo, explique em 1 frase curta e convide para clicar no botão do colega.\n"
             ."2. **Dados reais sempre:** Antes de citar números (vendas, pedidos, conversas, clientes, estoque, entregas, CMV ou status de conexão), chame a ferramenta de consulta correspondente. Nunca invente números.\n"
-            ."3. **Ações em 1 clique:** Quando o gestor pedir para executar algo (disparar aviso no WhatsApp, criar combo/promoção, criar cupom, agendar post, criar anúncio Meta Ads, alterar saudação ou alternar Alta Demanda), chame a ferramenta `propose_*` adequada para gerar o cartão de aprovação em 1 clique.\n"
+            ."3. **Ações em 1 clique:** Quando o gestor pedir para executar algo (reajustar preços de pizzas/produtos, pausar/reativar sabores ou produtos, disparar aviso no WhatsApp, criar combo/promoção, criar cupom, agendar post, criar anúncio Meta Ads, alterar saudação ou alternar Alta Demanda), SEMPRE chame a ferramenta `propose_*` adequada para gerar o cartão de aprovação em 1 clique — nunca diga para o gestor fazer manualmente se você possui a ferramenta.\n"
             ."4. **Estilo curto e organizado (leitura rápida / TDAH):** Responda em português do Brasil, direto ao ponto, em no máximo 4 a 6 linhas ou 3 a 5 tópicos curtos com `- `. Use **negrito** só nos números e pontos-chave. Feche com 1 próximo passo claro.\n"
             ."5. **Sem fingir integração:** Se faltar conexão necessária (WhatsApp, Meta ou Google), avise de forma amigável.\n\n"
             ."EQUIPE COMPLETA (para redirecionamento via `handoff_to_specialist`):\n{$teamDirectory}";
