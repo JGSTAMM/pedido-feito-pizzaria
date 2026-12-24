@@ -167,6 +167,9 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
     };
 
     const handleItemClick = (item) => {
+        if (Boolean(item?.is_out_of_stock) || item?.is_available === false) {
+            return;
+        }
         if (item.type === 'pizza_flavor') {
             setShowPizzaBuilder(true);
         } else if (Array.isArray(item.complement_groups) && item.complement_groups.length > 0) {
@@ -466,36 +469,65 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
                                 <p className="text-xs font-semibold">Nenhum item encontrado</p>
                             </div>
                         ) : (
-                            filteredItems.map((item) => (
-                                <div
-                                    key={`${item.type}_${item.id ?? item.key}`}
-                                    onClick={() => handleItemClick(item)}
-                                    className="group bg-surface hover:bg-surface-hover border border-border-subtle rounded-xl p-2.5 cursor-pointer transition-all hover:border-coral/40 flex flex-col gap-2"
-                                >
-                                    <div className="relative h-24 w-full rounded-lg overflow-hidden bg-[#1E1E24]">
-                                        <img
-                                            alt={item.name}
-                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                            src={getImageSrc(item)}
-                                        />
-                                        {item.type === 'pizza_flavor' && (
-                                            <div className="absolute top-1.5 right-1.5 bg-black/70 px-1.5 py-0.5 rounded text-[10px] font-bold pf-keep-white text-white">
-                                                Montar
+                            filteredItems.map((item) => {
+                                const isOutOfStock = Boolean(item?.is_out_of_stock) || item?.is_available === false;
+
+                                return (
+                                    <div
+                                        key={`${item.type}_${item.id ?? item.key}`}
+                                        onClick={() => !isOutOfStock && handleItemClick(item)}
+                                        aria-disabled={isOutOfStock ? 'true' : undefined}
+                                        className={`group border rounded-xl p-2.5 transition-all flex flex-col gap-2 ${
+                                            isOutOfStock
+                                                ? 'bg-red-500/[0.04] border-red-500/30 opacity-65 cursor-not-allowed'
+                                                : 'bg-surface hover:bg-surface-hover border-border-subtle cursor-pointer hover:border-coral/40'
+                                        }`}
+                                    >
+                                        <div className="relative h-24 w-full rounded-lg overflow-hidden bg-[#1E1E24]">
+                                            <img
+                                                alt={item.name}
+                                                className={`w-full h-full object-cover transition-transform duration-300 ${
+                                                    isOutOfStock ? 'grayscale opacity-55' : 'group-hover:scale-105'
+                                                }`}
+                                                src={getImageSrc(item)}
+                                            />
+                                            {isOutOfStock ? (
+                                                <div className="absolute top-1.5 right-1.5 bg-red-600/90 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider pf-keep-white text-white">
+                                                    Em falta
+                                                </div>
+                                            ) : item.type === 'pizza_flavor' && (
+                                                <div className="absolute top-1.5 right-1.5 bg-black/70 px-1.5 py-0.5 rounded text-[10px] font-bold pf-keep-white text-white">
+                                                    Montar
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-col gap-0.5 flex-1">
+                                            <h3 className={`font-semibold text-xs leading-snug line-clamp-2 ${isOutOfStock ? 'text-text-muted' : 'text-white'}`}>
+                                                {item.name}
+                                            </h3>
+                                            <p className={`text-[10px] truncate ${isOutOfStock ? 'text-red-500 dark:text-red-400 font-bold' : 'text-text-muted'}`}>
+                                                {isOutOfStock ? 'Sabor em falta' : item.category}
+                                            </p>
+                                            <div className="mt-auto pt-1.5 flex items-center justify-between">
+                                                <span className={`font-bold text-xs font-mono ${isOutOfStock ? 'text-text-muted line-through' : 'text-emerald-500'}`}>
+                                                    {formatBRL(item.price)}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    disabled={isOutOfStock}
+                                                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+                                                        isOutOfStock
+                                                            ? 'bg-red-500/15 text-red-500 cursor-not-allowed'
+                                                            : 'bg-coral/15 text-coral group-hover:bg-coral-btn group-hover:text-white'
+                                                    }`}
+                                                >
+                                                    <span className="material-symbols-outlined text-[15px]">{isOutOfStock ? 'block' : 'add'}</span>
+                                                </button>
                                             </div>
-                                        )}
-                                    </div>
-                                    <div className="flex flex-col gap-0.5 flex-1">
-                                        <h3 className="font-semibold text-white text-xs leading-snug line-clamp-2">{item.name}</h3>
-                                        <p className="text-[10px] text-text-muted truncate">{item.category}</p>
-                                        <div className="mt-auto pt-1.5 flex items-center justify-between">
-                                            <span className="text-emerald-500 font-bold text-xs font-mono">{formatBRL(item.price)}</span>
-                                            <button className="w-6 h-6 rounded-full bg-coral/15 text-coral flex items-center justify-center group-hover:bg-coral-btn group-hover:text-white transition-colors">
-                                                <span className="material-symbols-outlined text-[15px]">add</span>
-                                            </button>
                                         </div>
                                     </div>
-                                </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
                 </div>

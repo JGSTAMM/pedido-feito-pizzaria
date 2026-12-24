@@ -65,13 +65,17 @@ export function groupPizzaFlavorsByCategory(flavors, t, translateDynamic) {
 
         if (!acc[cat]) acc[cat] = [];
 
+        const isUnavailable = Boolean(flavor.is_out_of_stock) || flavor.is_available === false;
+
         acc[cat].push({
             ...flavor,
             name: translateDynamic(flavor.name),
             description: translateDynamic(flavor.description || flavor.ingredients),
             ingredients: translateDynamic(flavor.ingredients),
             price,
-            type: 'pizza_flavor'
+            type: 'pizza_flavor',
+            is_available: !isUnavailable,
+            is_out_of_stock: isUnavailable,
         });
         return acc;
     }, {});

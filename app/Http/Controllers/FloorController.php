@@ -181,8 +181,7 @@ class FloorController extends Controller
                 'type' => 'product',
             ]);
 
-        $pizzaFlavors = PizzaFlavor::where('is_active_pos', true)
-            ->orderBy('name')
+        $pizzaFlavors = PizzaFlavor::orderBy('name')
             ->get()
             ->map(fn (PizzaFlavor $flavor) => $flavor->toStaffBuilderArray());
 
@@ -318,6 +317,23 @@ class FloorController extends Controller
                     $borderId = $item['border_id'] ?? null;
                     $customerObs = $item['observation'] ?? null;
 
+                    $uniqueFlavorIds = array_values(array_unique($flavorIds));
+                    $selectedFlavors = PizzaFlavor::whereIn('id', $uniqueFlavorIds)->get()->keyBy('id');
+                    $unavailableFlavorNames = collect($uniqueFlavorIds)
+                        ->map(fn ($id) => $selectedFlavors->get($id))
+                        ->filter(fn (?PizzaFlavor $flavor) => ! $flavor || ! $flavor->is_active_pos)
+                        ->map(fn (?PizzaFlavor $flavor) => $flavor?->name ?? 'Sabor indisponível')
+                        ->values();
+
+                    if ($unavailableFlavorNames->isNotEmpty()) {
+                        $label = $unavailableFlavorNames->implode(', ');
+                        throw new \InvalidArgumentException(
+                            $unavailableFlavorNames->count() === 1
+                                ? "O sabor \"{$label}\" está em falta no momento e não pode ser lançado no pedido."
+                                : "Os sabores {$label} estão em falta no momento e não podem ser lançados no pedido."
+                        );
+                    }
+
                     $unitPrice = $priceService->calculateItemPrice($sizeId, $flavorIds);
                     $borderName = null;
                     if ($borderId) {
@@ -358,6 +374,9 @@ class FloorController extends Controller
                     // pizza_flavor — simple add (legacy)
                     $hasKitchenItems = true;
                     $flavor = PizzaFlavor::findOrFail($item['id']);
+                    if (! $flavor->is_active_pos) {
+                        throw new \InvalidArgumentException("O sabor \"{$flavor->name}\" está em falta no momento e não pode ser lançado no pedido.");
+                    }
                     $unitPrice = (float) $flavor->base_price;
                     $subtotal = $unitPrice * $item['quantity'];
                     $totalAmount += $subtotal;

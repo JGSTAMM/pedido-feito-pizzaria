@@ -22,6 +22,8 @@ class PizzaFlavorResource extends JsonResource
                 ->implode(', ');
         }
 
+        $isAvailable = (bool) $this->is_active_delivery;
+
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -31,6 +33,8 @@ class PizzaFlavorResource extends JsonResource
             'flavor_category' => $this->flavor_category,
             'base_price' => $this->base_price,
             'image_url' => $this->image_url,
+            'is_available' => $isAvailable,
+            'is_out_of_stock' => ! $isAvailable,
         ];
     }
 }

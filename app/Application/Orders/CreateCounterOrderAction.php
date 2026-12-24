@@ -272,6 +272,23 @@ class CreateCounterOrderAction
             $borderId = $item['border_id'] ?? null;
             $customerObs = $item['observation'] ?? null;
 
+            $uniqueFlavorIds = array_values(array_unique($flavorIds));
+            $selectedFlavors = PizzaFlavor::whereIn('id', $uniqueFlavorIds)->get()->keyBy('id');
+            $unavailableFlavorNames = collect($uniqueFlavorIds)
+                ->map(fn ($id) => $selectedFlavors->get($id))
+                ->filter(fn (?PizzaFlavor $flavor) => ! $flavor || ! $flavor->is_active_pos)
+                ->map(fn (?PizzaFlavor $flavor) => $flavor?->name ?? 'Sabor indisponível')
+                ->values();
+
+            if ($unavailableFlavorNames->isNotEmpty()) {
+                $label = $unavailableFlavorNames->implode(', ');
+                throw new OrderActionException(
+                    $unavailableFlavorNames->count() === 1
+                        ? "O sabor \"{$label}\" está em falta no momento e não pode ser lançado no pedido."
+                        : "Os sabores {$label} estão em falta no momento e não podem ser lançados no pedido."
+                );
+            }
+
             $unitPrice = $this->pizzaPriceService->calculateItemPrice($sizeId, $flavorIds);
             $borderName = null;
 
@@ -311,6 +328,9 @@ class CreateCounterOrderAction
         }
 
         $flavor = PizzaFlavor::findOrFail($item['id']);
+        if (! $flavor->is_active_pos) {
+            throw new OrderActionException("O sabor \"{$flavor->name}\" está em falta no momento e não pode ser lançado no pedido.");
+        }
         $unitPrice = (float) $flavor->base_price;
         $subtotal = $unitPrice * $item['quantity'];
         $totalAmount += $subtotal;

@@ -187,7 +187,16 @@ class OmnichannelAiService
             $replyText = "Ops! Ainda não consegui anotar os itens no seu carrinho. 😅\n\nMe diga o *tamanho* e o *sabor* da pizza (ex.: *Pizza Grande de Mussarela*) para eu montar seu pedido certinho!";
             $outboundMessages = [$replyText];
         } elseif ($parseResult['intent'] === 'confirm_order' && ! empty($conversation->draft_cart['items'])) {
-            if ($this->hasMissingOrderFields($conversation)) {
+            $prunedUnavailable = $this->pruneUnavailablePizzaItemsFromCart($conversation);
+            if ($prunedUnavailable !== []) {
+                $replyText = $this->formatUnavailableFlavorsReply(
+                    unavailableNames: $prunedUnavailable,
+                    catalog: $catalog,
+                    removedBeforeConfirm: true,
+                    hasRemainingCartItems: ! empty($conversation->draft_cart['items'])
+                );
+                $outboundMessages = [$replyText];
+            } elseif ($this->hasMissingOrderFields($conversation)) {
                 $replyText = $this->buildGuidedPromptForNextStep($conversation, $catalog, false);
                 $outboundMessages = [$replyText];
             } else {
@@ -414,32 +423,53 @@ class OmnichannelAiService
         $sizes = $catalog['sizes'];
         /** @var Collection<int, PizzaFlavor> $flavors */
         $flavors = $catalog['flavors'];
+        /** @var Collection<int, PizzaFlavor> $unavailableFlavors */
+        $unavailableFlavors = $catalog['unavailable_flavors'] ?? collect();
         /** @var Collection<int, Product> $borders */
         $borders = $catalog['borders'];
         /** @var Collection<int, Product> $products */
         $products = $catalog['products'];
 
+        $allFlavorsByLength = $flavors
+            ->concat($unavailableFlavors)
+            ->unique('id')
+            ->sortByDesc(fn (PizzaFlavor $f) => mb_strlen((string) $f->name))
+            ->values();
+
         $matchedItems = [];
+        $rejectedUnavailableFlavors = [];
         $workingNorm = $norm;
 
         // 2b. Resolve pending pizza size selection if customer previously picked flavors without size
         if (! empty($cart['pending_pizza']) && $sizes->isNotEmpty()) {
-            $chosenSize = $this->matchPizzaSize($workingNorm, $sizes, $awaiting === 'pizza_size');
-            if ($chosenSize) {
-                $pending = $cart['pending_pizza'];
-                $border = ! empty($pending['border_id']) ? $borders->firstWhere('id', $pending['border_id']) : $this->matchBorder($workingNorm, $borders);
-                $builtPizza = $this->buildPizzaCartItem(
-                    size: $chosenSize,
-                    flavorIds: (array) ($pending['flavor_ids'] ?? []),
-                    flavors: $flavors,
-                    border: $border,
-                    quantity: max(1, (int) ($pending['quantity'] ?? 1)),
-                    notes: $this->mergeItemNotes($pending['notes'] ?? null, $itemNotes)
-                );
-                if ($builtPizza) {
-                    $matchedItems[] = $builtPizza;
-                    $cart['pending_pizza'] = null;
-                    $awaiting = null;
+            $pendingFlavorIds = array_values(array_unique((array) ($cart['pending_pizza']['flavor_ids'] ?? [])));
+            $pendingUnavailable = $unavailableFlavors
+                ->filter(fn (PizzaFlavor $f) => in_array($f->id, $pendingFlavorIds, true))
+                ->pluck('name')
+                ->all();
+
+            if ($pendingUnavailable !== []) {
+                $rejectedUnavailableFlavors = array_merge($rejectedUnavailableFlavors, $pendingUnavailable);
+                $cart['pending_pizza'] = null;
+                $awaiting = null;
+            } else {
+                $chosenSize = $this->matchPizzaSize($workingNorm, $sizes, $awaiting === 'pizza_size');
+                if ($chosenSize) {
+                    $pending = $cart['pending_pizza'];
+                    $border = ! empty($pending['border_id']) ? $borders->firstWhere('id', $pending['border_id']) : $this->matchBorder($workingNorm, $borders);
+                    $builtPizza = $this->buildPizzaCartItem(
+                        size: $chosenSize,
+                        flavorIds: (array) ($pending['flavor_ids'] ?? []),
+                        flavors: $flavors,
+                        border: $border,
+                        quantity: max(1, (int) ($pending['quantity'] ?? 1)),
+                        notes: $this->mergeItemNotes($pending['notes'] ?? null, $itemNotes)
+                    );
+                    if ($builtPizza) {
+                        $matchedItems[] = $builtPizza;
+                        $cart['pending_pizza'] = null;
+                        $awaiting = null;
+                    }
                 }
             }
         }
@@ -476,11 +506,24 @@ class OmnichannelAiService
         $isMultiSegment = count($pizzaSegments) > 1;
 
         foreach ($pizzaSegments as $segment) {
-            $segFlavors = $this->matchPizzaFlavors($segment, $flavors);
-            if ($segFlavors->isEmpty()) {
+            $segAllFlavors = $this->matchPizzaFlavors($segment, $allFlavorsByLength);
+            if ($segAllFlavors->isEmpty()) {
                 continue;
             }
 
+            $segUnavailable = $segAllFlavors
+                ->filter(fn (PizzaFlavor $f) => ! $f->is_active_delivery)
+                ->values();
+
+            if ($segUnavailable->isNotEmpty()) {
+                $rejectedUnavailableFlavors = array_merge(
+                    $rejectedUnavailableFlavors,
+                    $segUnavailable->pluck('name')->all()
+                );
+                continue;
+            }
+
+            $segFlavors = $segAllFlavors;
             $anyMatchedFlavors = true;
             $segSize = $this->matchPizzaSize($segment, $sizes, false);
             $segBorder = $this->matchBorder($segment, $borders);
@@ -749,6 +792,9 @@ class OmnichannelAiService
         $isShortYes = (bool) preg_match('/^(sim|s|ok|okay|isso|isso mesmo|pode|pode sim|beleza|blz|confirma|fechou|show|bora|perfeito)$/', $norm);
         $isProceedCheckout = (bool) preg_match('/^(nao|so isso|e so isso|somente isso|nada mais|finalizar|fechar|encerrar|pode finalizar)$/', $norm);
 
+        $rejectedUnavailableFlavors = array_values(array_unique(array_filter($rejectedUnavailableFlavors)));
+        $cart['last_unavailable_flavors'] = $rejectedUnavailableFlavors;
+
         $intent = 'general';
         $canConfirmOnShortYes = ! empty($cart['items']) && (
             $awaiting === 'confirm_order'
@@ -763,6 +809,8 @@ class OmnichannelAiService
             $intent = 'cart_cleared';
         } elseif ($actionNote === 'item_removed') {
             $intent = 'item_removed';
+        } elseif ($rejectedUnavailableFlavors !== [] && $matchedItems === [] && empty($cart['pending_pizza'])) {
+            $intent = 'unavailable_flavor';
         } elseif (! empty($cart['pending_pizza']) && $matchedItems === []) {
             $intent = 'need_pizza_size';
         } elseif ($matchedItems !== [] || $actionNote === 'border_added') {
@@ -808,6 +856,7 @@ class OmnichannelAiService
         return [
             'intent' => $intent,
             'matched_items' => $matchedItems,
+            'unavailable_flavors' => $rejectedUnavailableFlavors,
             'cart' => $cart,
         ];
     }
@@ -942,15 +991,31 @@ class OmnichannelAiService
             ? 'Kleber'
             : ($settings?->whatsapp_ai_agent_name ?? 'Bia');
 
+        $cart = $parseResult['cart'];
+        $intent = $parseResult['intent'];
+        $unavailableRequested = array_values(array_unique((array) ($parseResult['unavailable_flavors'] ?? $cart['last_unavailable_flavors'] ?? [])));
+
+        if ($intent === 'unavailable_flavor' && $unavailableRequested !== []) {
+            return $this->formatUnavailableFlavorsReply(
+                unavailableNames: $unavailableRequested,
+                catalog: $catalog,
+                removedBeforeConfirm: false,
+                hasRemainingCartItems: ! empty($cart['items'])
+            );
+        }
+
         // Optional External LLM Call via Platform Master Key (zero-config) or Tenant BYOK + Monthly Quota
         $gateway = app(PlatformAiGateway::class);
         $externalReply = $this->callExternalLlmViaGateway($gateway, $settings, $conversation, $userMessage, $storeName, $agentName, $catalog);
         if ($externalReply !== null) {
+            if ($unavailableRequested !== [] && ! preg_match('/em falta|indispon|esgotad|acabou/iu', $externalReply)) {
+                $warning = $this->formatUnavailableFlavorsInlineWarning($unavailableRequested);
+
+                return "{$warning}\n\n{$externalReply}";
+            }
+
             return $externalReply;
         }
-
-        $cart = $parseResult['cart'];
-        $intent = $parseResult['intent'];
 
         if ($intent === 'cart_cleared') {
             return "Pronto, {$conversation->customer_name}! Zerei seu carrinho. 🧹\nMe diga qual pizza, tamanho, sabor ou bebida você gostaria de pedir agora!";
@@ -976,17 +1041,28 @@ class OmnichannelAiService
         }
 
         if ($intent === 'add_items' || $intent === 'proceed_checkout') {
-            return $this->buildGuidedPromptForNextStep($conversation, $catalog, $intent === 'add_items');
+            $baseReply = $this->buildGuidedPromptForNextStep($conversation, $catalog, $intent === 'add_items');
+            if ($unavailableRequested !== []) {
+                return $this->formatUnavailableFlavorsInlineWarning($unavailableRequested)."\n\n{$baseReply}";
+            }
+
+            return $baseReply;
         }
 
         if ($intent === 'ask_flavors') {
             /** @var Collection<int, PizzaFlavor> $flavors */
             $flavors = $catalog['flavors'];
+            /** @var Collection<int, PizzaFlavor> $unavailableFlavors */
+            $unavailableFlavors = $catalog['unavailable_flavors'] ?? collect();
             $topFlavors = $flavors->take(15)->map(fn (PizzaFlavor $f) => "• *{$f->name}* (a partir de R$ ".number_format((float) $f->base_price, 2, ',', '.').')')->implode("\n");
+            $unavailableNotice = $unavailableFlavors->isNotEmpty()
+                ? "\n\n⚠️ *Sabores em falta no momento (indisponíveis):* ".$unavailableFlavors->pluck('name')->implode(', ')
+                : '';
             $sizesLabel = $catalog['sizes']->pluck('name')->implode(', ');
 
             return "🍕 *Sabores disponíveis na {$storeName}:*\n\n"
                 .($topFlavors ?: 'Consulte nosso cardápio completo no link abaixo!')
+                .$unavailableNotice
                 .($sizesLabel ? "\n\n📏 *Tamanhos:* {$sizesLabel}" : '')
                 ."\n\n🔗 Cardápio completo com fotos: {$catalog['menu_url']}\n"
                 .'Pode pedir direto por aqui! Ex.: *"1 Pizza Grande metade Calabresa metade Quatro Queijos e 1 Coca 2L"*';
@@ -1005,11 +1081,17 @@ class OmnichannelAiService
             })->implode("\n");
 
             $topFlavors = $catalog['flavors']->take(6)->pluck('name')->implode(', ');
+            /** @var Collection<int, PizzaFlavor> $unavailableFlavors */
+            $unavailableFlavors = $catalog['unavailable_flavors'] ?? collect();
+            $unavailableLine = $unavailableFlavors->isNotEmpty()
+                ? '⚠️ *Sabores em falta no momento:* '.$unavailableFlavors->pluck('name')->implode(', ')."\n\n"
+                : '';
             $sizesLabel = $catalog['sizes']->pluck('name')->implode(', ');
 
             return "Olá {$conversation->customer_name}! Aqui é a {$agentName} da *{$storeName}* 😊\n\n"
                 .($sizesLabel ? "📏 *Tamanhos de Pizza:* {$sizesLabel}\n" : '')
                 .($topFlavors ? "🍕 *Alguns sabores:* {$topFlavors}\n\n" : '')
+                .$unavailableLine
                 .($menuList ? "🥤 *Destaques & Bebidas:*\n{$menuList}\n\n" : '')
                 ."🔗 Cardápio completo: {$catalog['menu_url']}\n\n"
                 .'Você pode montar seu pedido direto aqui no WhatsApp! Ex.: *"Quero 1 pizza grande metade calabresa metade 4 queijos"*';
@@ -1147,6 +1229,133 @@ class OmnichannelAiService
             'cash' => $changeFor ? 'Dinheiro (troco para R$ '.number_format((float) $changeFor, 2, ',', '.').')' : 'Dinheiro',
             default => strtoupper($method),
         };
+    }
+
+    /**
+     * Re-validates all pizza items in draft_cart against live DB availability before order creation.
+     * Removes any pizza containing an out-of-stock flavor and returns the unavailable flavor names.
+     *
+     * @return array<int, string>
+     */
+    private function pruneUnavailablePizzaItemsFromCart(AiConversation $conversation): array
+    {
+        $cart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
+        $items = (array) ($cart['items'] ?? []);
+        if ($items === []) {
+            return [];
+        }
+
+        $allFlavorIds = collect($items)
+            ->filter(fn (array $i) => ($i['type'] ?? '') === 'pizza' && ! empty($i['flavor_ids']))
+            ->flatMap(fn (array $i) => (array) $i['flavor_ids'])
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($allFlavorIds === []) {
+            return [];
+        }
+
+        $flavorMap = PizzaFlavor::whereIn('id', $allFlavorIds)->get()->keyBy('id');
+        $unavailableNames = [];
+        $keptItems = [];
+
+        foreach ($items as $item) {
+            $isPizza = ($item['type'] ?? '') === 'pizza' && ! empty($item['flavor_ids']);
+            if (! $isPizza) {
+                $keptItems[] = $item;
+                continue;
+            }
+
+            $badNames = [];
+            foreach (array_unique((array) $item['flavor_ids']) as $fid) {
+                $flavor = $flavorMap->get($fid);
+                if (! $flavor || ! $flavor->is_active_delivery) {
+                    $badNames[] = $flavor?->name ?? 'Sabor indisponível';
+                }
+            }
+
+            if ($badNames !== []) {
+                $unavailableNames = array_merge($unavailableNames, $badNames);
+                continue;
+            }
+
+            $keptItems[] = $item;
+        }
+
+        $unavailableNames = array_values(array_unique($unavailableNames));
+        if ($unavailableNames === []) {
+            return [];
+        }
+
+        $subtotal = collect($keptItems)->sum(fn (array $i) => (float) ($i['subtotal'] ?? 0));
+        $discount = min((float) ($cart['discount'] ?? 0), $subtotal);
+        $deliveryFee = $keptItems === [] ? 0.0 : (float) ($cart['delivery_fee'] ?? 0);
+
+        $cart['items'] = $keptItems;
+        $cart['subtotal'] = round($subtotal, 2);
+        $cart['discount'] = round($discount, 2);
+        $cart['delivery_fee'] = round($deliveryFee, 2);
+        $cart['total'] = max(0.0, round($subtotal - $discount + $deliveryFee, 2));
+        $cart['last_unavailable_flavors'] = $unavailableNames;
+        $cart['awaiting'] = $this->computeNextAwaitingStage(
+            cart: $cart,
+            deliveryType: $conversation->delivery_type,
+            deliveryAddress: $conversation->delivery_address,
+            paymentMethod: $conversation->payment_method,
+            customerName: $conversation->customer_name
+        );
+
+        $conversation->update(['draft_cart' => $cart]);
+
+        return $unavailableNames;
+    }
+
+    /**
+     * @param  array<int, string>  $unavailableNames
+     */
+    private function formatUnavailableFlavorsInlineWarning(array $unavailableNames): string
+    {
+        $boldList = collect($unavailableNames)->map(fn (string $n) => "*{$n}*")->implode(', ');
+
+        if (count($unavailableNames) === 1) {
+            return "⚠️ O sabor {$boldList} está *em falta* no momento e não foi adicionado ao pedido.";
+        }
+
+        return "⚠️ Os sabores {$boldList} estão *em falta* no momento e não foram adicionados ao pedido.";
+    }
+
+    /**
+     * @param  array<int, string>  $unavailableNames
+     * @param  array<string, mixed>  $catalog
+     */
+    private function formatUnavailableFlavorsReply(
+        array $unavailableNames,
+        array $catalog,
+        bool $removedBeforeConfirm,
+        bool $hasRemainingCartItems
+    ): string {
+        $boldList = collect($unavailableNames)->map(fn (string $n) => "*{$n}*")->implode(', ');
+        $singular = count($unavailableNames) === 1;
+
+        $lead = $removedBeforeConfirm
+            ? ($singular
+                ? "⚠️ Antes de finalizar, o sabor {$boldList} ficou *em falta* no momento e foi removido do seu carrinho 😕"
+                : "⚠️ Antes de finalizar, os sabores {$boldList} ficaram *em falta* no momento e foram removidos do seu carrinho 😕")
+            : ($singular
+                ? "⚠️ Poxa, o sabor {$boldList} está *em falta* no momento e não pode ser incluído no pedido 😕"
+                : "⚠️ Poxa, os sabores {$boldList} estão *em falta* no momento e não podem ser incluídos no pedido 😕");
+
+        $suggestions = ($catalog['flavors'] ?? collect())->take(6)->pluck('name')->implode(', ');
+        $suggestionLine = $suggestions !== ''
+            ? "\n\n🍕 *Alguns sabores disponíveis agora:* {$suggestions}"
+            : '';
+
+        $nextLine = $hasRemainingCartItems
+            ? "\n\nQual outro sabor você gostaria de escolher no lugar? (Ou responda *CONFIRMAR* se quiser seguir apenas com os demais itens do carrinho.)"
+            : "\n\nQual outro sabor você gostaria de escolher?";
+
+        return $lead.$suggestionLine.$nextLine;
     }
 
     /**
@@ -1297,6 +1506,19 @@ class OmnichannelAiService
 
                 if ($isPizza) {
                     $flavorIds = array_values(array_unique((array) $item['flavor_ids']));
+                    $selectedFlavorModels = PizzaFlavor::whereIn('id', $flavorIds)->get()->keyBy('id');
+                    $unavailableInOrder = collect($flavorIds)
+                        ->map(fn ($id) => $selectedFlavorModels->get($id))
+                        ->filter(fn (?PizzaFlavor $f) => ! $f || ! $f->is_active_delivery)
+                        ->map(fn (?PizzaFlavor $f) => $f?->name ?? 'Sabor indisponível')
+                        ->values();
+
+                    if ($unavailableInOrder->isNotEmpty()) {
+                        throw new \InvalidArgumentException(
+                            'Sabor em falta no momento: '.$unavailableInOrder->implode(', ').'.'
+                        );
+                    }
+
                     $unitPrice = $this->pizzaPricing()->calculateItemPrice((string) $item['pizza_size_id'], $flavorIds);
                     $notes = isset($item['notes']) ? trim((string) $item['notes']) : null;
 
@@ -2188,20 +2410,26 @@ class OmnichannelAiService
             $nameStatus = $needsCustomerName
                 ? 'INVÁLIDO/AUSENTE (perfil com código, emoji ou genérico — PEÇA O NOME REAL DO CLIENTE antes de finalizar!)'
                 : ($conversation->customer_name ?: 'não informado');
+            $unavailableNow = array_values(array_unique((array) ($draftCart['last_unavailable_flavors'] ?? [])));
+            $unavailableLine = $unavailableNow !== []
+                ? 'SABORES EM FALTA SOLICITADOS PELO CLIENTE AGORA (NÃO FORAM ADICIONADOS AO CARRINHO): '.implode(', ', $unavailableNow)."\n"
+                : '';
+
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
                 ."LINK DO CARDÁPIO DIGITAL DA LOJA: {$menuUrl}\n"
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
                 ."CARRINHO ATUAL (ÚNICA FONTE DA VERDADE — total exato: R$ {$exactTotalBrl}): {$cartJson}\n"
+                .$unavailableLine
                 ."NOME DO CLIENTE: {$nameStatus}\n"
                 .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado').' | TIPO: '.($conversation->delivery_type ?: 'não definido').' | PAGAMENTO: '.($conversation->payment_method ?: 'não definido')."\n"
                 ."REGRAS OBRIGATÓRIAS:\n"
                 ."1. O CARRINHO ATUAL acima é a ÚNICA fonte da verdade. NUNCA mencione sabores, itens ou valores de pedidos antigos do histórico que NÃO estejam em CARRINHO ATUAL.items.\n"
                 ."2. Ao informar o valor total, use SEMPRE exatamente R$ {$exactTotalBrl} (nunca some valores antigos).\n"
-                ."3. NUNCA recuse nenhum item ou sabor que esteja listado no CATÁLOGO REAL DA LOJA, mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'.\n"
+                ."3. NUNCA recuse nenhum item ou sabor listado em 'Sabores de Pizza DISPONÍVEIS', mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'. Em contrapartida, NUNCA aceite nem adicione sabores listados em 'Sabores de Pizza EM FALTA': avise educadamente que o sabor está *em falta* no momento e ofereça opções disponíveis.\n"
                 ."4. NUNCA diga 'pedido confirmado' ou 'já vai para a cozinha' — somente o sistema confirma o pedido depois que o cliente responde SIM ou CONFIRMAR PEDIDO com itens no carrinho.\n"
                 ."5. Formatação WhatsApp: use negrito com UM asterisco (*texto*), NUNCA dois (**texto**).\n"
                 ."6. Na primeira saudação ou quando o cliente disser 'oi/olá/boa noite' com carrinho vazio, SEMPRE envie o link {$menuUrl} avisando: 'Aqui está nosso Cardápio Digital — você pode pedir sozinho(a) por lá ou montar direto aqui no WhatsApp!'\n"
-                ."7. Adaptações e acréscimos nas observações (ex.: 'filé com palha', 'batata palha por cima', 'sem cebola', 'bem assada'): quando o sabor base existe no CATÁLOGO REAL DA LOJA (ex.: *Filé*), NUNCA recuse o pedido! Confirme educadamente que você já anotou o sabor base com o acréscimo/adaptação nas *observações para a cozinha* (ex.: 'Perfeito! Anoto a pizza de *Filé* com observação *com batata palha por cima* para a cozinha!') e siga normalmente perguntando tamanho, entrega/retirada e pagamento.\n"
+                ."7. Adaptações e acréscimos nas observações (ex.: 'filé com palha', 'batata palha por cima', 'sem cebola', 'bem assada'): quando o sabor base existe em 'Sabores de Pizza DISPONÍVEIS' (ex.: *Filé*), NUNCA recuse o pedido! Confirme educadamente que você já anotou o sabor base com o acréscimo/adaptação nas *observações para a cozinha* (ex.: 'Perfeito! Anoto a pizza de *Filé* com observação *com batata palha por cima* para a cozinha!') e siga normalmente perguntando tamanho, entrega/retirada e pagamento.\n"
                 .'8. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(

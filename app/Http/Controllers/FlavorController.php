@@ -51,6 +51,8 @@ class FlavorController extends Controller
             }
         }
 
+        $validated['is_active'] = (bool) ($validated['is_active_delivery'] ?? true) || (bool) ($validated['is_active_pos'] ?? true);
+
         PizzaFlavor::create($validated);
 
         return redirect()->back()->with('success', 'Sabor criado com sucesso.');
@@ -92,6 +94,14 @@ class FlavorController extends Controller
             }
         }
 
+        $nextDelivery = array_key_exists('is_active_delivery', $validated)
+            ? (bool) $validated['is_active_delivery']
+            : (bool) $flavor->is_active_delivery;
+        $nextPos = array_key_exists('is_active_pos', $validated)
+            ? (bool) $validated['is_active_pos']
+            : (bool) $flavor->is_active_pos;
+        $validated['is_active'] = $nextDelivery || $nextPos;
+
         $flavor->update($validated);
 
         return redirect()->back()->with('success', 'Sabor atualizado com sucesso.');
@@ -101,6 +111,7 @@ class FlavorController extends Controller
     {
         $newStatus = ! ($flavor->is_active_delivery || $flavor->is_active_pos);
         $flavor->update([
+            'is_active' => $newStatus,
             'is_active_delivery' => $newStatus,
             'is_active_pos' => $newStatus,
         ]);

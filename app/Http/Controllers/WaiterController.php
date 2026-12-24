@@ -301,10 +301,7 @@ class WaiterController extends Controller
             'type' => 'product',
         ]);
 
-        $pizzaFlavorsQuery = PizzaFlavor::orderBy('name');
-        $pizzaFlavorsQuery->where($posOnly ? 'is_active_pos' : 'is_active', true);
-
-        $pizzaFlavors = $pizzaFlavorsQuery
+        $pizzaFlavors = PizzaFlavor::orderBy('name')
             ->get()
             ->map(fn (PizzaFlavor $flavor) => $flavor->toStaffBuilderArray());
 

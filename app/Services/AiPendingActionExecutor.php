@@ -256,8 +256,9 @@ class AiPendingActionExecutor
         $flavorsCount = 0;
         if ($flavorIds !== []) {
             $flavorsCount = PizzaFlavor::whereIn('id', $flavorIds)->update([
+                'is_active' => $active,
                 'is_active_delivery' => $active,
-                'show_on_digital_menu' => $active,
+                'is_active_pos' => $active,
             ]);
         }
 

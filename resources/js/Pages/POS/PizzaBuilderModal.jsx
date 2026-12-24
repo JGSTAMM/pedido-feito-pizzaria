@@ -167,15 +167,17 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
         setLastInspectedFlavorId(null);
         setStep(2);
         
-        if (initialFlavor && !consumedInitialFlavor) {
+        if (initialFlavor && !consumedInitialFlavor && !initialFlavor.is_out_of_stock && initialFlavor.is_available !== false) {
             setCustomizingFlavor(initialFlavor);
             setTempExcluded(new Set());
             setConsumedInitialFlavor(true);
         }
     };
 
+    const isFlavorUnavailable = (flavor) => Boolean(flavor?.is_out_of_stock) || flavor?.is_available === false;
+
     const addFlavorWithCustomization = (flavor) => {
-        if (selectedFlavors.length >= maxFlavors) return;
+        if (isFlavorUnavailable(flavor) || selectedFlavors.length >= maxFlavors) return;
 
         setEditingFlavorIndex(null);
         setCustomizingFlavor(flavor);
@@ -183,7 +185,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
     };
 
     const addFlavorQuick = (flavor) => {
-        if (selectedFlavors.length >= maxFlavors) return;
+        if (isFlavorUnavailable(flavor) || selectedFlavors.length >= maxFlavors) return;
         setSelectedFlavors((prev) => [...prev, { ...flavor, excludedIngredients: new Set() }]);
     };
 
@@ -485,6 +487,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                         <p className="text-sm text-text-muted font-medium">Nenhum sabor encontrado para "{searchTerm}".</p>
                                     </div>
                                 ) : filteredFlavors.map(flavor => {
+                                    const isUnavailable = isFlavorUnavailable(flavor);
                                     const selectedCount = selectedFlavors.filter(f => f.id === flavor.id).length;
                                     const isSelected = selectedCount > 0;
                                     const limitReached = selectedFlavors.length >= maxFlavors;
@@ -497,33 +500,51 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                         <div
                                             key={flavor.id}
                                             data-flavor-card={flavor.id}
-                                            className={`relative flex items-start gap-2.5 bg-surface border rounded-2xl p-3.5 sm:p-4 transition-all ${
-                                                isSelected
-                                                    ? 'border-primary shadow-[0_0_15px_rgba(139,92,246,0.15)] bg-primary/5'
-                                                    : isFull
-                                                        ? 'border-border-subtle opacity-40'
-                                                        : isLastInspected
-                                                            ? 'border-primary/70 bg-primary/10 ring-2 ring-primary/40 shadow-[0_0_15px_rgba(139,92,246,0.12)] hover:bg-primary/15'
-                                                            : isInspected
-                                                                ? 'border-primary/40 bg-primary/[0.05] hover:bg-surface-hover'
-                                                                : 'border-border-subtle hover:border-primary/30 hover:bg-surface-hover'
+                                            data-out-of-stock={isUnavailable ? 'true' : undefined}
+                                            className={`relative flex items-start gap-2.5 border rounded-2xl p-3.5 sm:p-4 transition-all ${
+                                                isUnavailable
+                                                    ? 'bg-red-500/[0.04] border-red-500/30 opacity-65'
+                                                    : isSelected
+                                                        ? 'bg-surface border-primary shadow-[0_0_15px_rgba(139,92,246,0.15)] bg-primary/5'
+                                                        : isFull
+                                                            ? 'bg-surface border-border-subtle opacity-40'
+                                                            : isLastInspected
+                                                                ? 'border-primary/70 bg-primary/10 ring-2 ring-primary/40 shadow-[0_0_15px_rgba(139,92,246,0.12)] hover:bg-primary/15'
+                                                                : isInspected
+                                                                    ? 'border-primary/40 bg-primary/[0.05] hover:bg-surface-hover'
+                                                                    : 'bg-surface border-border-subtle hover:border-primary/30 hover:bg-surface-hover'
                                             }`}
                                         >
                                             <button
                                                 type="button"
-                                                onClick={() => !limitReached && addFlavorWithCustomization(flavor)}
-                                                disabled={limitReached}
+                                                onClick={() => !isUnavailable && !limitReached && addFlavorWithCustomization(flavor)}
+                                                disabled={isUnavailable || limitReached}
+                                                aria-disabled={isUnavailable ? 'true' : undefined}
                                                 className="flex-1 min-w-0 text-left flex flex-col gap-1 disabled:cursor-not-allowed cursor-pointer"
                                             >
-                                                <h4 className="text-white font-semibold text-sm sm:text-[15px] leading-snug break-words">
-                                                    {flavor.name}
-                                                </h4>
-                                                {ingredientsPreview && (
-                                                    <p className="text-xs text-text-muted leading-snug line-clamp-2">
-                                                        {ingredientsPreview}
+                                                <div className="flex items-center flex-wrap gap-1.5">
+                                                    <h4 className={`font-semibold text-sm sm:text-[15px] leading-snug break-words ${isUnavailable ? 'text-text-muted' : 'text-white'}`}>
+                                                        {flavor.name}
+                                                    </h4>
+                                                    {isUnavailable && (
+                                                        <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-500/15 text-red-500 dark:text-red-400 border border-red-500/35">
+                                                            <span className="material-symbols-outlined text-[12px]">block</span>
+                                                            Em falta
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {isUnavailable ? (
+                                                    <p className="text-xs font-semibold text-red-500/80 dark:text-red-400/85 leading-snug">
+                                                        Sabor em falta — indisponível
                                                     </p>
+                                                ) : (
+                                                    ingredientsPreview && (
+                                                        <p className="text-xs text-text-muted leading-snug line-clamp-2">
+                                                            {ingredientsPreview}
+                                                        </p>
+                                                    )
                                                 )}
-                                                <p className="text-emerald-700 dark:text-emerald-400 font-bold text-[13px] mt-0.5 font-mono">
+                                                <p className={`font-bold text-[13px] mt-0.5 font-mono ${isUnavailable ? 'text-text-muted line-through' : 'text-emerald-700 dark:text-emerald-400'}`}>
                                                     {formatBRL(flavor.price)}
                                                 </p>
                                             </button>
@@ -791,6 +812,7 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
 
                 {/* ─── Info Modal (read-only + quick select) ─── */}
                 {viewingInfoFlavor && (() => {
+                    const isViewingUnavailable = isFlavorUnavailable(viewingInfoFlavor);
                     const selectedCount = selectedFlavors.filter(f => f.id === viewingInfoFlavor.id).length;
                     const limitReached = selectedFlavors.length >= maxFlavors;
                     const fullIngredients = getFlavorIngredientsPreview(viewingInfoFlavor) || 'Nenhum ingrediente base listado.';
@@ -800,8 +822,15 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                             <div className="bg-surface border border-border-subtle rounded-3xl p-6 w-full max-w-md shadow-2xl animate-scale-in" onClick={e => e.stopPropagation()}>
                                 <div className="flex items-start justify-between mb-4">
                                     <div className="pr-4">
-                                        <h3 className="text-lg font-bold text-white leading-snug break-words">{viewingInfoFlavor.name}</h3>
-                                        <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 font-mono mt-1">
+                                        <div className="flex items-center flex-wrap gap-2">
+                                            <h3 className="text-lg font-bold text-white leading-snug break-words">{viewingInfoFlavor.name}</h3>
+                                            {isViewingUnavailable && (
+                                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-500/15 text-red-500 dark:text-red-400 border border-red-500/35">
+                                                    Em falta
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className={`text-sm font-bold font-mono mt-1 ${isViewingUnavailable ? 'text-text-muted line-through' : 'text-emerald-700 dark:text-emerald-400'}`}>
                                             {formatBRL(viewingInfoFlavor.price)}
                                         </p>
                                     </div>
@@ -836,23 +865,35 @@ export default function PizzaBuilderModal({ isOpen, onClose, onConfirm, pizzaFla
                                             Remover ({selectedCount}x)
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        disabled={limitReached}
-                                        onClick={() => {
-                                            const flavor = viewingInfoFlavor;
-                                            setViewingInfoFlavor(null);
-                                            addFlavorWithCustomization(flavor);
-                                        }}
-                                        className="flex-[2] py-3 px-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed pf-keep-white bg-primary hover:bg-[#0891b2] text-white shadow-[0_0_15px_rgba(139,92,246,0.25)]"
-                                    >
-                                        <span className="material-symbols-outlined text-[18px]">add_circle_outline</span>
-                                        {limitReached
-                                            ? 'Limite atingido'
-                                            : selectedCount > 0
-                                                ? `+ Outra parte (${selectedCount + 1}/${maxFlavors})`
-                                                : 'Selecionar este sabor'}
-                                    </button>
+                                    {isViewingUnavailable ? (
+                                        <button
+                                            type="button"
+                                            disabled
+                                            aria-disabled="true"
+                                            className="flex-[2] py-3 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 cursor-not-allowed bg-red-500/15 border border-red-500/35 text-red-500 dark:text-red-400"
+                                        >
+                                            <span className="material-symbols-outlined text-[18px]">block</span>
+                                            Sabor em falta — Indisponível
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            disabled={limitReached}
+                                            onClick={() => {
+                                                const flavor = viewingInfoFlavor;
+                                                setViewingInfoFlavor(null);
+                                                addFlavorWithCustomization(flavor);
+                                            }}
+                                            className="flex-[2] py-3 px-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed pf-keep-white bg-primary hover:bg-[#0891b2] text-white shadow-[0_0_15px_rgba(139,92,246,0.25)]"
+                                        >
+                                            <span className="material-symbols-outlined text-[18px]">add_circle_outline</span>
+                                            {limitReached
+                                                ? 'Limite atingido'
+                                                : selectedCount > 0
+                                                    ? `+ Outra parte (${selectedCount + 1}/${maxFlavors})`
+                                                    : 'Selecionar este sabor'}
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </div>

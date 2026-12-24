@@ -311,13 +311,26 @@ class ProcessOnlineCheckoutAction
     private function createPizzaItem(Order $order, array $item): float
     {
         $flavorIds = array_values(array_unique((array) ($item['flavor_ids'] ?? [])));
-        $activeFlavorsCount = PizzaFlavor::whereIn('id', $flavorIds)
-            ->where('is_active_delivery', true)
-            ->where('show_on_digital_menu', true)
-            ->count();
+        $selectedFlavors = PizzaFlavor::whereIn('id', $flavorIds)->get()->keyBy('id');
 
-        if (empty($flavorIds) || $activeFlavorsCount !== count($flavorIds)) {
+        if (empty($flavorIds) || $selectedFlavors->count() !== count($flavorIds)) {
             throw new \InvalidArgumentException('Um ou mais sabores de pizza selecionados não estão disponíveis no cardápio digital.');
+        }
+
+        $unavailableNames = collect($flavorIds)
+            ->map(fn ($id) => $selectedFlavors->get($id))
+            ->filter(fn (?PizzaFlavor $flavor) => ! $flavor || ! $flavor->is_active_delivery || ! $flavor->show_on_digital_menu)
+            ->map(fn (?PizzaFlavor $flavor) => $flavor?->name)
+            ->filter()
+            ->values();
+
+        if ($unavailableNames->isNotEmpty()) {
+            $label = $unavailableNames->implode(', ');
+            throw new \InvalidArgumentException(
+                $unavailableNames->count() === 1
+                    ? "O sabor \"{$label}\" está em falta no momento e não pode ser incluído no pedido."
+                    : "Os sabores {$label} estão em falta no momento e não podem ser incluídos no pedido."
+            );
         }
 
         $price = $this->pizzaPriceService->calculateItemPrice(

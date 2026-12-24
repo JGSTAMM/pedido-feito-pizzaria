@@ -82,8 +82,7 @@ class PosController extends Controller
 
     private function getPizzaFlavors(): array
     {
-        return PizzaFlavor::where('is_active_pos', true)
-            ->orderBy('name')
+        return PizzaFlavor::orderBy('name')
             ->get()
             ->map(fn (PizzaFlavor $flavor) => $flavor->toStaffBuilderArray())
             ->toArray();

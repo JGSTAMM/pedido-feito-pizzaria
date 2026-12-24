@@ -101,6 +101,9 @@ export default function Counter({
     };
 
     const handleCatalogItemClick = (item) => {
+        if (Boolean(item?.is_out_of_stock) || item?.is_available === false) {
+            return;
+        }
         if (item.type === 'pizza_flavor') {
             setInitialPizzaFlavor(item);
             setShowPizzaBuilder(true);
@@ -494,27 +497,58 @@ export default function Counter({
                                 <p className="text-text-muted text-sm">Nenhum item encontrado</p>
                             </div>
                         ) : (
-                            filteredItems.map((item) => (
-                                <button
-                                    key={`${item.type}_${item.id}`}
-                                    type="button"
-                                    onClick={() => handleCatalogItemClick(item)}
-                                    className="w-full flex items-center gap-3.5 p-3.5 bg-surface hover:bg-surface-hover rounded-2xl border border-border-subtle transition-all text-left active:scale-[0.98]"
-                                >
-                                    <div className="size-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-primary shrink-0">
-                                        <span className="material-symbols-outlined text-[20px]">add</span>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-white font-bold text-sm leading-snug break-words">{item.name}</p>
-                                        <p className="text-text-muted text-xs">{item.category}</p>
-                                    </div>
-                                    <div className="bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 shrink-0">
-                                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 font-mono">
-                                            {formatBRL(item.price)}
-                                        </span>
-                                    </div>
-                                </button>
-                            ))
+                            filteredItems.map((item) => {
+                                const isOutOfStock = Boolean(item?.is_out_of_stock) || item?.is_available === false;
+
+                                return (
+                                    <button
+                                        key={`${item.type}_${item.id}`}
+                                        type="button"
+                                        disabled={isOutOfStock}
+                                        aria-disabled={isOutOfStock ? 'true' : undefined}
+                                        onClick={() => !isOutOfStock && handleCatalogItemClick(item)}
+                                        className={`w-full flex items-center gap-3.5 p-3.5 rounded-2xl border transition-all text-left ${
+                                            isOutOfStock
+                                                ? 'bg-red-500/[0.04] border-red-500/30 opacity-65 cursor-not-allowed'
+                                                : 'bg-surface hover:bg-surface-hover border-border-subtle active:scale-[0.98] cursor-pointer'
+                                        }`}
+                                    >
+                                        <div className={`size-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                                            isOutOfStock
+                                                ? 'bg-red-500/10 border-red-500/30 text-red-500 dark:text-red-400'
+                                                : 'bg-white/5 border-white/10 text-primary'
+                                        }`}>
+                                            <span className="material-symbols-outlined text-[20px]">{isOutOfStock ? 'block' : 'add'}</span>
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center flex-wrap gap-1.5">
+                                                <p className={`font-bold text-sm leading-snug break-words ${isOutOfStock ? 'text-text-muted' : 'text-white'}`}>
+                                                    {item.name}
+                                                </p>
+                                                {isOutOfStock && (
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-500/15 text-red-500 dark:text-red-400 border border-red-500/35">
+                                                        Em falta
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className={`text-xs ${isOutOfStock ? 'text-red-500/80 dark:text-red-400/85 font-semibold' : 'text-text-muted'}`}>
+                                                {isOutOfStock ? 'Sabor em falta — indisponível' : item.category}
+                                            </p>
+                                        </div>
+                                        <div className={`px-2.5 py-1 rounded-lg border shrink-0 ${
+                                            isOutOfStock
+                                                ? 'bg-white/5 border-border-subtle'
+                                                : 'bg-emerald-500/10 border-emerald-500/20'
+                                        }`}>
+                                            <span className={`text-xs font-bold font-mono ${
+                                                isOutOfStock ? 'text-text-muted line-through' : 'text-emerald-700 dark:text-emerald-400'
+                                            }`}>
+                                                {formatBRL(item.price)}
+                                            </span>
+                                        </div>
+                                    </button>
+                                );
+                            })
                         )}
                     </div>
                 </div>

@@ -74,6 +74,9 @@ export default function PizzaBuilderModal({
 
     // Handlers
     const addFlavorInstance = (flavor) => {
+        if (Boolean(flavor?.is_out_of_stock) || flavor?.is_available === false) {
+            return;
+        }
         if (!selectedPizzaSizeOption) {
             setPizzaBuilderErrorKey('digital_menu.pizza_builder.select_size_required');
             return;
@@ -108,6 +111,15 @@ export default function PizzaBuilderModal({
         }
         if (!selectedPizzaSizeOption) {
             setPizzaBuilderErrorKey('digital_menu.pizza_builder.select_size_required');
+            return;
+        }
+
+        const hasUnavailableFlavor = selectedFlavorInstances.some((inst) => {
+            const p = flavorProductsMap.get(String(inst.flavorId));
+            return !p || Boolean(p.is_out_of_stock) || p.is_available === false;
+        });
+        if (hasUnavailableFlavor) {
+            setPizzaBuilderErrorKey('digital_menu.pizza_builder.select_flavors_required');
             return;
         }
 
@@ -174,8 +186,13 @@ export default function PizzaBuilderModal({
             setFlavorSearchQuery('');
 
             if (preSelectedInstance) {
-                setSelectedFlavorInstances([preSelectedInstance]);
-                setActiveInstanceIndex(0);
+                const preFlavor = flavorProductsMap.get(String(preSelectedInstance.flavorId));
+                if (preFlavor && !preFlavor.is_out_of_stock && preFlavor.is_available !== false) {
+                    setSelectedFlavorInstances([preSelectedInstance]);
+                    setActiveInstanceIndex(0);
+                } else {
+                    setSelectedFlavorInstances([]);
+                }
             } else {
                 setSelectedFlavorInstances([]);
             }
@@ -478,6 +495,7 @@ export default function PizzaBuilderModal({
 
                         <div className="flex flex-col gap-2 max-h-72 overflow-y-auto custom-scrollbar pr-2">
                             {filteredPizzaFlavors.map((flavor) => {
+                                const isOutOfStock = Boolean(flavor?.is_out_of_stock) || flavor?.is_available === false;
                                 const thumbSrc = flavor?.image_url
                                     ? (flavor.image_url.startsWith('http') || flavor.image_url.startsWith('/') ? flavor.image_url : `/storage/${flavor.image_url}`)
                                     : null;
@@ -485,8 +503,14 @@ export default function PizzaBuilderModal({
                                     <button
                                         key={flavor.id}
                                         type="button"
-                                        onClick={() => addFlavorInstance(flavor)}
-                                        className={`${luccheseMenuTheme.glass} border-transparent flex items-center justify-between p-3 rounded-2xl border-2 transition-all duration-300 hover:bg-white/10`}
+                                        disabled={isOutOfStock}
+                                        aria-disabled={isOutOfStock ? 'true' : undefined}
+                                        onClick={() => !isOutOfStock && addFlavorInstance(flavor)}
+                                        className={`flex items-center justify-between p-3 rounded-2xl border-2 transition-all duration-300 ${
+                                            isOutOfStock
+                                                ? 'bg-red-500/[0.05] border-red-500/25 opacity-65 cursor-not-allowed'
+                                                : `${luccheseMenuTheme.glass} border-transparent hover:bg-white/10 cursor-pointer`
+                                        }`}
                                     >
                                         <div className="flex items-center gap-3 min-w-0">
                                             {thumbSrc ? (
@@ -497,7 +521,7 @@ export default function PizzaBuilderModal({
                                                     height={48}
                                                     loading="lazy"
                                                     decoding="async"
-                                                    className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0 bg-zinc-900"
+                                                    className={`w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0 bg-zinc-900 ${isOutOfStock ? 'grayscale opacity-55' : ''}`}
                                                 />
                                             ) : (
                                                 <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
@@ -505,17 +529,36 @@ export default function PizzaBuilderModal({
                                                 </div>
                                             )}
                                             <div className="text-left min-w-0">
-                                                <p className="font-bold text-sm text-white truncate">{translateDynamic(flavor.name)}</p>
-                                                {flavor.ingredients && <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{translateDynamic(flavor.ingredients)}</p>}
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <p className={`font-bold text-sm truncate ${isOutOfStock ? 'text-slate-300' : 'text-white'}`}>
+                                                        {translateDynamic(flavor.name)}
+                                                    </p>
+                                                    {isOutOfStock && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-red-500/20 text-red-300 border border-red-500/35 shrink-0">
+                                                            Em falta
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {isOutOfStock ? (
+                                                    <p className="text-xs text-red-300/80 line-clamp-1 mt-0.5">Sabor em falta no momento</p>
+                                                ) : (
+                                                    flavor.ingredients && <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{translateDynamic(flavor.ingredients)}</p>
+                                                )}
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2.5 pl-3 shrink-0">
-                                            <p className="font-black text-sm tracking-wide text-amber-300">
+                                            <p className={`font-black text-sm tracking-wide ${isOutOfStock ? 'text-slate-500 line-through' : 'text-amber-300'}`}>
                                                 {formatCurrency(flavor.base_price)}
                                             </p>
-                                            <div className="w-6 h-6 rounded-full flex items-center justify-center border-2 border-primary/70 text-primary shrink-0">
-                                                <span className="material-symbols-outlined text-[14px]">add</span>
-                                            </div>
+                                            {isOutOfStock ? (
+                                                <div className="w-6 h-6 rounded-full flex items-center justify-center border-2 border-red-500/40 text-red-400 shrink-0" title="Sabor em falta">
+                                                    <span className="material-symbols-outlined text-[14px]">block</span>
+                                                </div>
+                                            ) : (
+                                                <div className="w-6 h-6 rounded-full flex items-center justify-center border-2 border-primary/70 text-primary shrink-0">
+                                                    <span className="material-symbols-outlined text-[14px]">add</span>
+                                                </div>
+                                            )}
                                         </div>
                                     </button>
                                 );

@@ -29,7 +29,6 @@ class GetDigitalCatalogAction
         $availability = $this->storeAvailabilityService->evaluate($storeSetting);
 
         $flavors = PizzaFlavor::query()
-            ->where('is_active_delivery', true)
             ->where('show_on_digital_menu', true)
             ->orderBy('name')
             ->get();

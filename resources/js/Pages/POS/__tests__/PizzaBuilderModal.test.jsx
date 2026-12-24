@@ -193,4 +193,49 @@ describe('PizzaBuilderModal — Full Flavor Names & Info Tracking', () => {
         expect(emitted.description).toBe('2/3 Calabresa Especial, 1/3 Chocolate Preto com Confetes Coloridos');
         expect(emitted.price).toBe(80);
     });
+
+    it('renders out-of-stock flavors with Em falta notice, blocks selection on card and inside (i) modal', () => {
+        const onConfirm = vi.fn();
+        const flavorsWithOutOfStock = [
+            ...SAMPLE_FLAVORS,
+            {
+                id: 'fl-camarao-4q',
+                name: 'Camarão ao 4 Queijos',
+                price: 135,
+                flavor_category: 'salgada',
+                ingredients: 'Camarão, Provolone, Gorgonzola, Catupiry',
+                is_available: false,
+                is_out_of_stock: true,
+            },
+        ];
+
+        render(
+            <PizzaBuilderModal
+                isOpen={true}
+                onClose={vi.fn()}
+                onConfirm={onConfirm}
+                pizzaSizes={SAMPLE_SIZES}
+                pizzaFlavors={flavorsWithOutOfStock}
+                borderOptions={[]}
+            />
+        );
+
+        fireEvent.click(screen.getByText('Grande'));
+
+        const card = screen.getByText('Camarão ao 4 Queijos').closest('[data-flavor-card="fl-camarao-4q"]');
+        expect(card).toHaveAttribute('data-out-of-stock', 'true');
+        expect(within(card).getByText(/^Em falta$/i)).toBeInTheDocument();
+        expect(within(card).getByText(/Sabor em falta/i)).toBeInTheDocument();
+
+        const selectBtn = screen.getByText('Camarão ao 4 Queijos').closest('button');
+        expect(selectBtn).toBeDisabled();
+        fireEvent.click(selectBtn);
+        expect(screen.queryByRole('button', { name: /Confirmar Sabor/i })).not.toBeInTheDocument();
+
+        // Waiter can still inspect ingredients via (i), but cannot select from inside the modal
+        fireEvent.click(screen.getByRole('button', { name: 'Ver ingredientes de Camarão ao 4 Queijos' }));
+        const infoModal = screen.getByRole('button', { name: 'Fechar detalhes' }).closest('.bg-surface');
+        expect(within(infoModal).getByRole('button', { name: /Sabor em falta — Indisponível/i })).toBeDisabled();
+        expect(within(infoModal).queryByRole('button', { name: /Selecionar este sabor/i })).not.toBeInTheDocument();
+    });
 });

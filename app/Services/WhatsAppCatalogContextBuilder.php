@@ -46,6 +46,7 @@ class WhatsAppCatalogContextBuilder
      *   availability: array<string, mixed>,
      *   sizes: Collection<int, PizzaSize>,
      *   flavors: Collection<int, PizzaFlavor>,
+     *   unavailable_flavors: Collection<int, PizzaFlavor>,
      *   borders: Collection<int, Product>,
      *   products: Collection<int, Product>,
      *   neighborhoods: Collection<int, Neighborhood>,
@@ -60,6 +61,11 @@ class WhatsAppCatalogContextBuilder
 
         $sizes = PizzaSize::orderBy('slices')->orderBy('name')->get();
         $flavors = PizzaFlavor::where('is_active_delivery', true)
+            ->orderByRaw('LENGTH(name) DESC')
+            ->get();
+
+        $unavailableFlavors = PizzaFlavor::where('is_active_delivery', false)
+            ->where('show_on_digital_menu', true)
             ->orderByRaw('LENGTH(name) DESC')
             ->get();
 
@@ -87,6 +93,7 @@ class WhatsAppCatalogContextBuilder
             'availability' => $availability,
             'sizes' => $sizes,
             'flavors' => $flavors,
+            'unavailable_flavors' => $unavailableFlavors,
             'borders' => $borders,
             'products' => $products,
             'neighborhoods' => $neighborhoods,
@@ -115,7 +122,14 @@ class WhatsAppCatalogContextBuilder
         $flavors = $catalog['flavors'];
         if ($flavors->isNotEmpty()) {
             $flavorList = $flavors->take(45)->map(fn (PizzaFlavor $f) => "[id={$f->id}] {$f->name} (base R$ ".number_format((float) $f->base_price, 2, ',', '.').')')->implode('; ');
-            $lines[] = "Sabores de Pizza: {$flavorList}";
+            $lines[] = "Sabores de Pizza DISPONÍVEIS: {$flavorList}";
+        }
+
+        /** @var Collection<int, PizzaFlavor> $unavailableFlavors */
+        $unavailableFlavors = $catalog['unavailable_flavors'] ?? collect();
+        if ($unavailableFlavors->isNotEmpty()) {
+            $unavailableList = $unavailableFlavors->take(45)->pluck('name')->implode(', ');
+            $lines[] = "Sabores de Pizza EM FALTA (INDISPONÍVEIS — NUNCA aceitar no pedido; avisar educadamente que está em falta): {$unavailableList}";
         }
 
         /** @var Collection<int, Product> $borders */

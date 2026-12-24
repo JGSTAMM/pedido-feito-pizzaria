@@ -9,6 +9,7 @@ use App\Events\OrderCreated;
 use App\Events\OrderCreatedForPrinting;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PizzaFlavor;
 use App\Models\Product;
 use App\Models\Table;
 use App\Models\User;
@@ -62,6 +63,24 @@ class CreateOrderAction
                 if ($item['type'] === 'pizza') {
                     $sizeId = $item['size_id'];
                     $flavorIds = $item['flavor_ids'];
+
+                    $uniqueFlavorIds = array_values(array_unique((array) $flavorIds));
+                    $selectedFlavors = PizzaFlavor::whereIn('id', $uniqueFlavorIds)->get()->keyBy('id');
+                    $unavailableFlavorNames = collect($uniqueFlavorIds)
+                        ->map(fn ($id) => $selectedFlavors->get($id))
+                        ->filter(fn (?PizzaFlavor $flavor) => ! $flavor || ! $flavor->is_active_pos)
+                        ->map(fn (?PizzaFlavor $flavor) => $flavor?->name ?? 'Sabor indisponível')
+                        ->values();
+
+                    if ($unavailableFlavorNames->isNotEmpty()) {
+                        $label = $unavailableFlavorNames->implode(', ');
+                        throw new OrderActionException(
+                            $unavailableFlavorNames->count() === 1
+                                ? "O sabor \"{$label}\" está em falta no momento e não pode ser lançado no pedido."
+                                : "Os sabores {$label} estão em falta no momento e não podem ser lançados no pedido.",
+                            422
+                        );
+                    }
 
                     $price = $this->priceService->calculateItemPrice($sizeId, $flavorIds);
 

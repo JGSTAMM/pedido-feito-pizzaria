@@ -383,6 +383,9 @@ export default function TableOrderDrawer({
 
     // Smart Shortcut: If it's a pizza flavor, open the builder. Otherwise open quick observation modal.
     const handleQuickItemClick = (item) => {
+        if (Boolean(item?.is_out_of_stock) || item?.is_available === false) {
+            return;
+        }
         const isPizza = item.type === 'pizza_flavor' || item.category === 'Pizzas';
         if (isPizza) {
             setInitialPizzaFlavor(item);
@@ -1038,26 +1041,58 @@ export default function TableOrderDrawer({
                                         <p className="text-text-muted text-sm font-medium">{t('floor.drawer.addItems.emptySearch')}</p>
                                     </div>
                                 )}
-                                {filteredItems.map(item => (
-                                    <button
-                                        key={`${item.type}_${item.id}`}
-                                        onClick={() => handleQuickItemClick(item)}
-                                        className="w-full flex items-center gap-4 p-3.5 bg-surface hover:bg-surface-hover rounded-2xl border border-border-subtle hover:border-border-subtle-hover transition-all group text-left"
-                                    >
-                                        <div className="size-10 bg-white/5 border border-white/5 rounded-xl flex items-center justify-center text-text-muted group-hover:bg-primary group-hover:text-white group-hover:border-primary/50 transition-all flex-shrink-0">
-                                            <span className="material-symbols-outlined text-[20px]">add</span>
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-base text-white font-semibold leading-snug break-words mb-0.5">{item.name}</p>
-                                            <p className="text-xs text-text-muted">{item.category}</p>
-                                        </div>
-                                        <div className="bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20 group-hover:bg-emerald-500/20 transition-colors">
-                                            <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                                {formatCurrency(item.price)}
-                                            </span>
-                                        </div>
-                                    </button>
-                                ))}
+                                {filteredItems.map(item => {
+                                    const isOutOfStock = Boolean(item?.is_out_of_stock) || item?.is_available === false;
+
+                                    return (
+                                        <button
+                                            key={`${item.type}_${item.id}`}
+                                            type="button"
+                                            disabled={isOutOfStock}
+                                            aria-disabled={isOutOfStock ? 'true' : undefined}
+                                            onClick={() => !isOutOfStock && handleQuickItemClick(item)}
+                                            className={`w-full flex items-center gap-4 p-3.5 rounded-2xl border transition-all group text-left ${
+                                                isOutOfStock
+                                                    ? 'bg-red-500/[0.04] border-red-500/30 opacity-65 cursor-not-allowed'
+                                                    : 'bg-surface hover:bg-surface-hover border-border-subtle hover:border-border-subtle-hover cursor-pointer'
+                                            }`}
+                                        >
+                                            <div className={`size-10 border rounded-xl flex items-center justify-center transition-all flex-shrink-0 ${
+                                                isOutOfStock
+                                                    ? 'bg-red-500/10 border-red-500/30 text-red-500 dark:text-red-400'
+                                                    : 'bg-white/5 border-white/5 text-text-muted group-hover:bg-primary group-hover:text-white group-hover:border-primary/50'
+                                            }`}>
+                                                <span className="material-symbols-outlined text-[20px]">{isOutOfStock ? 'block' : 'add'}</span>
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center flex-wrap gap-1.5 mb-0.5">
+                                                    <p className={`text-base font-semibold leading-snug break-words ${isOutOfStock ? 'text-text-muted' : 'text-white'}`}>
+                                                        {item.name}
+                                                    </p>
+                                                    {isOutOfStock && (
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-500/15 text-red-500 dark:text-red-400 border border-red-500/35">
+                                                            Em falta
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className={`text-xs ${isOutOfStock ? 'text-red-500/80 dark:text-red-400/85 font-semibold' : 'text-text-muted'}`}>
+                                                    {isOutOfStock ? 'Sabor em falta — indisponível' : item.category}
+                                                </p>
+                                            </div>
+                                            <div className={`px-3 py-1.5 rounded-lg border transition-colors ${
+                                                isOutOfStock
+                                                    ? 'bg-white/5 border-border-subtle'
+                                                    : 'bg-emerald-500/10 border-emerald-500/20 group-hover:bg-emerald-500/20'
+                                            }`}>
+                                                <span className={`text-sm font-bold whitespace-nowrap ${
+                                                    isOutOfStock ? 'text-text-muted line-through' : 'text-emerald-700 dark:text-emerald-400'
+                                                }`}>
+                                                    {formatCurrency(item.price)}
+                                                </span>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
                     )}

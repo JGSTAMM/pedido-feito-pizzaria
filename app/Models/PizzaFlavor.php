@@ -61,6 +61,8 @@ class PizzaFlavor extends Model
      */
     public function toStaffBuilderArray(): array
     {
+        $isAvailable = (bool) $this->is_active_pos;
+
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -72,6 +74,8 @@ class PizzaFlavor extends Model
             'category' => 'Pizzas',
             'image_url' => $this->image_url,
             'type' => 'pizza_flavor',
+            'is_available' => $isAvailable,
+            'is_out_of_stock' => ! $isAvailable,
         ];
     }
 

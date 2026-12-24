@@ -161,7 +161,9 @@ class EnzoMenuActionsTest extends TestCase
         $executor->approveAndExecute(AiPendingAction::findOrFail($toggleProp['pending_action_id']), $this->admin->id);
 
         $camarao->refresh();
+        $this->assertFalse((bool) $camarao->is_active);
         $this->assertFalse((bool) $camarao->is_active_delivery);
-        $this->assertFalse((bool) $camarao->show_on_digital_menu);
+        $this->assertFalse((bool) $camarao->is_active_pos);
+        $this->assertTrue((bool) $camarao->show_on_digital_menu);
     }
 }

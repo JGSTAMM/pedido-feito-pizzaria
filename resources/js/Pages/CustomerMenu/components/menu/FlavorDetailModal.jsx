@@ -133,13 +133,25 @@ export default function FlavorDetailModal({ isOpen, onClose, product, onAddFlavo
 
                 {/* Footer sticky */}
                 <div className="shrink-0 w-full p-6 bg-[#111116] sm:bg-black/80 sm:backdrop-blur-xl border-t border-white/10 flex gap-4 z-30">
-                    <button
-                        onClick={() => onAddFlavor(product, removedIngredients)}
-                        className="flex-1 py-4 bg-primary hover:bg-primary-hover text-white rounded-2xl flex items-center justify-center gap-3 font-black text-sm tracking-widest uppercase transition-all duration-300 shadow-[0_8px_30px_rgba(139,92,246,0.3)] transform hover:scale-[1.02] active:scale-95"
-                    >
-                        <span className="material-symbols-outlined">add_circle</span>
-                        {t('digital_menu.flavor_detail.add_flavor')}
-                    </button>
+                    {(Boolean(product.is_out_of_stock) || product.is_available === false) ? (
+                        <button
+                            type="button"
+                            disabled
+                            aria-disabled="true"
+                            className="flex-1 py-4 bg-red-500/15 border border-red-500/35 text-red-300 rounded-2xl flex items-center justify-center gap-2.5 font-black text-sm tracking-widest uppercase cursor-not-allowed"
+                        >
+                            <span className="material-symbols-outlined">block</span>
+                            Sabor em falta — Indisponível
+                        </button>
+                    ) : (
+                        <button
+                            onClick={() => onAddFlavor(product, removedIngredients)}
+                            className="flex-1 py-4 bg-primary hover:bg-primary-hover text-white rounded-2xl flex items-center justify-center gap-3 font-black text-sm tracking-widest uppercase transition-all duration-300 shadow-[0_8px_30px_rgba(139,92,246,0.3)] transform hover:scale-[1.02] active:scale-95"
+                        >
+                            <span className="material-symbols-outlined">add_circle</span>
+                            {t('digital_menu.flavor_detail.add_flavor')}
+                        </button>
+                    )}
                 </div>
             </div>
         </div>
