@@ -145,11 +145,20 @@ class OmnichannelAiService
             ];
         }
 
+        $aiGloballyEnabled = (bool) ($catalog['settings']?->whatsapp_ai_enabled ?? true);
+
+        // Check online-order confirmation, live tracking inquiry, or post-order complaint BEFORE mutating draft_cart
+        if ($aiGloballyEnabled && $conversation->ai_enabled && $conversation->status !== 'human_takeover') {
+            $orderHandled = $this->tryHandleExistingOrderOrComplaint($conversation, $messageText, $catalog, $clientMessage);
+            if ($orderHandled !== null) {
+                return $orderHandled;
+            }
+        }
+
         // Parse entities from the message against the real catalog (always keeps draft_cart updated)
         $parseResult = $this->parseMessageAndUpdateCart($conversation, $messageText, $catalog);
 
         // If human takeover is active OR AI is disabled globally/for this conversation, don't auto-reply
-        $aiGloballyEnabled = (bool) ($catalog['settings']?->whatsapp_ai_enabled ?? true);
         if (! $aiGloballyEnabled || ! $conversation->ai_enabled || $conversation->status === 'human_takeover') {
             $conversation->update(['last_message_at' => now()]);
 
@@ -288,6 +297,420 @@ class OmnichannelAiService
     }
 
     /**
+     * Handles online-order confirmation messages from the Digital Menu ("Acabei de fazer o pedido #ABC12..."),
+     * live order status inquiries ("já está pronto?", "cadê meu pedido?"), and post-order complaints
+     * ("não chegou", "faltou refrigerante" -> immediate lookup + human takeover).
+     *
+     * @param  array<string, mixed>  $catalog
+     * @return array<string, mixed>|null
+     */
+    private function tryHandleExistingOrderOrComplaint(
+        AiConversation $conversation,
+        string $messageText,
+        array $catalog,
+        AiMessage $clientMessage
+    ): ?array {
+        $norm = WhatsAppCatalogContextBuilder::normalize($messageText);
+        $explicitCode = $this->extractOrderShortCodeFromText($messageText);
+        $hasOrderCode = $explicitCode !== null;
+
+        $isComplaint = (bool) preg_match(
+            '/\b(nao chegou|ainda nao chegou|faltou|nao veio|veio errado|pedido errado|pizza fria|muito atrasado|atrasou demais|diz que foi entregue|marcou entregue|marcou como entregue|esqueceram|reclamacao|problema com meu pedido|problema no pedido|veio faltando)\b/',
+            $norm
+        );
+
+        $isOrderConfirmationOrStatus = $hasOrderCode || (bool) preg_match(
+            '/\b(acabei de fazer um pedido|acabei de fazer o pedido|fiz um pedido|fiz o pedido|pedido pelo site|pedido online|ja esta pronto|ja ficou pronto|esta pronto|cade meu pedido|onde esta meu pedido|status do meu pedido|acompanhar meu pedido|acompanhar pedido|ja saiu|saiu para entrega|meu pedido ja saiu|que horas chega meu pedido|confirmar meu pedido online)\b/',
+            $norm
+        );
+
+        if (! $isComplaint && ! $isOrderConfirmationOrStatus) {
+            return null;
+        }
+
+        $order = $this->resolveCustomerRecentOrder($conversation, $messageText);
+        $storeName = $catalog['settings']?->store_name ?: 'nossa equipe';
+        $agentId = $conversation->channel === 'google_business' ? 'kleber' : 'bia';
+        $notificationService = app(OrderNotificationService::class);
+
+        if ($order) {
+            $order->loadMissing(['items.product', 'items.flavors', 'items.pizzaSize']);
+
+            // Link conversation <-> order and upgrade LID-only phone to customer's real phone number
+            $syncData = [
+                'last_order_id' => $order->id,
+                'last_message_at' => now(),
+            ];
+            if (! empty($order->customer_id) && empty($conversation->customer_id)) {
+                $syncData['customer_id'] = $order->customer_id;
+            }
+            $existingDigits = preg_replace('/\D+/', '', (string) $conversation->customer_phone);
+            $orderPhoneDigits = app(WhatsAppDispatchService::class)->normalizePhone((string) $order->customer_phone);
+            if ($orderPhoneDigits !== '' && strlen($orderPhoneDigits) <= 13 && (strlen($existingDigits) >= 14 || $existingDigits === '')) {
+                $syncData['customer_phone'] = $orderPhoneDigits;
+            }
+            $conversation->update($syncData);
+        }
+
+        if ($isComplaint) {
+            // Escalate immediately to human attendant while referencing real order data
+            $this->markHumanTakeoverFromPhone($conversation, 45);
+
+            if ($order) {
+                $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+                $statusLabel = OrderNotificationService::formatStatusLabel((string) $order->status, (string) $order->type);
+                $trackingUrl = $notificationService->buildTrackingUrl($order);
+                $replyText = "Sinto muito pelo transtorno, {$order->customer_name}! 😔\n\n"
+                    ."Localizei seu pedido *#{$shortCode}* (status atual: *{$statusLabel}*).\n"
+                    ."Já acionei *agora mesmo* um atendente humano da *{$storeName}* para verificar e resolver isso para você com prioridade!\n\n"
+                    ."📲 Detalhes do pedido:\n{$trackingUrl}";
+            } else {
+                $replyText = "Sinto muito pelo transtorno! 😔\n\n"
+                    ."Já acionei *agora mesmo* um atendente humano da *{$storeName}* para resolver isso com prioridade.\n"
+                    .'Se puder, envie o *código do pedido* (ex.: #ABC12) ou o *nome usado no pedido* para agilizar!';
+            }
+
+            $botMessage = AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'sender' => 'bot',
+                'agent_id' => $agentId,
+                'content' => $replyText,
+                'metadata' => array_filter([
+                    'intent' => 'order_complaint_handoff',
+                    'order_id' => $order?->id,
+                ], fn ($v) => $v !== null),
+            ]);
+
+            return [
+                'client_message' => $clientMessage,
+                'bot_message' => $botMessage,
+                'outbound_messages' => [$replyText],
+                'conversation' => $conversation->fresh(['messages']),
+                'order_created' => null,
+            ];
+        }
+
+        if (! $order) {
+            $replyText = "Recebi sua mensagem! 😊 Para eu localizar seu pedido online rapidinho e te mandar o acompanhamento ao vivo, me informe o *código do pedido* (ex.: *#ABC12*) ou o *telefone/nome completo* usado no site!";
+
+            $botMessage = AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'sender' => 'bot',
+                'agent_id' => $agentId,
+                'content' => $replyText,
+                'metadata' => ['intent' => 'order_lookup_ask_code'],
+            ]);
+            $conversation->update(['last_message_at' => now()]);
+
+            return [
+                'client_message' => $clientMessage,
+                'bot_message' => $botMessage,
+                'outbound_messages' => [$replyText],
+                'conversation' => $conversation->fresh(['messages']),
+                'order_created' => null,
+            ];
+        }
+
+        $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
+        $statusLabel = OrderNotificationService::formatStatusLabel((string) $order->status, (string) $order->type);
+        $totalFormatted = number_format((float) $order->total_amount, 2, ',', '.');
+        $itemsSummary = $notificationService->formatOrderItemsBulletList($order);
+        $trackingUrl = $notificationService->buildTrackingUrl($order);
+        $modality = $order->type === 'pickup'
+            ? 'Retirada no balcão'
+            : ('Entrega'.($order->delivery_address ? " — {$order->delivery_address}" : ''));
+
+        if ($order->status === Order::STATUS_AWAITING_PAYMENT) {
+            $footerNote = '⏳ Assim que o pagamento for confirmado, seu pedido entra *automaticamente* na cozinha e eu te aviso por aqui!';
+        } elseif (in_array($order->status, [Order::STATUS_DELIVERED, Order::STATUS_COMPLETED], true)) {
+            $footerNote = 'Se precisar de qualquer ajuda com esse pedido, é só me avisar por aqui! 🍕';
+        } else {
+            $footerNote = 'Fique tranquilo(a)! Vou te avisando por aqui no WhatsApp a cada atualização até finalizar. 🍕';
+        }
+
+        $replyText = "✅ *Pedido #{$shortCode} localizado na {$storeName}!*\n\n"
+            ."• Status atual: *{$statusLabel}*\n"
+            ."• Modalidade: {$modality}\n"
+            ."• Total: *R$ {$totalFormatted}*\n"
+            .($itemsSummary !== '' ? "\n{$itemsSummary}\n" : '')
+            ."\n📲 *Acompanhe as etapas ao vivo:*\n{$trackingUrl}\n\n"
+            .$footerNote;
+
+        $botMessage = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'sender' => 'bot',
+            'agent_id' => $agentId,
+            'content' => $replyText,
+            'metadata' => [
+                'intent' => 'order_status_confirmed',
+                'order_id' => $order->id,
+                'tracking_url' => $trackingUrl,
+            ],
+        ]);
+
+        return [
+            'client_message' => $clientMessage,
+            'bot_message' => $botMessage,
+            'outbound_messages' => [$replyText],
+            'conversation' => $conversation->fresh(['messages']),
+            'order_created' => null,
+        ];
+    }
+
+    private function extractOrderShortCodeFromText(string $messageText): ?string
+    {
+        if (preg_match('/#([A-Z0-9]{4,8})\b/i', $messageText, $m)) {
+            return strtoupper(trim($m[1]));
+        }
+
+        if (preg_match('/\bpedido\s+(?:n[º°]?\s*|numero\s+|codigo\s+|código\s+)?([A-Z0-9]{4,8})\b/i', $messageText, $m)) {
+            $token = strtoupper(trim($m[1]));
+            // Without "#", require at least one digit so common words ("pedido grande", "pedido novo") never false-positive
+            if (preg_match('/\d/', $token)) {
+                return $token;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolves a customer's recent Order via explicit #SHORT_CODE, conversation link,
+     * normalized phone variants, or recent customer name match (handles WhatsApp @lid contacts).
+     */
+    private function resolveCustomerRecentOrder(AiConversation $conversation, string $messageText): ?Order
+    {
+        // 1. Explicit #SHORT_CODE in message (e.g. "#5P16N", "pedido 5P16N")
+        $code = $this->extractOrderShortCodeFromText($messageText);
+        if ($code !== null) {
+            $byCode = Order::whereRaw('UPPER(short_code) = ?', [$code])
+                ->where('created_at', '>=', now()->subHours(48))
+                ->latest('created_at')
+                ->first();
+            if ($byCode) {
+                return $byCode;
+            }
+        }
+
+        // 2. Previously linked order on this conversation (last 24h)
+        if (! empty($conversation->last_order_id)) {
+            $linked = Order::where('id', $conversation->last_order_id)
+                ->where('created_at', '>=', now()->subHours(24))
+                ->first();
+            if ($linked) {
+                return $linked;
+            }
+        }
+
+        // 3. Phone number match (all Brazilian 55 + 9th digit variants, last 24h)
+        $digits = preg_replace('/\D+/', '', (string) $conversation->customer_phone);
+        if ($digits !== '' && strlen($digits) <= 13) {
+            $norm = app(WhatsAppDispatchService::class)->normalizePhone($digits);
+            $local = preg_replace('/^55/', '', $norm) ?: $norm;
+            $variants = array_values(array_unique(array_filter([
+                $digits,
+                $norm,
+                $local,
+                strlen($norm) === 13 && str_starts_with($norm, '55') ? substr($norm, 0, 4).substr($norm, 5) : null,
+                strlen($norm) === 12 && str_starts_with($norm, '55') ? substr($norm, 0, 4).'9'.substr($norm, 4) : null,
+                strlen($local) === 11 ? substr($local, 0, 2).substr($local, 3) : null,
+            ])));
+
+            $byPhone = Order::where('created_at', '>=', now()->subHours(24))
+                ->whereIn('customer_phone', $variants)
+                ->latest('created_at')
+                ->first();
+            if ($byPhone) {
+                return $byPhone;
+            }
+        }
+
+        // 4. Fallback for WhatsApp @lid contacts: match customer name against online/POS orders from last 6h
+        $candidateNames = array_values(array_filter([
+            trim((string) $conversation->customer_name),
+        ], fn (string $n) => $n !== '' && ! $this->isSuspiciousCustomerName($n)));
+
+        if ($candidateNames !== []) {
+            $recentOrders = Order::where('created_at', '>=', now()->subHours(6))
+                ->whereNotIn('type', ['salon', 'dine_in'])
+                ->latest('created_at')
+                ->limit(30)
+                ->get();
+
+            $convNameNorm = WhatsAppCatalogContextBuilder::normalize($candidateNames[0]);
+            $convTokens = array_values(array_filter(explode(' ', $convNameNorm), fn (string $t) => mb_strlen($t) >= 3));
+
+            foreach ($recentOrders as $ord) {
+                $ordNameNorm = WhatsAppCatalogContextBuilder::normalize((string) $ord->customer_name);
+                if ($ordNameNorm === '') {
+                    continue;
+                }
+                if ($ordNameNorm === $convNameNorm || str_contains($convNameNorm, $ordNameNorm) || str_contains($ordNameNorm, $convNameNorm)) {
+                    return $ord;
+                }
+                if (count($convTokens) >= 1 && mb_strlen($convTokens[0]) >= 4 && str_starts_with($ordNameNorm, $convTokens[0])) {
+                    return $ord;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Removes specific items from draft_cart when customer says e.g.
+     * "Cancela a pizza grande", "Não quero a pizza grande, somente a broto", "Tira a calabresa".
+     *
+     * @param  array<string, mixed>  $cart
+     */
+    private function tryRemoveTargetedItemsFromCart(string $norm, array &$cart): bool
+    {
+        $items = (array) ($cart['items'] ?? []);
+        if ($items === []) {
+            return false;
+        }
+
+        $sizeKeywords = ['broto', 'media', 'grande', 'familia', 'gigante'];
+
+        // Case A: "somente a broto" / "apenas a broto" / "só a broto" -> keep ONLY matching size
+        if (preg_match('/\b(?:somente|apenas|so quero|quero so|fica so|deixa so|so)\s+(?:a|o)?\s*(?:pizza\s+)?(broto|media|grande|familia|gigante)\b/', $norm, $keepMatch)) {
+            $keepSize = $keepMatch[1];
+            $kept = array_values(array_filter($items, function (array $item) use ($keepSize): bool {
+                $nameNorm = WhatsAppCatalogContextBuilder::normalize((string) ($item['size_name'] ?? $item['name'] ?? ''));
+
+                return str_contains($nameNorm, $keepSize);
+            }));
+
+            if (count($kept) > 0 && count($kept) < count($items)) {
+                $cart['items'] = $kept;
+                $cart['pending_pizzas'] = [];
+                $cart['pending_pizza'] = null;
+
+                return true;
+            }
+        }
+
+        // Case B: "cancela a pizza grande" / "não quero a pizza grande" / "tira a grande"
+        if (preg_match('/\b(?:cancela|cancelar|remover|remove|tirar|tira|excluir|exclui|nao quero|nao vou querer)\s+(?:a|o|essa|esse|aquela|aquele)?\s*(?:pizza\s+)?(broto|media|grande|familia|gigante)\b/', $norm, $rmMatch)) {
+            $removeSize = $rmMatch[1];
+            $kept = array_values(array_filter($items, function (array $item) use ($removeSize): bool {
+                $nameNorm = WhatsAppCatalogContextBuilder::normalize((string) ($item['size_name'] ?? $item['name'] ?? ''));
+
+                return ! str_contains($nameNorm, $removeSize);
+            }));
+
+            if (count($kept) < count($items)) {
+                $cart['items'] = $kept;
+                if ($kept === []) {
+                    $cart['pending_pizzas'] = [];
+                    $cart['pending_pizza'] = null;
+                }
+
+                return true;
+            }
+        }
+
+        // Case C: Remove by flavor/product name ("tira a coca", "cancela a de calabresa")
+        if (preg_match('/\b(?:cancela|cancelar|remover|remove|tirar|tira|excluir|exclui|nao quero)\s+(?:a|o|essa|esse)?\s*(?:pizza\s+)?(?:de\s+)?([a-z0-9\s]{3,30})$/', $norm, $nameMatch)) {
+            $target = trim($nameMatch[1]);
+            if ($target !== '' && ! in_array($target, $sizeKeywords, true)) {
+                $kept = array_values(array_filter($items, function (array $item) use ($target): bool {
+                    $itemNorm = WhatsAppCatalogContextBuilder::normalize((string) ($item['name'] ?? ''));
+
+                    return ! str_contains($itemNorm, $target);
+                }));
+
+                if (count($kept) < count($items)) {
+                    $cart['items'] = $kept;
+
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Answers price questions ("Qual o valor da grande?", "Quanto??", "Quero o valor das duas pizzas")
+     * using exact PizzaPriceService calculations WITHOUT adding items to draft_cart.
+     *
+     * @param  array<string, mixed>  $catalog
+     */
+    private function buildPriceInquiryReply(AiConversation $conversation, string $userMessage, array $catalog): string
+    {
+        $norm = WhatsAppCatalogContextBuilder::normalize($userMessage);
+        $cart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
+        $items = (array) ($cart['items'] ?? []);
+        $pendingPizzas = (array) ($cart['pending_pizzas'] ?? (! empty($cart['pending_pizza']) ? [$cart['pending_pizza']] : []));
+
+        /** @var Collection<int, PizzaSize> $sizes */
+        $sizes = $catalog['sizes'];
+        $askedSize = $this->matchPizzaSize($norm, $sizes, false);
+
+        // 1. Customer has pending pizza(s) and asked price for a specific size (e.g. "Qual o valor da grande?")
+        if ($pendingPizzas !== []) {
+            $lines = [];
+            $existingSubtotal = collect($items)->sum(fn (array $i) => (float) ($i['subtotal'] ?? 0));
+
+            if ($items !== []) {
+                foreach ($items as $it) {
+                    $lines[] = "• {$it['quantity']}x *{$it['name']}* — R$ ".number_format((float) ($it['subtotal'] ?? 0), 2, ',', '.');
+                }
+            }
+
+            $pendingTotalForSize = 0.0;
+            $targetSize = $askedSize;
+            if (! $targetSize && $sizes->isNotEmpty()) {
+                // Default quote to the largest size that fits the flavors (e.g. Grande)
+                $targetSize = $sizes->sortByDesc('max_flavors')->first();
+            }
+
+            foreach ($pendingPizzas as $pending) {
+                $fIds = array_values(array_unique((array) ($pending['flavor_ids'] ?? [])));
+                $fNames = implode(' / ', (array) ($pending['flavor_names'] ?? []));
+                $qty = max(1, (int) ($pending['quantity'] ?? 1));
+
+                if ($targetSize && $fIds !== []) {
+                    $validIds = array_slice($fIds, 0, max(1, (int) $targetSize->max_flavors));
+                    $price = $this->pizzaPricing()->calculateItemPrice($targetSize->id, $validIds) * $qty;
+                    $pendingTotalForSize += $price;
+                    $lines[] = "• {$qty}x *Pizza {$targetSize->name} ({$fNames})* — R$ ".number_format($price, 2, ',', '.');
+                }
+            }
+
+            $grandTotal = round($existingSubtotal + $pendingTotalForSize, 2);
+            $feeLine = (($cart['delivery_type_chosen'] ?? false) && $conversation->delivery_type === 'delivery' && (float) ($cart['delivery_fee'] ?? 0) > 0)
+                ? "\n• Entrega ({$conversation->neighborhood_name}): R$ ".number_format((float) $cart['delivery_fee'], 2, ',', '.')
+                : '';
+            $grandWithFee = round($grandTotal + (($cart['delivery_type_chosen'] ?? false) && $conversation->delivery_type === 'delivery' ? (float) ($cart['delivery_fee'] ?? 0) : 0.0), 2);
+
+            $sizeChoices = $sizes->values()->map(fn (PizzaSize $s, int $i) => '*'.($i + 1)."* — {$s->name} ({$s->slices} fatias, até {$s->max_flavors} ".((int) $s->max_flavors === 1 ? 'sabor' : 'sabores').')')->implode("\n");
+
+            return "💰 *Cotação do seu pedido:*\n\n"
+                .implode("\n", $lines)
+                .$feeLine
+                ."\n*Total estimado: R$ ".number_format($grandWithFee, 2, ',', '.')."*\n\n"
+                ."Se quiser adicionar, qual *tamanho* você confirma?\n{$sizeChoices}";
+        }
+
+        // 2. Customer already has items in cart and asks "Qual o valor total?"
+        if ($items !== []) {
+            return $this->buildGuidedPromptForNextStep($conversation, $catalog, false);
+        }
+
+        // 3. Empty cart price question -> show size/flavor price overview + menu link
+        $sizePreview = $sizes->map(fn (PizzaSize $s) => "• *{$s->name}* ({$s->slices} fatias, até {$s->max_flavors} ".((int) $s->max_flavors === 1 ? 'sabor' : 'sabores').')')->implode("\n");
+        $minFlavorPrice = $catalog['flavors']->min('base_price');
+        $priceFrom = $minFlavorPrice ? ' a partir de *R$ '.number_format((float) $minFlavorPrice, 2, ',', '.').'*' : '';
+
+        return "🍕 Nossas pizzas saem{$priceFrom} conforme o tamanho e sabor escolhido:\n\n"
+            .($sizePreview ? "{$sizePreview}\n\n" : '')
+            ."🔗 Veja todos os preços com fotos no cardápio:\n{$catalog['menu_url']}\n\n"
+            .'Me diga o *tamanho* e os *sabores* que calculo o valor exato na hora!';
+    }
+
+    /**
      * Records an incoming audio/image message whose transcription/analysis could not run
      * and returns an explicit, honest fallback reply instead of pretending a fake order text.
      *
@@ -371,15 +794,30 @@ class OmnichannelAiService
             'total' => 0.0,
             'awaiting' => null,
             'pending_pizza' => null,
-            'delivery_type_chosen' => ! empty($conversation->delivery_type),
-            'payment_method_chosen' => ! empty($conversation->payment_method),
+            'pending_pizzas' => [],
+            'delivery_type_chosen' => false,
+            'payment_method_chosen' => false,
             'neighborhood_id' => null,
             'change_for' => null,
         ], $cart);
 
+        // Migrate legacy single pending_pizza into pending_pizzas queue
+        if (empty($cart['pending_pizzas']) && ! empty($cart['pending_pizza']) && is_array($cart['pending_pizza'])) {
+            $cart['pending_pizzas'] = [$cart['pending_pizza']];
+        }
+
         $awaiting = $cart['awaiting'] ?? null;
         $actionNote = null;
+        $skipItemParsing = false;
         $customerName = trim((string) ($conversation->customer_name ?? ''));
+        $deliveryType = ($cart['delivery_type_chosen'] ?? false) ? $conversation->delivery_type : null;
+        $deliveryTypeChosen = (bool) ($cart['delivery_type_chosen'] ?? false);
+        $neighborhoodName = $conversation->neighborhood_name;
+        $neighborhoodId = $cart['neighborhood_id'] ?? null;
+        $deliveryFee = $deliveryType === 'delivery' ? (float) ($cart['delivery_fee'] ?? $conversation->delivery_fee ?? 0.0) : 0.0;
+        $deliveryAddress = $conversation->delivery_address;
+        $paymentMethod = ($cart['payment_method_chosen'] ?? false) ? $conversation->payment_method : null;
+        $paymentMethodChosen = (bool) ($cart['payment_method_chosen'] ?? false);
 
         // 0. If Maya asked for the customer's real name (profile had emoji/code/placeholder), capture it cleanly
         if ($awaiting === 'customer_name' && $norm !== '' && ! preg_match('/^(sim|nao|não|cancelar|limpar|pix|cartao|dinheiro|retirada|entrega)$/u', $norm)) {
@@ -396,8 +834,13 @@ class OmnichannelAiService
             }
         }
 
-        // 1. Clear cart / start fresh order commands
-        if (preg_match('/\b(limpar carrinho|cancelar pedido|zerar|recomecar|comecar de novo|pedido diferente|novo pedido|nao quero o pedido antigo|esqueca o pedido|esquecer pedido|trocar o pedido|trocar pedido|mudar o pedido)\b/', $norm)) {
+        // 1. Clear ENTIRE cart / cancel everything commands (e.g. "cancela tudo", "esquece", "limpar carrinho")
+        $isFullCancel = (bool) preg_match(
+            '/\b(limpar carrinho|cancelar pedido|cancela o pedido|cancela pedido|cancelar tudo|cancela tudo|esquece|esqueca|deixa quieto|desisto|nao quero mais|zerar|recomecar|comecar de novo|pedido diferente|novo pedido|nao quero o pedido antigo|esqueca o pedido|esquecer pedido|trocar o pedido|trocar pedido|mudar o pedido|apaga tudo|apagar tudo)\b/',
+            $norm
+        );
+
+        if ($isFullCancel) {
             $cart['items'] = [];
             $cart['subtotal'] = 0.0;
             $cart['delivery_fee'] = 0.0;
@@ -405,14 +848,42 @@ class OmnichannelAiService
             $cart['coupon_code'] = null;
             $cart['discount'] = 0.0;
             $cart['pending_pizza'] = null;
+            $cart['pending_pizzas'] = [];
             $cart['awaiting'] = null;
             $cart['delivery_type_chosen'] = false;
             $cart['payment_method_chosen'] = false;
+            $cart['neighborhood_id'] = null;
+            $cart['change_for'] = null;
             $cart['cart_reset_at'] = now()->toIso8601String();
+            $cart['cart_cancelled_at'] = now()->toIso8601String();
+            $deliveryType = null;
+            $deliveryTypeChosen = false;
+            $neighborhoodName = null;
+            $neighborhoodId = null;
+            $deliveryFee = 0.0;
+            $paymentMethod = null;
+            $paymentMethodChosen = false;
+            $awaiting = null;
             $actionNote = 'cart_cleared';
-        } elseif (preg_match('/\b(remover|tirar|excluir)\s+(ultimo|item|pizza|bebida)\b/', $norm) && ! empty($cart['items'])) {
+            $skipItemParsing = true;
+        } elseif (! empty($cart['items']) && $this->tryRemoveTargetedItemsFromCart($norm, $cart)) {
+            $actionNote = 'item_removed';
+            $skipItemParsing = true;
+        } elseif (preg_match('/\b(remover|remove|tirar|tira|excluir|exclui|cancela|cancelar)\s+(?:o\s+|a\s+)?(ultimo|item|pizza|bebida)\b/', $norm) && ! empty($cart['items'])) {
             array_pop($cart['items']);
             $actionNote = 'item_removed';
+            $skipItemParsing = true;
+        }
+
+        // 1b. Pure price inquiry guard (e.g. "Qual o valor da grande?", "Quanto??", "Quero o valor das duas pizzas")
+        // Must NEVER consume pending_pizza or mutate cart items!
+        $isPriceQuestion = ! $skipItemParsing
+            && (bool) preg_match('/\b(qual o valor|qual valor|quanto custa|quanto fica|quanto e|quanto da|quanto sai|valor da|valor das|valor do|valor dos|preco da|preco das|quero o valor)\b|^quanto\b/', $norm)
+            && ! preg_match('/\b(quero pedir|pode mandar|manda|anota|coloca|confirmar|confirmo|fechar pedido)\b/', $norm);
+
+        if ($isPriceQuestion) {
+            $skipItemParsing = true;
+            $actionNote = 'price_inquiry';
         }
 
         // 2. Detect quantity prefix
@@ -440,26 +911,27 @@ class OmnichannelAiService
         $rejectedUnavailableFlavors = [];
         $workingNorm = $norm;
 
-        // 2b. Resolve pending pizza size selection if customer previously picked flavors without size
-        if (! empty($cart['pending_pizza']) && $sizes->isNotEmpty()) {
-            $pendingFlavorIds = array_values(array_unique((array) ($cart['pending_pizza']['flavor_ids'] ?? [])));
-            $pendingUnavailable = $unavailableFlavors
-                ->filter(fn (PizzaFlavor $f) => in_array($f->id, $pendingFlavorIds, true))
-                ->pluck('name')
-                ->all();
+        // 2b. Resolve pending pizza(s) size selection if customer previously picked flavors without size
+        if (! $skipItemParsing && ! empty($cart['pending_pizzas']) && $sizes->isNotEmpty()) {
+            $chosenSize = $this->matchPizzaSize($workingNorm, $sizes, $awaiting === 'pizza_size');
+            if ($chosenSize) {
+                $remainingPending = [];
+                foreach ((array) $cart['pending_pizzas'] as $pending) {
+                    $pendingFlavorIds = array_values(array_unique((array) ($pending['flavor_ids'] ?? [])));
+                    $pendingUnavailable = $unavailableFlavors
+                        ->filter(fn (PizzaFlavor $f) => in_array($f->id, $pendingFlavorIds, true))
+                        ->pluck('name')
+                        ->all();
 
-            if ($pendingUnavailable !== []) {
-                $rejectedUnavailableFlavors = array_merge($rejectedUnavailableFlavors, $pendingUnavailable);
-                $cart['pending_pizza'] = null;
-                $awaiting = null;
-            } else {
-                $chosenSize = $this->matchPizzaSize($workingNorm, $sizes, $awaiting === 'pizza_size');
-                if ($chosenSize) {
-                    $pending = $cart['pending_pizza'];
+                    if ($pendingUnavailable !== []) {
+                        $rejectedUnavailableFlavors = array_merge($rejectedUnavailableFlavors, $pendingUnavailable);
+                        continue;
+                    }
+
                     $border = ! empty($pending['border_id']) ? $borders->firstWhere('id', $pending['border_id']) : $this->matchBorder($workingNorm, $borders);
                     $builtPizza = $this->buildPizzaCartItem(
                         size: $chosenSize,
-                        flavorIds: (array) ($pending['flavor_ids'] ?? []),
+                        flavorIds: $pendingFlavorIds,
                         flavors: $flavors,
                         border: $border,
                         quantity: max(1, (int) ($pending['quantity'] ?? 1)),
@@ -467,41 +939,44 @@ class OmnichannelAiService
                     );
                     if ($builtPizza) {
                         $matchedItems[] = $builtPizza;
-                        $cart['pending_pizza'] = null;
-                        $awaiting = null;
                     }
                 }
+                $cart['pending_pizzas'] = $remainingPending;
+                $cart['pending_pizza'] = null;
+                $awaiting = null;
             }
         }
 
         // 3a. Match full catalog Product names first (e.g. "Pizza Grande Marguerita Gourmet", "Coca-Cola 2L")
-        foreach ($products as $prod) {
-            $prodNorm = WhatsAppCatalogContextBuilder::normalize($prod->name);
-            if ($prodNorm === '' || ! str_contains($workingNorm, $prodNorm)) {
-                continue;
+        if (! $skipItemParsing) {
+            foreach ($products as $prod) {
+                $prodNorm = WhatsAppCatalogContextBuilder::normalize($prod->name);
+                if ($prodNorm === '' || ! str_contains($workingNorm, $prodNorm)) {
+                    continue;
+                }
+
+                $qtyForProd = $this->extractQuantityNearMatch($workingNorm, $prodNorm, $defaultQty);
+                $unitPrice = ($prod->promotional_price !== null && (float) $prod->promotional_price > 0)
+                    ? (float) $prod->promotional_price
+                    : (float) $prod->price;
+
+                $matchedItems[] = [
+                    'type' => 'product',
+                    'product_id' => $prod->id,
+                    'name' => $prod->name,
+                    'quantity' => $qtyForProd,
+                    'unit_price' => $unitPrice,
+                    'subtotal' => round($unitPrice * $qtyForProd, 2),
+                    'notes' => $itemNotes,
+                ];
+
+                $workingNorm = trim(str_replace($prodNorm, ' ', $workingNorm));
             }
-
-            $qtyForProd = $this->extractQuantityNearMatch($workingNorm, $prodNorm, $defaultQty);
-            $unitPrice = ($prod->promotional_price !== null && (float) $prod->promotional_price > 0)
-                ? (float) $prod->promotional_price
-                : (float) $prod->price;
-
-            $matchedItems[] = [
-                'type' => 'product',
-                'product_id' => $prod->id,
-                'name' => $prod->name,
-                'quantity' => $qtyForProd,
-                'unit_price' => $unitPrice,
-                'subtotal' => round($unitPrice * $qtyForProd, 2),
-                'notes' => $itemNotes,
-            ];
-
-            $workingNorm = trim(str_replace($prodNorm, ' ', $workingNorm));
         }
 
-        // 3b. Match Pizza Size + Multi-Flavor Pizzas (supports MULTIPLE pizzas per message!)
-        $matchedBorder = $this->matchBorder($workingNorm, $borders);
-        $pizzaSegments = $this->splitPizzaSegments($workingNorm, $sizes);
+        // 3b. Match Pizza Size + Multi-Flavor Pizzas (supports MULTIPLE pizzas per message & newline lists!)
+        $matchedBorder = $skipItemParsing ? null : $this->matchBorder($workingNorm, $borders);
+        $pizzaSegments = $skipItemParsing ? [] : $this->splitPizzaSegments($workingNorm, $sizes, $text);
         $anyMatchedFlavors = false;
         $isMultiSegment = count($pizzaSegments) > 1;
 
@@ -534,7 +1009,16 @@ class OmnichannelAiService
                 $segBorder?->name
             );
 
-            $effectiveSize = $segSize ?: ($sizes->count() === 1 ? $sizes->first() : null);
+            // Auto-select size when only 1 size exists OR when customer chose 2+ flavors and ONLY 1 size supports that count
+            $effectiveSize = $segSize;
+            if (! $effectiveSize && $sizes->count() === 1) {
+                $effectiveSize = $sizes->first();
+            } elseif (! $effectiveSize && $segFlavors->count() >= 2 && $sizes->isNotEmpty()) {
+                $compatibleSizes = $sizes->filter(fn (PizzaSize $s) => max(1, (int) $s->max_flavors) >= $segFlavors->count())->values();
+                if ($compatibleSizes->count() === 1) {
+                    $effectiveSize = $compatibleSizes->first();
+                }
+            }
 
             if ($effectiveSize) {
                 $builtPizza = $this->buildPizzaCartItem(
@@ -547,26 +1031,32 @@ class OmnichannelAiService
                 );
                 if ($builtPizza) {
                     $matchedItems[] = $builtPizza;
-                    $cart['pending_pizza'] = null;
                 }
             } elseif ($sizes->isNotEmpty()) {
-                // Customer chose flavors without specifying size -> ask size next!
-                $existingPendingNotes = is_array($cart['pending_pizza'] ?? null)
-                    ? ($cart['pending_pizza']['notes'] ?? null)
-                    : null;
-                $samePendingFlavors = is_array($cart['pending_pizza'] ?? null)
-                    && (array) ($cart['pending_pizza']['flavor_ids'] ?? []) === $segFlavors->pluck('id')->all();
-
-                $cart['pending_pizza'] = [
-                    'flavor_ids' => $segFlavors->pluck('id')->all(),
-                    'flavor_names' => $segFlavors->pluck('name')->all(),
-                    'border_id' => $segBorder?->id ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_id'] ?? null) : null),
-                    'border_name' => $segBorder?->name ?? ($samePendingFlavors ? ($cart['pending_pizza']['border_name'] ?? null) : null),
-                    'quantity' => $segQty,
-                    'notes' => $samePendingFlavors
-                        ? $this->mergeItemNotes($existingPendingNotes, $segNotes)
-                        : $segNotes,
-                ];
+                // Queue into pending_pizzas without overwriting earlier pending pizzas!
+                $newFlavorIds = $segFlavors->pluck('id')->all();
+                $pendingList = is_array($cart['pending_pizzas'] ?? null) ? $cart['pending_pizzas'] : [];
+                $updatedExisting = false;
+                foreach ($pendingList as $pIdx => $existingPending) {
+                    if ((array) ($existingPending['flavor_ids'] ?? []) === $newFlavorIds) {
+                        $pendingList[$pIdx]['border_id'] = $segBorder?->id ?? ($existingPending['border_id'] ?? null);
+                        $pendingList[$pIdx]['border_name'] = $segBorder?->name ?? ($existingPending['border_name'] ?? null);
+                        $pendingList[$pIdx]['notes'] = $this->mergeItemNotes($existingPending['notes'] ?? null, $segNotes);
+                        $updatedExisting = true;
+                        break;
+                    }
+                }
+                if (! $updatedExisting) {
+                    $pendingList[] = [
+                        'flavor_ids' => $newFlavorIds,
+                        'flavor_names' => $segFlavors->pluck('name')->all(),
+                        'border_id' => $segBorder?->id,
+                        'border_name' => $segBorder?->name,
+                        'quantity' => $segQty,
+                        'notes' => $segNotes,
+                    ];
+                }
+                $cart['pending_pizzas'] = $pendingList;
             } else {
                 // Store has flavors but no PizzaSize configured: use flavor real base_price
                 $flavor = $segFlavors->first();
@@ -584,7 +1074,10 @@ class OmnichannelAiService
             }
         }
 
-        if (! $anyMatchedFlavors && $matchedBorder && ! empty($cart['items'])) {
+        // Sync backwards-compatible pending_pizza pointer
+        $cart['pending_pizza'] = ! empty($cart['pending_pizzas']) ? $cart['pending_pizzas'][0] : null;
+
+        if (! $skipItemParsing && ! $anyMatchedFlavors && $matchedBorder && ! empty($cart['items'])) {
             // Attach border to the last pizza in cart if customer replies "com borda de catupiry"
             for ($i = count($cart['items']) - 1; $i >= 0; $i--) {
                 if (($cart['items'][$i]['type'] ?? '') === 'pizza' && empty($cart['items'][$i]['border_id'])) {
@@ -606,7 +1099,7 @@ class OmnichannelAiService
         }
 
         // 3c. Secondary keyword match for beverages / products not matched by exact full name
-        if ($matchedItems === [] && ! $anyMatchedFlavors) {
+        if (! $skipItemParsing && $matchedItems === [] && ! $anyMatchedFlavors) {
             $keywordMatched = $this->matchProductsByKeywords($workingNorm, $products, $defaultQty, $itemNotes);
             foreach ($keywordMatched as $prodItem) {
                 $matchedItems[] = $prodItem;
@@ -614,12 +1107,14 @@ class OmnichannelAiService
         }
 
         // 3d. If customer sent only a follow-up observation/adaptation (e.g. "com palha por cima", "sem cebola"), attach to pending pizza or last pizza
-        $followUpNotes = (! $anyMatchedFlavors && $matchedItems === [])
+        $followUpNotes = (! $skipItemParsing && ! $anyMatchedFlavors && $matchedItems === [])
             ? $this->extractItemNotes($text, [], $matchedBorder?->name)
             : null;
         if ($followUpNotes !== null) {
-            if (! empty($cart['pending_pizza'])) {
-                $cart['pending_pizza']['notes'] = $this->mergeItemNotes($cart['pending_pizza']['notes'] ?? null, $followUpNotes);
+            if (! empty($cart['pending_pizzas'])) {
+                $lastPendingIdx = count($cart['pending_pizzas']) - 1;
+                $cart['pending_pizzas'][$lastPendingIdx]['notes'] = $this->mergeItemNotes($cart['pending_pizzas'][$lastPendingIdx]['notes'] ?? null, $followUpNotes);
+                $cart['pending_pizza'] = $cart['pending_pizzas'][0];
             } elseif (! empty($cart['items'])) {
                 for ($i = count($cart['items']) - 1; $i >= 0; $i--) {
                     if (($cart['items'][$i]['type'] ?? '') === 'pizza') {
@@ -644,7 +1139,10 @@ class OmnichannelAiService
         }
         $matchedItems = array_values($consolidatedMatched);
 
-        // Merge newly matched items into draft_cart
+        // Merge newly matched items into draft_cart (and clear cancelled flag once customer adds new items)
+        if ($matchedItems !== [] || ! empty($cart['pending_pizzas'])) {
+            unset($cart['cart_cancelled_at']);
+        }
         foreach ($matchedItems as $newItem) {
             $foundIdx = null;
             foreach ($cart['items'] as $idx => $existing) {
@@ -661,97 +1159,93 @@ class OmnichannelAiService
             }
         }
 
-        // 4. Detect Delivery vs Pickup
-        $deliveryType = $conversation->delivery_type;
-        $deliveryTypeChosen = (bool) ($cart['delivery_type_chosen'] ?? false);
+        // 4. Detect Delivery vs Pickup (only when not a full cancel)
+        if (! $isFullCancel) {
+            if (preg_match('/\b(retirada|retirar|balcao|buscar|pegar ai|vamos pegar|vou buscar)\b/', $norm) || ($awaiting === 'delivery_type' && $norm === '2')) {
+                $deliveryType = 'pickup';
+                $deliveryTypeChosen = true;
+                $deliveryFee = 0.0;
+                $neighborhoodId = null;
+                $neighborhoodName = null;
+            } elseif (preg_match('/\b(entregar|entrega|delivery|tele|tele-entrega|mandar em casa)\b/', $norm) || ($awaiting === 'delivery_type' && $norm === '1')) {
+                $deliveryType = 'delivery';
+                $deliveryTypeChosen = true;
+            }
 
-        if (preg_match('/\b(retirada|retirar|balcao|buscar|pegar ai|vou buscar)\b/', $norm) || ($awaiting === 'delivery_type' && $norm === '2')) {
-            $deliveryType = 'pickup';
-            $deliveryTypeChosen = true;
-            $cart['delivery_fee'] = 0.0;
-        } elseif (preg_match('/\b(entregar|entrega|delivery|tele|tele-entrega|mandar em casa)\b/', $norm) || ($awaiting === 'delivery_type' && $norm === '1')) {
-            $deliveryType = 'delivery';
-            $deliveryTypeChosen = true;
-        }
+            // 5. Match Neighborhood & Street Address (supports plural stem e.g. "Guaritas" -> "Guarita")
+            /** @var Collection<int, Neighborhood> $neighborhoods */
+            $neighborhoods = $catalog['neighborhoods'];
+            foreach ($neighborhoods as $nb) {
+                $nbNorm = WhatsAppCatalogContextBuilder::normalize($nb->name);
+                if ($nbNorm === '' || mb_strlen($nbNorm) < 3) {
+                    continue;
+                }
+                if (preg_match('/\b'.preg_quote($nbNorm, '/').'s?\b/', $norm)) {
+                    $neighborhoodName = $nb->name;
+                    $neighborhoodId = $nb->id;
+                    $deliveryFee = (float) $nb->delivery_fee;
+                    if (! $deliveryTypeChosen) {
+                        $deliveryType = 'delivery';
+                        $deliveryTypeChosen = true;
+                    }
+                    break;
+                }
+            }
 
-        // 5. Match Neighborhood & Street Address
-        $neighborhoodName = $conversation->neighborhood_name;
-        $neighborhoodId = $cart['neighborhood_id'] ?? null;
-        $deliveryFee = (float) ($cart['delivery_fee'] ?? $conversation->delivery_fee ?? 0.0);
-
-        /** @var Collection<int, Neighborhood> $neighborhoods */
-        $neighborhoods = $catalog['neighborhoods'];
-        foreach ($neighborhoods as $nb) {
-            $nbNorm = WhatsAppCatalogContextBuilder::normalize($nb->name);
-            if ($nbNorm !== '' && mb_strlen($nbNorm) >= 3 && preg_match('/\b'.preg_quote($nbNorm, '/').'\b/', $norm)) {
-                $neighborhoodName = $nb->name;
-                $neighborhoodId = $nb->id;
-                $deliveryFee = (float) $nb->delivery_fee;
+            if (preg_match('/((?:rua|r\.|av\.?|avenida|travessa|estrada|alameda|servidao|servidão|rodovia|beco|praca|praça|hotel|pousada|condominio|condomínio)\s+[^,\.\!\?\n]+(?:,\s*(?:n[º°]?\s*)?\d+[^,\.\!\?\n]*)?)/iu', $text, $addrMatch)) {
+                $deliveryAddress = trim($addrMatch[1]);
                 if (! $deliveryTypeChosen) {
                     $deliveryType = 'delivery';
                     $deliveryTypeChosen = true;
                 }
-                break;
-            }
-        }
-
-        $deliveryAddress = $conversation->delivery_address;
-        if (preg_match('/((?:rua|r\.|av\.?|avenida|travessa|estrada|alameda|servidao|servidão|rodovia|beco|praca|praça)\s+[^,\.\!\?\n]+(?:,\s*(?:n[º°]?\s*)?\d+[^,\.\!\?\n]*)?)/iu', $text, $addrMatch)) {
-            $deliveryAddress = trim($addrMatch[1]);
-            if (! $deliveryTypeChosen) {
+            } elseif (preg_match('/\bentregar\s+(?:no|na|em)\s+([^\.\!\?\n]{5,120})/iu', $text, $deliverPlaceMatch)) {
+                $deliveryAddress = trim($deliverPlaceMatch[1]);
+                if (! $deliveryTypeChosen) {
+                    $deliveryType = 'delivery';
+                    $deliveryTypeChosen = true;
+                }
+            } elseif (
+                $awaiting === 'address'
+                && $matchedItems === []
+                && ! $isPriceQuestion
+                && mb_strlen(trim($text)) >= 6
+                && ! preg_match('/^(nao|não|cancelar|limpar|cardapio|menu|pix|dinheiro|cartao|retirar|retirada)$/u', $norm)
+            ) {
+                $deliveryAddress = trim($text);
                 $deliveryType = 'delivery';
                 $deliveryTypeChosen = true;
             }
-        } elseif (
-            $awaiting === 'address'
-            && $matchedItems === []
-            && mb_strlen(trim($text)) >= 6
-            && ! preg_match('/^(nao|não|cancelar|limpar|cardapio|menu|pix|dinheiro|cartao|retirar|retirada)$/u', $norm)
-        ) {
-            $deliveryAddress = trim($text);
-            $deliveryType = 'delivery';
-            $deliveryTypeChosen = true;
-        }
 
-        if ($deliveryType === 'delivery') {
-            if ($deliveryFee <= 0 && $neighborhoods->isNotEmpty()) {
-                $defaultNb = $neighborhoods->first();
-                $deliveryFee = (float) $defaultNb->delivery_fee;
-                $neighborhoodName = $neighborhoodName ?: $defaultNb->name;
-                $neighborhoodId = $neighborhoodId ?: $defaultNb->id;
+            if ($deliveryType === 'pickup' || ! $deliveryTypeChosen) {
+                $deliveryFee = 0.0;
             }
-        } elseif ($deliveryType === 'pickup') {
-            $deliveryFee = 0.0;
-        }
 
-        // 6. Detect Payment Method
-        $paymentMethod = $conversation->payment_method;
-        $paymentMethodChosen = (bool) ($cart['payment_method_chosen'] ?? false);
-
-        if (preg_match('/\b(pix)\b/', $norm) || ($awaiting === 'payment_method' && $norm === '1')) {
-            $paymentMethod = 'pix';
-            $paymentMethodChosen = true;
-        } elseif (
-            preg_match('/\b(dinheiro|especie|troco)\b/', $norm)
-            || ($awaiting === 'payment_method' && $norm === '4')
-        ) {
-            $paymentMethod = 'cash';
-            $paymentMethodChosen = true;
-            if (preg_match('/troco\s*(?:para|pra|p\/)?\s*r?\$?\s*(\d+(?:[.,]\d{1,2})?)/i', $text, $changeMatch)) {
-                $cart['change_for'] = (float) str_replace(',', '.', $changeMatch[1]);
+            // 6. Detect Payment Method
+            if (preg_match('/\b(pix)\b/', $norm) || ($awaiting === 'payment_method' && $norm === '1')) {
+                $paymentMethod = 'pix';
+                $paymentMethodChosen = true;
+            } elseif (
+                preg_match('/\b(dinheiro|especie|troco)\b/', $norm)
+                || ($awaiting === 'payment_method' && $norm === '4')
+            ) {
+                $paymentMethod = 'cash';
+                $paymentMethodChosen = true;
+                if (preg_match('/troco\s*(?:para|pra|p\/)?\s*r?\$?\s*(\d+(?:[.,]\d{1,2})?)/i', $text, $changeMatch)) {
+                    $cart['change_for'] = (float) str_replace(',', '.', $changeMatch[1]);
+                }
+            } elseif (
+                preg_match('/\b(cartao\s+na\s+entrega|cartao\s+no\s+balcao|maquininha|debito\s+na\s+entrega|credito\s+na\s+entrega|pagar\s+na\s+entrega|pagar\s+na\s+hora|pagamento\s+na\s+hora|pagar\s+no\s+balcao)\b/', $norm)
+                || ($awaiting === 'payment_method' && $norm === '3')
+            ) {
+                $paymentMethod = 'card_on_delivery';
+                $paymentMethodChosen = true;
+            } elseif (
+                preg_match('/\b(cartao|credito|debito|link\s+de\s+pagamento)\b/', $norm)
+                || ($awaiting === 'payment_method' && $norm === '2')
+            ) {
+                $paymentMethod = 'credit_card';
+                $paymentMethodChosen = true;
             }
-        } elseif (
-            preg_match('/\b(cartao\s+na\s+entrega|cartao\s+no\s+balcao|maquininha|debito\s+na\s+entrega|credito\s+na\s+entrega|pagar\s+na\s+entrega|pagar\s+na\s+hora|pagar\s+no\s+balcao)\b/', $norm)
-            || ($awaiting === 'payment_method' && $norm === '3')
-        ) {
-            $paymentMethod = 'card_on_delivery';
-            $paymentMethodChosen = true;
-        } elseif (
-            preg_match('/\b(cartao|credito|debito|link\s+de\s+pagamento)\b/', $norm)
-            || ($awaiting === 'payment_method' && $norm === '2')
-        ) {
-            $paymentMethod = 'credit_card';
-            $paymentMethodChosen = true;
         }
 
         // 7. Detect Coupon Code
@@ -809,6 +1303,8 @@ class OmnichannelAiService
             $intent = 'cart_cleared';
         } elseif ($actionNote === 'item_removed') {
             $intent = 'item_removed';
+        } elseif ($actionNote === 'price_inquiry') {
+            $intent = 'price_inquiry';
         } elseif ($rejectedUnavailableFlavors !== [] && $matchedItems === [] && empty($cart['pending_pizza'])) {
             $intent = 'unavailable_flavor';
         } elseif (! empty($cart['pending_pizza']) && $matchedItems === []) {
@@ -871,7 +1367,7 @@ class OmnichannelAiService
         ?string $paymentMethod,
         ?string $customerName = null
     ): ?string {
-        if (! empty($cart['pending_pizza'])) {
+        if (! empty($cart['pending_pizza']) || ! empty($cart['pending_pizzas'])) {
             return 'pizza_size';
         }
         if (empty($cart['items'])) {
@@ -1004,6 +1500,26 @@ class OmnichannelAiService
             );
         }
 
+        // Deterministic replies for cart cancellation, targeted item removal, and exact price quotes
+        // so an external LLM can NEVER hallucinate stale items or lie about removing a pizza!
+        if ($intent === 'cart_cleared') {
+            $nameLabel = $this->isSuspiciousCustomerName($conversation->customer_name) ? '' : ", {$conversation->customer_name}";
+
+            return "Pronto{$nameLabel}! Cancelei e zerei tudo por aqui. 🧹\nSe quiser montar um novo pedido, é só me dizer os sabores e tamanho ou pedir direto no cardápio:\n{$catalog['menu_url']}";
+        }
+
+        if ($intent === 'item_removed') {
+            if (empty($cart['items']) && empty($cart['pending_pizzas'])) {
+                return 'Removi o item e seu carrinho ficou vazio. O que você gostaria de pedir agora?';
+            }
+
+            return "Pronto, atualizei seu carrinho! ✅\n\n".$this->buildGuidedPromptForNextStep($conversation, $catalog, false);
+        }
+
+        if ($intent === 'price_inquiry') {
+            return $this->buildPriceInquiryReply($conversation, $userMessage, $catalog);
+        }
+
         // Optional External LLM Call via Platform Master Key (zero-config) or Tenant BYOK + Monthly Quota
         $gateway = app(PlatformAiGateway::class);
         $externalReply = $this->callExternalLlmViaGateway($gateway, $settings, $conversation, $userMessage, $storeName, $agentName, $catalog);
@@ -1015,18 +1531,6 @@ class OmnichannelAiService
             }
 
             return $externalReply;
-        }
-
-        if ($intent === 'cart_cleared') {
-            return "Pronto, {$conversation->customer_name}! Zerei seu carrinho. 🧹\nMe diga qual pizza, tamanho, sabor ou bebida você gostaria de pedir agora!";
-        }
-
-        if ($intent === 'item_removed') {
-            if (empty($cart['items'])) {
-                return 'Removi o item e seu carrinho ficou vazio. O que você gostaria de pedir?';
-            }
-
-            return "Removi o último item!\n\n".$this->buildGuidedPromptForNextStep($conversation, $catalog, false);
         }
 
         if ($intent === 'need_pizza_size' && ! empty($cart['pending_pizza'])) {
@@ -1596,12 +2100,13 @@ class OmnichannelAiService
             'draft_cart' => [
                 'items' => [],
                 'subtotal' => 0.0,
-                'delivery_fee' => $deliveryFee,
+                'delivery_fee' => 0.0,
                 'discount' => 0.0,
                 'coupon_code' => null,
                 'total' => 0.0,
                 'awaiting' => null,
                 'pending_pizza' => null,
+                'pending_pizzas' => [],
                 'delivery_type_chosen' => false,
                 'payment_method_chosen' => false,
                 'neighborhood_id' => $neighborhoodId,
@@ -1724,7 +2229,7 @@ class OmnichannelAiService
      * @param  Collection<int, PizzaSize>  $sizes
      * @return array<int, string>
      */
-    private function splitPizzaSegments(string $workingNorm, Collection $sizes): array
+    private function splitPizzaSegments(string $workingNorm, Collection $sizes, string $rawText = ''): array
     {
         $sizeTerms = [
             'extra grande',
@@ -1764,35 +2269,42 @@ class OmnichannelAiService
             .'|\b(?:e|mais)\s+(?:'.$sizeAlt.')\b'
             .')/';
 
-        if (! preg_match_all($anchorPattern, $workingNorm, $matches, PREG_OFFSET_CAPTURE)) {
-            return [$workingNorm];
+        if (preg_match_all($anchorPattern, $workingNorm, $matches, PREG_OFFSET_CAPTURE) && count($matches[0]) > 1) {
+            $anchors = $matches[0];
+            $segments = [];
+            $firstOffset = (int) $anchors[0][1];
+            if ($firstOffset > 0) {
+                $prefix = trim(substr($workingNorm, 0, $firstOffset));
+                if ($prefix !== '') {
+                    $segments[] = $prefix;
+                }
+            }
+
+            $count = count($anchors);
+            for ($i = 0; $i < $count; $i++) {
+                $start = (int) $anchors[$i][1];
+                $end = ($i + 1 < $count) ? (int) $anchors[$i + 1][1] : strlen($workingNorm);
+                $chunk = trim(substr($workingNorm, $start, $end - $start));
+                if ($chunk !== '') {
+                    $segments[] = $chunk;
+                }
+            }
+
+            return $segments !== [] ? $segments : [$workingNorm];
         }
 
-        $anchors = $matches[0];
-        if (count($anchors) <= 1) {
-            return [$workingNorm];
-        }
-
-        $segments = [];
-        $firstOffset = (int) $anchors[0][1];
-        if ($firstOffset > 0) {
-            $prefix = trim(substr($workingNorm, 0, $firstOffset));
-            if ($prefix !== '') {
-                $segments[] = $prefix;
+        // Fallback: newline-separated bare flavor lists without per-pizza headers (e.g. "Sabores\nCalabresa\nMarguerita\nPalmito")
+        if ($rawText !== '' && str_contains($rawText, "\n") && ! preg_match('/\b(pizza|'.$sizeAlt.')\b/', $workingNorm)) {
+            $rawLines = array_values(array_filter(
+                array_map(fn (string $line) => WhatsAppCatalogContextBuilder::normalize($line), preg_split('/\r?\n/', $rawText) ?: []),
+                fn (string $line) => $line !== '' && ! preg_match('/^(sabores?|pizzas?|pedido|itens?)$/', $line)
+            ));
+            if (count($rawLines) >= 2) {
+                return $rawLines;
             }
         }
 
-        $count = count($anchors);
-        for ($i = 0; $i < $count; $i++) {
-            $start = (int) $anchors[$i][1];
-            $end = ($i + 1 < $count) ? (int) $anchors[$i + 1][1] : strlen($workingNorm);
-            $chunk = trim(substr($workingNorm, $start, $end - $start));
-            if ($chunk !== '') {
-                $segments[] = $chunk;
-            }
-        }
-
-        return $segments !== [] ? $segments : [$workingNorm];
+        return [$workingNorm];
     }
 
     private function extractQuantityNearMatch(string $norm, string $targetNorm, int $fallback): int
@@ -2415,13 +2927,20 @@ class OmnichannelAiService
                 ? 'SABORES EM FALTA SOLICITADOS PELO CLIENTE AGORA (NÃO FORAM ADICIONADOS AO CARRINHO): '.implode(', ', $unavailableNow)."\n"
                 : '';
 
+            $deliveryLabel = ($draftCart['delivery_type_chosen'] ?? false)
+                ? ($conversation->delivery_type === 'pickup' ? 'Retirada no balcão' : 'Entrega')
+                : 'ainda não escolhido';
+            $paymentLabel = ($draftCart['payment_method_chosen'] ?? false)
+                ? (string) ($conversation->payment_method ?: 'não definido')
+                : 'ainda não escolhido';
+
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
                 ."LINK DO CARDÁPIO DIGITAL DA LOJA: {$menuUrl}\n"
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
                 ."CARRINHO ATUAL (ÚNICA FONTE DA VERDADE — total exato: R$ {$exactTotalBrl}): {$cartJson}\n"
                 .$unavailableLine
                 ."NOME DO CLIENTE: {$nameStatus}\n"
-                .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado').' | TIPO: '.($conversation->delivery_type ?: 'não definido').' | PAGAMENTO: '.($conversation->payment_method ?: 'não definido')."\n"
+                .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado')." | TIPO: {$deliveryLabel} | PAGAMENTO: {$paymentLabel}\n"
                 ."REGRAS OBRIGATÓRIAS:\n"
                 ."1. O CARRINHO ATUAL acima é a ÚNICA fonte da verdade. NUNCA mencione sabores, itens ou valores de pedidos antigos do histórico que NÃO estejam em CARRINHO ATUAL.items.\n"
                 ."2. Ao informar o valor total, use SEMPRE exatamente R$ {$exactTotalBrl} (nunca some valores antigos).\n"

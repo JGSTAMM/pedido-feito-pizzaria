@@ -1,0 +1,494 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Application\Checkout\ProcessOnlineCheckoutAction;
+use App\Models\AiConversation;
+use App\Models\AiMessage;
+use App\Models\CashRegister;
+use App\Models\Neighborhood;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\PizzaFlavor;
+use App\Models\PizzaSize;
+use App\Models\SaasPlan;
+use App\Models\SaasTenant;
+use App\Models\StoreSetting;
+use App\Models\User;
+use App\Services\OmnichannelAiService;
+use App\Services\OrderNotificationService;
+use App\Services\SmartDispatchRulesService;
+use App\Support\TenantContext;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private SaasTenant $tenant;
+
+    private PizzaSize $broto;
+
+    private PizzaSize $grande;
+
+    private PizzaFlavor $calabresa;
+
+    private PizzaFlavor $quatroQueijosBacon;
+
+    private PizzaFlavor $palmito;
+
+    private PizzaFlavor $fileGorgonzola;
+
+    private PizzaFlavor $marguerita;
+
+    private Neighborhood $guarita;
+
+    private Neighborhood $reservaDasAguas;
+
+    private string $bridgeSecret = 'sat-fix-bridge-secret-999';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+
+        config([
+            'services.whatsapp_bridge.url' => 'http://127.0.0.1:3010',
+            'services.whatsapp_bridge.secret' => $this->bridgeSecret,
+        ]);
+
+        $plan = SaasPlan::create([
+            'name' => 'Plano Único',
+            'slug' => 'plano-unico-'.uniqid(),
+            'monthly_price' => 120,
+            'trial_days' => 15,
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        $this->tenant = SaasTenant::create([
+            'restaurant_name' => 'Sr & Sra Lucchese Pizzaria',
+            'slug' => 'sresralucchese',
+            'owner_name' => 'Admin Lucchese',
+            'owner_email' => 'admin@lucchese.test',
+            'saas_plan_id' => $plan->id,
+            'monthly_fee' => 120,
+            'billing_day' => 10,
+            'grace_period_days' => 5,
+            'subscription_status' => 'active',
+        ]);
+
+        app(TenantContext::class)->set($this->tenant);
+
+        StoreSetting::create([
+            'store_name' => 'Sr & Sra Lucchese Pizzaria',
+            'whatsapp_phone_number' => '51981579562',
+            'is_open' => true,
+            'whatsapp_ai_enabled' => true,
+            'whatsapp_ai_agent_name' => 'Maya',
+            'whatsapp_order_updates_enabled' => true,
+            'chat_recovery_enabled' => true,
+            'chat_recovery_delay_minutes' => 30,
+            'chat_recovery_skip_when_closed' => false,
+        ]);
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'saas_tenant_id' => $this->tenant->id,
+        ]);
+
+        CashRegister::create([
+            'user_id' => $admin->id,
+            'opening_balance' => 100.00,
+            'opened_at' => now()->subHour(),
+            'status' => 'open',
+        ]);
+
+        $this->broto = PizzaSize::create([
+            'name' => 'Broto',
+            'slices' => 6,
+            'max_flavors' => 1,
+            'is_special_broto_rule' => true,
+        ]);
+
+        $this->grande = PizzaSize::create([
+            'name' => 'Grande',
+            'slices' => 12,
+            'max_flavors' => 3,
+            'is_special_broto_rule' => false,
+        ]);
+
+        $this->calabresa = PizzaFlavor::create([
+            'name' => 'Calabresa',
+            'base_price' => 85.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $this->quatroQueijosBacon = PizzaFlavor::create([
+            'name' => 'Quatro Queijos com Bacon',
+            'base_price' => 95.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $this->palmito = PizzaFlavor::create([
+            'name' => 'Palmito',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $this->fileGorgonzola = PizzaFlavor::create([
+            'name' => 'Filé com Gorgonzola',
+            'base_price' => 125.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $this->marguerita = PizzaFlavor::create([
+            'name' => 'Marguerita',
+            'base_price' => 85.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $this->guarita = Neighborhood::create([
+            'name' => 'Guarita',
+            'city' => 'Torres',
+            'delivery_fee' => 12.00,
+        ]);
+
+        $this->reservaDasAguas = Neighborhood::create([
+            'name' => 'Reserva das águas',
+            'city' => 'Torres',
+            'delivery_fee' => 25.00,
+        ]);
+    }
+
+    public function test_greeting_does_not_auto_assign_longest_neighborhood_delivery_fee(): void
+    {
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Sarah Cervantes',
+            'customer_phone' => '267925126701136',
+            'external_recipient_id' => '267925126701136@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        app(OmnichannelAiService::class)->processIncomingMessage($conv, 'Oi');
+        $conv->refresh();
+
+        $this->assertEquals(0.0, (float) $conv->delivery_fee);
+        $this->assertNull($conv->neighborhood_name);
+        $this->assertNull($conv->draft_cart['neighborhood_id'] ?? null);
+        $this->assertEquals(0.0, (float) ($conv->draft_cart['total'] ?? 0));
+    }
+
+    public function test_ester_price_question_does_not_add_item_and_cancel_commands_actually_mutate_cart(): void
+    {
+        $service = app(OmnichannelAiService::class);
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Ester Padovan',
+            'customer_phone' => '201980944511',
+            'external_recipient_id' => '201980944511@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        // 1. Pick single flavor without size -> queued in pending_pizzas
+        $service->processIncomingMessage($conv, 'Quero pizza de calabresa, entregar no Guaritas Park hotel - Apto 105');
+        $conv->refresh();
+        $this->assertCount(0, $conv->draft_cart['items']);
+        $this->assertNotEmpty($conv->draft_cart['pending_pizzas']);
+        $this->assertEquals('Guarita', $conv->neighborhood_name);
+        $this->assertEquals(12.00, (float) $conv->delivery_fee);
+
+        // 2. Ask price of Grande -> MUST NOT add Pizza Grande to cart!
+        $priceRes = $service->processIncomingMessage($conv, 'Qual o valor da grande?');
+        $conv->refresh();
+        $this->assertCount(0, $conv->draft_cart['items']);
+        $this->assertNotEmpty($conv->draft_cart['pending_pizzas']);
+        $this->assertStringContainsString('85,00', (string) $priceRes['bot_message']->content);
+
+        // 3. Choose option 1 (Broto) -> adds ONLY Broto
+        $service->processIncomingMessage($conv, '1');
+        $conv->refresh();
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEquals('Broto', $conv->draft_cart['items'][0]['size_name']);
+
+        // 4. Add a Grande too, then say "Cancela a pizza grande" -> removes ONLY Grande!
+        $service->processIncomingMessage($conv, '1 pizza grande de palmito');
+        $conv->refresh();
+        $this->assertCount(2, $conv->draft_cart['items']);
+
+        $removeRes = $service->processIncomingMessage($conv, 'Cancela a pizza grande');
+        $conv->refresh();
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEquals('Broto', $conv->draft_cart['items'][0]['size_name']);
+        $this->assertStringNotContainsString('Palmito', (string) $removeRes['bot_message']->content);
+
+        // 5. "Cancela tudo" -> zeroes cart completely and sets cart_cancelled_at
+        $cancelRes = $service->processIncomingMessage($conv, 'Esquece, cancela tudo');
+        $conv->refresh();
+        $this->assertCount(0, $conv->draft_cart['items']);
+        $this->assertEmpty($conv->draft_cart['pending_pizzas']);
+        $this->assertNotEmpty($conv->draft_cart['cart_cancelled_at'] ?? null);
+        $this->assertStringContainsString('Cancelei', (string) $cancelRes['bot_message']->content);
+    }
+
+    public function test_carini_and_jorge_multi_pizza_messages_never_overwrite_previous_pizzas(): void
+    {
+        $service = app(OmnichannelAiService::class);
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Carini',
+            'customer_phone' => '165704267473049',
+            'external_recipient_id' => '165704267473049@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        // Two multi-flavor pizzas sent in separate messages (only Grande supports 2+ flavors)
+        $service->processIncomingMessage($conv, 'Uma salgada filé com gorgonzola e palmito');
+        $service->processIncomingMessage($conv, 'Outra salgada marguerita e calabresa');
+        $conv->refresh();
+
+        $this->assertCount(2, $conv->draft_cart['items']);
+        $this->assertEquals(210.0, (float) $conv->draft_cart['subtotal']); // 125 + 85
+
+        // Jorge newline-separated list of flavors
+        $jorgeConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Jorge Viecelli',
+            'customer_phone' => '208825621729434',
+            'external_recipient_id' => '208825621729434@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service->processIncomingMessage($jorgeConv, "Sabores\nCalabresa\nMarguerita\nPalmito");
+        $jorgeConv->refresh();
+        $this->assertCount(3, $jorgeConv->draft_cart['pending_pizzas']);
+
+        $service->processIncomingMessage($jorgeConv, 'Todas grande');
+        $jorgeConv->refresh();
+        $this->assertCount(3, $jorgeConv->draft_cart['items']);
+        $this->assertEmpty($jorgeConv->draft_cart['pending_pizzas']);
+    }
+
+    public function test_kelvin_online_order_confirmation_on_whatsapp_returns_real_order_and_signed_tracking_link(): void
+    {
+        $order = new Order;
+        $order->forceFill([
+            'status' => Order::STATUS_PREPARING,
+            'type' => 'pickup',
+            'customer_name' => 'Kelvin Maggi',
+            'customer_phone' => '51995897207',
+            'total_amount' => 125.00,
+            'short_code' => '5P16N',
+            'source_channel' => 'digital_menu',
+        ])->save();
+
+        OrderItem::create([
+            'order_id' => $order->id,
+            'pizza_size_id' => $this->grande->id,
+            'quantity' => 1,
+            'unit_price' => 125.00,
+            'subtotal' => 125.00,
+            'type' => 'pizza',
+            'description' => 'Pizza Grande (Filé com Gorgonzola)',
+        ]);
+
+        // Customer arrives on WhatsApp as @lid (no real phone yet) using 1-click site button
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Kelvin Maggi',
+            'customer_phone' => '63724463333380',
+            'external_recipient_id' => '63724463333380@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $res = app(OmnichannelAiService::class)->processIncomingMessage(
+            $conv,
+            'Oi! Acabei de fazer o pedido #5P16N pelo site (Kelvin Maggi). Pode confirmar e me mandar o acompanhamento?'
+        );
+        $conv->refresh();
+
+        $reply = (string) $res['bot_message']->content;
+        $this->assertStringContainsString('#5P16N', $reply);
+        $this->assertStringContainsString('Em preparo no forno', $reply);
+        $this->assertStringContainsString('/sresralucchese/pagar/'.$order->id, $reply);
+        $this->assertEquals($order->id, $conv->last_order_id);
+        $this->assertEquals('5551995897207', $conv->customer_phone);
+
+        // Extract signed tracking URL from Maya's reply and verify it opens with HTTP 200 without session/login!
+        preg_match('/https?:\/\/[^\s]+/', $reply, $urlMatch);
+        $this->assertNotEmpty($urlMatch[0] ?? null);
+        $this->get($urlMatch[0])->assertOk();
+    }
+
+    public function test_juliana_post_order_complaint_looks_up_order_and_escalates_to_human_takeover(): void
+    {
+        $order = new Order;
+        $order->forceFill([
+            'status' => Order::STATUS_DELIVERED,
+            'type' => 'delivery',
+            'customer_name' => 'Juliana Lopes',
+            'customer_phone' => '51999322233',
+            'delivery_address' => 'Rua Central, 100',
+            'total_amount' => 238.00,
+            'short_code' => 'ESGN6',
+            'source_channel' => 'digital_menu',
+        ])->save();
+
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Juliana Lopes',
+            'customer_phone' => '109332771381451',
+            'external_recipient_id' => '109332771381451@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $res = app(OmnichannelAiService::class)->processIncomingMessage($conv, 'Diz que foi entregue mas não chegou');
+        $conv->refresh();
+
+        $this->assertEquals('human_takeover', $conv->status);
+        $this->assertFalse((bool) $conv->ai_enabled);
+        $this->assertEquals($order->id, $conv->last_order_id);
+        $this->assertStringContainsString('#ESGN6', (string) $res['bot_message']->content);
+        $this->assertStringContainsString('atendente humano', (string) $res['bot_message']->content);
+    }
+
+    public function test_full_cycle_whatsapp_notifications_include_tracking_link_and_log_to_maya_history(): void
+    {
+        $sentPayloads = [];
+        Http::fake([
+            'http://127.0.0.1:3010/sessions/*/send' => function ($request) use (&$sentPayloads) {
+                $sentPayloads[] = $request->data();
+
+                return Http::response([
+                    'ok' => true,
+                    'jid' => '99887766554433@lid',
+                    'lid' => '99887766554433@lid',
+                    'phone' => '5551985461801',
+                    'message_ids' => ['m-'.count($sentPayloads)],
+                ], 200);
+            },
+        ]);
+
+        // Cash online order triggers notifyOrderReceived immediately
+        $checkoutRes = app(ProcessOnlineCheckoutAction::class)->execute([
+            'customer_name' => 'Mauricio Online',
+            'customer_phone' => '51985461801',
+            'type' => 'delivery',
+            'payment_method' => 'cash',
+            'neighborhood_id' => $this->guarita->id,
+            'delivery_address' => 'Av. Barão do Rio Branco, 500',
+            'items' => [
+                [
+                    'type' => 'pizza',
+                    'pizza_size_id' => $this->grande->id,
+                    'flavor_ids' => [$this->calabresa->id],
+                    'quantity' => 1,
+                ],
+            ],
+        ]);
+
+        $this->assertEquals(201, $checkoutRes['status']);
+        $order = Order::findOrFail($checkoutRes['payload']['order_id']);
+
+        $notifier = app(OrderNotificationService::class);
+        $notifier->notifyStatusChange($order, Order::STATUS_PREPARING);
+        $notifier->notifyStatusChange($order, Order::STATUS_READY);
+        $notifier->notifyStatusChange($order, Order::STATUS_DISPATCHED);
+        $notifier->notifyStatusChange($order, Order::STATUS_DELIVERED);
+
+        // 5 stages dispatched: received, preparing, ready (delivery), dispatched, delivered
+        $this->assertCount(5, $sentPayloads);
+        $this->assertStringContainsString('/sresralucchese/pagar/'.$order->id, (string) ($sentPayloads[0]['messages'][0] ?? ''));
+        $this->assertStringContainsString('em preparo', mb_strtolower((string) ($sentPayloads[1]['messages'][0] ?? '')));
+        $this->assertStringContainsString('pronto', mb_strtolower((string) ($sentPayloads[2]['messages'][0] ?? '')));
+        $this->assertStringContainsString('saiu para entrega', mb_strtolower((string) ($sentPayloads[3]['messages'][0] ?? '')));
+        $this->assertStringContainsString('entregue', mb_strtolower((string) ($sentPayloads[4]['messages'][0] ?? '')));
+
+        // Subsequent sends reuse resolved @lid!
+        $this->assertEquals('99887766554433@lid', $sentPayloads[1]['jid'] ?? null);
+
+        // Every stage logged into Maya's AiConversation history
+        $conv = AiConversation::where('last_order_id', $order->id)->first();
+        $this->assertNotNull($conv);
+        $this->assertEquals(5, AiMessage::where('ai_conversation_id', $conv->id)->count());
+    }
+
+    public function test_chat_recovery_skips_empty_and_cancelled_chats_and_sends_explicit_lid_for_real_carts(): void
+    {
+        $sentPayloads = [];
+        Http::fake([
+            'http://127.0.0.1:3010/sessions/*/send' => function ($request) use (&$sentPayloads) {
+                $sentPayloads[] = $request->data();
+
+                return Http::response(['ok' => true, 'jid' => $request->data()['jid'] ?? '', 'message_ids' => ['r1']], 200);
+            },
+        ]);
+
+        // 1. Empty greeting chat (Sarah) -> MUST BE SKIPPED
+        AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Sarah',
+            'customer_phone' => '267925126701136',
+            'external_recipient_id' => '267925126701136@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'draft_cart' => ['items' => []],
+            'last_message_at' => now()->subMinutes(40),
+        ]);
+
+        // 2. Cancelled chat (Ester) -> MUST BE SKIPPED
+        AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Ester',
+            'customer_phone' => '201980944511',
+            'external_recipient_id' => '201980944511@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'draft_cart' => ['items' => [['name' => 'Pizza Broto']], 'cart_cancelled_at' => now()->subMinutes(40)->toIso8601String()],
+            'last_message_at' => now()->subMinutes(40),
+        ]);
+
+        // 3. Real abandoned cart with items -> MUST SEND using explicit @lid!
+        AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Cliente Real',
+            'customer_phone' => '165704267473049',
+            'external_recipient_id' => '165704267473049@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'draft_cart' => ['items' => [['name' => 'Pizza Grande (Calabresa)', 'quantity' => 1, 'subtotal' => 85]]],
+            'last_message_at' => now()->subMinutes(40),
+        ]);
+
+        $count = app(SmartDispatchRulesService::class)->runChatRecoveryForCurrentTenant();
+
+        $this->assertEquals(1, $count);
+        $this->assertCount(1, $sentPayloads);
+        $this->assertEquals('165704267473049@lid', $sentPayloads[0]['jid'] ?? null);
+    }
+}

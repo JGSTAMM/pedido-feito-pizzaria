@@ -334,12 +334,18 @@ class CustomerMenuController extends Controller
         }
 
         $order->load(['table', 'items.product', 'items.flavors', 'items.pizzaSize']);
+        $storeSetting = StoreSetting::first();
+        $rawStoreWhatsapp = trim((string) ($storeSetting?->whatsapp_phone_number ?: $storeSetting?->phone ?: config('services.whatsapp.support_number', '')));
+        $cleanStoreWhatsapp = app(\App\Services\WhatsAppDispatchService::class)->normalizePhone($rawStoreWhatsapp);
+        $trackingUrl = app(\App\Services\OrderNotificationService::class)->buildTrackingUrl($order);
 
         return Inertia::render('CustomerMenu/PaymentStatus', [
             'orderId' => $order->id,
             'orderDetail' => $this->formatOrderForCustomer($order),
             'statusEndpoint' => "/api/orders/{$order->id}/payment-status",
-            'whatsappSupportNumber' => config('services.whatsapp.support_number'),
+            'whatsappSupportNumber' => $cleanStoreWhatsapp ?: config('services.whatsapp.support_number'),
+            'storeName' => $storeSetting?->store_name ?: 'Pedido Feito',
+            'trackingUrl' => $trackingUrl,
         ]);
     }
 }

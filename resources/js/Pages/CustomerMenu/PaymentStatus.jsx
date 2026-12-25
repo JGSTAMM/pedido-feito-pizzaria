@@ -13,7 +13,7 @@ import TabPayment from './components/checkout/TabPayment';
 
 export default function PaymentStatus() {
     const { t, formatCurrency } = useI18n();
-    const { orderId, orderDetail, qrTable } = usePage().props;
+    const { orderId, orderDetail, qrTable, whatsappSupportNumber, storeName } = usePage().props;
     const { status, paymentData, isLoading, error } = usePaymentStatusPolling(orderId);
     const isTableComandaOrder = orderDetail?.type === 'salon' || orderDetail?.source_channel === 'table_qr';
     const tableLabel = orderDetail?.table_name || qrTable?.name || '';
@@ -35,6 +35,17 @@ export default function PaymentStatus() {
     const displayCode = paymentData?.orderCode
         ? `#${paymentData.orderCode}`
         : (orderDetail?.short_code ? `#${orderDetail.short_code}` : `#${String(orderId).slice(0, 5).toUpperCase()}`);
+
+    const whatsappConfirmUrl = useMemo(() => {
+        const cleanPhone = String(whatsappSupportNumber || '').replace(/\D+/g, '');
+        if (!cleanPhone || isTableComandaOrder) return null;
+        const normalizedPhone = (cleanPhone.length >= 10 && cleanPhone.length <= 11 && !cleanPhone.startsWith('55'))
+            ? `55${cleanPhone}`
+            : cleanPhone;
+        const customerLabel = orderDetail?.customer_name ? ` (${orderDetail.customer_name})` : '';
+        const prefill = `Oi! Acabei de fazer o pedido ${displayCode} pelo site${customerLabel}. Pode confirmar e me mandar o acompanhamento?`;
+        return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(prefill)}`;
+    }, [whatsappSupportNumber, isTableComandaOrder, displayCode, orderDetail?.customer_name]);
 
     return (
         <main className="min-h-screen bg-[#0D0D12] text-white flex flex-col">
@@ -98,6 +109,39 @@ export default function PaymentStatus() {
                         </Link>
                     )}
                 </div>
+
+                {/* WhatsApp 1-Click Confirmation & Live Updates CTA */}
+                {whatsappConfirmUrl && statusKey !== 'cancelled' && statusKey !== 'rejected' && (
+                    <section className="rounded-3xl border border-emerald-500/35 bg-emerald-950/40 p-5 mb-6 flex flex-col gap-3">
+                        <div className="flex items-start gap-3">
+                            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0 text-emerald-300">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M12.031 2C6.508 2 2.025 6.483 2.025 12.006c0 1.766.461 3.49 1.337 5.012L2 22l5.118-1.342a9.97 9.97 0 0 0 4.913 1.29h.004c5.522 0 10.006-4.484 10.006-10.007C22.041 6.483 17.554 2 12.031 2Zm5.839 14.129c-.248.698-1.448 1.335-2.01 1.418-.522.078-1.183.111-1.91-.12-.442-.141-1.01-.328-1.737-.642-3.058-1.32-5.055-4.398-5.207-4.601-.152-.203-1.242-1.653-1.242-3.154 0-1.5.786-2.238 1.066-2.543.279-.305.61-.381.813-.381.203 0 .406.002.584.011.188.009.439-.071.686.524.254.61.864 2.11.94 2.262.076.152.127.33.025.533-.102.203-.152.33-.305.508-.152.178-.32.398-.457.534-.152.152-.31.317-.133.622.178.305.789 1.302 1.694 2.109 1.164 1.038 2.145 1.36 2.45 1.512.305.152.482.127.66-.076.178-.203.762-.89.965-1.195.203-.305.406-.254.686-.152.279.102 1.778.838 2.083.99.305.152.508.229.584.356.076.127.076.737-.172 1.435Z" />
+                                </svg>
+                            </div>
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-black text-white leading-snug">
+                                    Confirme e acompanhe no WhatsApp
+                                </h2>
+                                <p className="text-xs text-emerald-100/85 mt-1 leading-relaxed">
+                                    Envie seu pedido <strong className="text-white">{displayCode}</strong> no WhatsApp da {storeName || 'loja'} — nossa assistente confirma na hora e te avisa em cada etapa.
+                                </p>
+                            </div>
+                        </div>
+                        <a
+                            href={whatsappConfirmUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#052e16] font-black text-xs uppercase tracking-wider py-3.5 px-4 transition-colors shadow-md"
+                        >
+                            <span>Enviar pedido {displayCode} no WhatsApp</span>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M5 12h14" />
+                                <path d="m12 5 7 7-7 7" />
+                            </svg>
+                        </a>
+                    </section>
+                )}
 
                 {/* Tabs Navigation */}
                 <div className="flex p-1 bg-white/5 rounded-2xl mb-6 border border-white/5" role="tablist">

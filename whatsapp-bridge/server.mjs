@@ -111,6 +111,67 @@ function readMeta(tenantId) {
     return {};
 }
 
+function readLidMap(tenantId) {
+    const mapPath = path.join(getSessionDir(tenantId), 'lid-map.json');
+    try {
+        if (fs.existsSync(mapPath)) {
+            const parsed = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+            return {
+                phoneToLid: parsed && typeof parsed.phoneToLid === 'object' ? parsed.phoneToLid : {},
+                lidToPhone: parsed && typeof parsed.lidToPhone === 'object' ? parsed.lidToPhone : {},
+            };
+        }
+    } catch {
+        // Ignore corrupt lid-map
+    }
+    return { phoneToLid: {}, lidToPhone: {} };
+}
+
+function writeLidMap(tenantId, lidMap) {
+    const dir = getSessionDir(tenantId);
+    try {
+        if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        }
+        fs.writeFileSync(path.join(dir, 'lid-map.json'), JSON.stringify(lidMap, null, 2), { mode: 0o600 });
+    } catch {
+        // Best-effort persistence
+    }
+}
+
+function recordLidMapping(state, rawPhoneOrJid, rawLidOrJid) {
+    if (!state || !rawPhoneOrJid || !rawLidOrJid) return;
+    const phoneDigits = extractPhoneFromJid(rawPhoneOrJid);
+    const lidStr = String(rawLidOrJid).includes('@lid')
+        ? String(rawLidOrJid).trim()
+        : (extractPhoneFromJid(rawLidOrJid) ? `${extractPhoneFromJid(rawLidOrJid)}@lid` : '');
+
+    // Real Brazilian/E.164 phone numbers are 10-13 digits; LIDs are typically 14-15+ digits
+    if (!phoneDigits || phoneDigits.length < 10 || phoneDigits.length > 13 || !lidStr) {
+        return;
+    }
+
+    const lidDigits = extractPhoneFromJid(lidStr);
+    if (!lidDigits) return;
+
+    const changed = state.lidMap.phoneToLid[phoneDigits] !== lidStr
+        || state.lidMap.lidToPhone[lidDigits] !== phoneDigits;
+
+    if (changed) {
+        state.lidMap.phoneToLid[phoneDigits] = lidStr;
+        state.lidMap.lidToPhone[lidDigits] = phoneDigits;
+        // Also store 9th-digit variant for Brazilian numbers (55 + DD + 9 + 8 digits)
+        if (phoneDigits.startsWith('55') && phoneDigits.length === 13 && phoneDigits[4] === '9') {
+            const alt = phoneDigits.slice(0, 4) + phoneDigits.slice(5);
+            state.lidMap.phoneToLid[alt] = lidStr;
+        } else if (phoneDigits.startsWith('55') && phoneDigits.length === 12) {
+            const alt = phoneDigits.slice(0, 4) + '9' + phoneDigits.slice(4);
+            state.lidMap.phoneToLid[alt] = lidStr;
+        }
+        writeLidMap(state.tenantId, state.lidMap);
+    }
+}
+
 function writeMeta(tenantId, data) {
     const dir = getSessionDir(tenantId);
     if (!fs.existsSync(dir)) {
@@ -136,6 +197,7 @@ function createEmptySessionState(tenantId, meta = {}) {
         reconnectTimer: null,
         manualDisconnect: false,
         sentMessageIds: new Map(),
+        lidMap: readLidMap(tenantId),
     };
 }
 
@@ -268,6 +330,22 @@ async function startSession(tenantId, options = {}) {
 
     sock.ev.on('creds.update', saveCreds);
 
+    const ingestContacts = (contacts) => {
+        if (!Array.isArray(contacts)) return;
+        for (const c of contacts) {
+            const id = String(c?.id || '');
+            const lid = String(c?.lid || '');
+            const phone = String(c?.phoneNumber || '');
+            if (id.endsWith('@s.whatsapp.net') && lid.endsWith('@lid')) {
+                recordLidMapping(state, id, lid);
+            } else if (id.endsWith('@lid') && phone) {
+                recordLidMapping(state, phone, id);
+            }
+        }
+    };
+    sock.ev.on('contacts.upsert', ingestContacts);
+    sock.ev.on('contacts.update', ingestContacts);
+
     sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect, qr } = update;
 
@@ -361,9 +439,18 @@ async function startSession(tenantId, options = {}) {
                     continue;
                 }
 
-                // Prefer real phone JID when Baileys provides remoteJidAlt for @lid contacts
-                const effectiveJid = String(msg?.key?.remoteJidAlt || remoteJid);
-                const phone = extractPhoneFromJid(effectiveJid) || extractPhoneFromJid(remoteJid);
+                // Prefer real phone JID when Baileys provides remoteJidAlt or lid-map has a known phone
+                const remoteJidAlt = String(msg?.key?.remoteJidAlt || '');
+                if (remoteJid.endsWith('@lid') && remoteJidAlt.endsWith('@s.whatsapp.net')) {
+                    recordLidMapping(state, remoteJidAlt, remoteJid);
+                } else if (remoteJid.endsWith('@s.whatsapp.net') && remoteJidAlt.endsWith('@lid')) {
+                    recordLidMapping(state, remoteJid, remoteJidAlt);
+                }
+
+                const remoteDigits = extractPhoneFromJid(remoteJid);
+                const mappedPhone = remoteJid.endsWith('@lid') ? (state.lidMap?.lidToPhone?.[remoteDigits] || '') : '';
+                const effectiveJid = remoteJidAlt || remoteJid;
+                const phone = mappedPhone || extractPhoneFromJid(effectiveJid) || remoteDigits;
 
                 if (msg.key.fromMe) {
                     pruneSentIds(state);
@@ -495,36 +582,102 @@ async function disconnectSession(tenantId) {
     }
 }
 
-async function resolveTargetJid(sock, phone, explicitJid) {
-    if (explicitJid && String(explicitJid).includes('@')) {
-        return String(explicitJid);
+function buildBrazilianPhoneVariants(digits) {
+    const list = [];
+    if (!digits) return list;
+    list.push(digits);
+    if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
+        list.push(digits.slice(0, 4) + digits.slice(5));
+    } else if (digits.startsWith('55') && digits.length === 12) {
+        list.push(digits.slice(0, 4) + '9' + digits.slice(4));
     }
+    return list;
+}
+
+async function resolveTargetCandidates(state, phone, explicitJid) {
+    const candidates = [];
+    const seen = new Set();
+    const pushUnique = (val) => {
+        const clean = String(val || '').trim();
+        if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            candidates.push(clean);
+        }
+    };
 
     const digits = String(phone || '').replace(/\D+/g, '');
-    if (!digits) {
-        throw new Error('Número de telefone inválido para envio.');
-    }
+    let resolvedLid = null;
+    let resolvedPhone = (digits.length >= 10 && digits.length <= 13) ? digits : null;
 
-    // Check exact registration on WhatsApp (handles Brazilian 9th-digit variation cleanly)
-    const candidates = [digits];
-    if (digits.startsWith('55') && digits.length === 13 && digits[4] === '9') {
-        candidates.push(digits.slice(0, 4) + digits.slice(5));
-    } else if (digits.startsWith('55') && digits.length === 12) {
-        candidates.push(digits.slice(0, 4) + '9' + digits.slice(4));
-    }
-
-    for (const candidate of candidates) {
-        try {
-            const results = await sock.onWhatsApp(`${candidate}@s.whatsapp.net`);
-            if (Array.isArray(results) && results[0]?.exists && results[0]?.jid) {
-                return results[0].jid;
+    if (explicitJid && String(explicitJid).includes('@')) {
+        pushUnique(explicitJid);
+        if (String(explicitJid).endsWith('@lid')) {
+            resolvedLid = String(explicitJid).trim();
+            const lidDigits = extractPhoneFromJid(resolvedLid);
+            const mappedPhone = state.lidMap?.lidToPhone?.[lidDigits];
+            if (mappedPhone) {
+                resolvedPhone = mappedPhone;
+                pushUnique(`${mappedPhone}@s.whatsapp.net`);
             }
-        } catch {
-            // Fall through to standard JID
         }
     }
 
-    return `${digits}@s.whatsapp.net`;
+    // Raw 14-15+ digit number without explicitJid is almost certainly a WhatsApp LID
+    if (digits.length >= 14) {
+        const lidJid = `${digits}@lid`;
+        resolvedLid = resolvedLid || lidJid;
+        pushUnique(lidJid);
+        const mappedPhone = state.lidMap?.lidToPhone?.[digits];
+        if (mappedPhone) {
+            resolvedPhone = mappedPhone;
+            pushUnique(`${mappedPhone}@s.whatsapp.net`);
+        }
+    } else if (digits.length >= 10) {
+        const variants = buildBrazilianPhoneVariants(digits);
+
+        // 1. Check persisted phone -> lid cache first
+        for (const variant of variants) {
+            const cachedLid = state.lidMap?.phoneToLid?.[variant];
+            if (cachedLid) {
+                resolvedLid = resolvedLid || cachedLid;
+                pushUnique(cachedLid);
+            }
+        }
+
+        // 2. Ask WhatsApp USync (returns BOTH canonical jid and lid in Baileys 6.7.24+)
+        for (const variant of variants) {
+            try {
+                const results = await state.sock.onWhatsApp(`${variant}@s.whatsapp.net`);
+                if (Array.isArray(results) && results[0]?.exists) {
+                    const hit = results[0];
+                    if (hit.jid) {
+                        resolvedPhone = extractPhoneFromJid(hit.jid) || resolvedPhone;
+                        pushUnique(hit.jid);
+                    }
+                    if (hit.lid) {
+                        const normalizedLid = String(hit.lid).includes('@') ? String(hit.lid) : `${hit.lid}@lid`;
+                        resolvedLid = resolvedLid || normalizedLid;
+                        pushUnique(normalizedLid);
+                        recordLidMapping(state, hit.jid || variant, normalizedLid);
+                    }
+                    break;
+                }
+            } catch {
+                // Fall through cleanly to next variant
+            }
+        }
+
+        // 3. Always keep raw variants as final fallbacks
+        for (const variant of variants) {
+            pushUnique(`${variant}@s.whatsapp.net`);
+        }
+    }
+
+    if (candidates.length === 0) {
+        throw new Error('Número de telefone inválido para envio.');
+    }
+
+    return { candidates, resolvedLid, resolvedPhone };
 }
 
 async function sendMessagesForTenant(tenantId, { phone, jid, text, messages }) {
@@ -541,21 +694,43 @@ async function sendMessagesForTenant(tenantId, { phone, jid, text, messages }) {
         throw new Error('Mensagem vazia.');
     }
 
-    const targetJid = await resolveTargetJid(state.sock, phone, jid);
+    const { candidates, resolvedLid, resolvedPhone } = await resolveTargetCandidates(state, phone, jid);
     const messageIds = [];
+    let activeJid = candidates[0];
+    let lastSendErr = null;
 
-    for (let i = 0; i < list.length; i += 1) {
+    // Send first message trying candidates in order (handles @s.whatsapp.net <-> @lid bad-request gracefully)
+    let firstSent = null;
+    for (const candidateJid of candidates) {
         try {
-            await state.sock.sendPresenceUpdate('composing', targetJid);
-        } catch {
-            // Presence update is optional
+            try {
+                await state.sock.sendPresenceUpdate('composing', candidateJid);
+            } catch {
+                // Presence update is optional
+            }
+            firstSent = await state.sock.sendMessage(candidateJid, { text: list[0] });
+            activeJid = candidateJid;
+            lastSendErr = null;
+            break;
+        } catch (sendErr) {
+            lastSendErr = sendErr;
+            log(`Send attempt failed for tenant ${tenantId} on ${candidateJid}: ${sendErr.message}`, 'WARN');
         }
+    }
 
-        if (i > 0) {
-            await new Promise((r) => setTimeout(r, 700));
-        }
+    if (!firstSent && lastSendErr) {
+        throw lastSendErr;
+    }
 
-        const sent = await state.sock.sendMessage(targetJid, { text: list[i] });
+    const firstId = firstSent?.key?.id || null;
+    if (firstId) {
+        recordSentId(state, firstId);
+        messageIds.push(firstId);
+    }
+
+    for (let i = 1; i < list.length; i += 1) {
+        await new Promise((r) => setTimeout(r, 700));
+        const sent = await state.sock.sendMessage(activeJid, { text: list[i] });
         const sentId = sent?.key?.id || null;
         if (sentId) {
             recordSentId(state, sentId);
@@ -564,12 +739,18 @@ async function sendMessagesForTenant(tenantId, { phone, jid, text, messages }) {
     }
 
     try {
-        await state.sock.sendPresenceUpdate('paused', targetJid);
+        await state.sock.sendPresenceUpdate('paused', activeJid);
     } catch {
         // Optional
     }
 
-    return { ok: true, jid: targetJid, message_ids: messageIds };
+    return {
+        ok: true,
+        jid: activeJid,
+        lid: resolvedLid || (activeJid.endsWith('@lid') ? activeJid : null),
+        phone: resolvedPhone,
+        message_ids: messageIds,
+    };
 }
 
 function serializeState(state) {
@@ -720,6 +901,14 @@ async function restorePersistedSessions() {
         log(`Error scanning persisted sessions: ${err.message}`, 'WARN');
     }
 }
+
+process.on('unhandledRejection', (reason) => {
+    log(`Unhandled promise rejection (kept alive): ${reason instanceof Error ? reason.message : String(reason)}`, 'ERROR');
+});
+
+process.on('uncaughtException', (err) => {
+    log(`Uncaught exception (kept alive): ${err?.message || String(err)}`, 'ERROR');
+});
 
 server.listen(PORT, HOST, () => {
     log(`WhatsApp QR Bridge listening on http://${HOST}:${PORT}`);

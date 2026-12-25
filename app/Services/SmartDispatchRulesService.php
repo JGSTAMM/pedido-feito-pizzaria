@@ -298,8 +298,35 @@ class SmartDispatchRulesService
         $recoveredDispatched = 0;
 
         foreach ($conversations as $conv) {
+            $cart = is_array($conv->draft_cart) ? $conv->draft_cart : [];
+            $cartItems = is_array($cart['items'] ?? null) ? $cart['items'] : [];
+            $hasPendingPizza = ! empty($cart['pending_pizza']) || ! empty($cart['pending_pizzas']);
+
+            // Never spam customers who only said "Oi" (empty cart) or explicitly cancelled their cart
+            if ($cartItems === [] && ! $hasPendingPizza) {
+                continue;
+            }
+            if (! empty($cart['cart_cancelled_at'])) {
+                continue;
+            }
+
             $phone = $this->dispatchService->normalizePhone((string) $conv->customer_phone);
             if ($phone === '' || BlockedContact::where('phone', $phone)->exists()) {
+                continue;
+            }
+
+            // Skip if customer already placed a real order in the last 6 hours (e.g. via Digital Menu or POS)
+            $recentOrderExists = Order::where('created_at', '>=', now()->subHours(6))
+                ->where(function ($q) use ($phone, $conv) {
+                    $localPhone = preg_replace('/^55/', '', $phone);
+                    $q->where('customer_phone', $phone)
+                        ->orWhere('customer_phone', $localPhone);
+                    if (! empty($conv->customer_id)) {
+                        $q->orWhere('customer_id', $conv->customer_id);
+                    }
+                })
+                ->exists();
+            if ($recentOrderExists) {
                 continue;
             }
 
@@ -320,11 +347,16 @@ class SmartDispatchRulesService
                 ? "Oi {$customerName}! 👋 Vi que você começou seu atendimento na *{$storeName}* e parou no meio. Quer que eu finalize pra você agora com o cupom *{$coupon->code}*? Ou peça em 1 clique aqui: {$menuUrl}"
                 : "Oi {$customerName}! 👋 Posso te ajudar a concluir seu pedido na *{$storeName}*? É só me responder por aqui ou acessar nosso cardápio: {$menuUrl}";
 
+            $explicitJid = ! empty($conv->external_recipient_id) && str_contains((string) $conv->external_recipient_id, '@')
+                ? (string) $conv->external_recipient_id
+                : null;
+
             $this->dispatchService->sendMessage(
                 $phone,
                 $msg,
                 $settings,
-                "chat-recovery-{$conv->id}"
+                "chat-recovery-{$conv->id}",
+                $explicitJid
             );
 
             AiMessage::create([

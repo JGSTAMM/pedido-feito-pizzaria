@@ -234,6 +234,14 @@ class ProcessOnlineCheckoutAction
                     } catch (Throwable $capiEx) {
                         Log::warning('Meta CAPI dispatch failed for cash order: '.$capiEx->getMessage());
                     }
+
+                    if ($isCash) {
+                        try {
+                            app(\App\Services\OrderNotificationService::class)->notifyOrderReceived($order->fresh());
+                        } catch (Throwable $waEx) {
+                            Log::warning('WhatsApp order received notification failed for cash order: '.$waEx->getMessage());
+                        }
+                    }
                 }
             }
 

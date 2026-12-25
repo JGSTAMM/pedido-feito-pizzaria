@@ -19,6 +19,42 @@ function formatBrl(value) {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value || 0));
 }
 
+function resolveLiveStages(orderType, status) {
+    const isPickup = orderType === 'pickup';
+    const stages = isPickup
+        ? [
+            { key: 'received', label: 'Recebido', desc: 'Pedido confirmado na loja' },
+            { key: 'preparing', label: 'Em Preparo', desc: 'Sua pizza está no forno' },
+            { key: 'ready', label: 'Pronto', desc: 'Pode vir retirar no balcão' },
+            { key: 'delivered', label: 'Retirado', desc: 'Pedido finalizado' },
+        ]
+        : [
+            { key: 'received', label: 'Recebido', desc: 'Pedido confirmado na cozinha' },
+            { key: 'preparing', label: 'Em Preparo', desc: 'Sua pizza está no forno' },
+            { key: 'ready', label: 'Pronto', desc: 'Saindo da cozinha' },
+            { key: 'dispatched', label: 'A Caminho', desc: 'Entregador saiu até você' },
+            { key: 'delivered', label: 'Entregue', desc: 'Bom apetite!' },
+        ];
+
+    const stepMap = isPickup
+        ? { awaiting_payment: -1, pending: 0, accepted: 0, preparing: 1, ready: 2, dispatched: 2, delivered: 3, completed: 3 }
+        : { awaiting_payment: -1, pending: 0, accepted: 0, preparing: 1, ready: 2, dispatched: 3, delivered: 4, completed: 4 };
+
+    return {
+        stages,
+        currentIndex: stepMap[status] ?? 0,
+    };
+}
+
+function buildStoreWhatsappUrl(rawPhone, shortCode, customerName) {
+    const clean = String(rawPhone || '').replace(/\D+/g, '');
+    if (!clean) return null;
+    const normalized = (clean.length >= 10 && clean.length <= 11 && !clean.startsWith('55')) ? `55${clean}` : clean;
+    const namePart = customerName ? ` (${customerName})` : '';
+    const text = `Oi! Estou acompanhando o pedido #${shortCode}${namePart} pelo link e queria falar sobre ele.`;
+    return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
+
 export default function OrderPaymentLink({
     store = {},
     order: initialOrder,
@@ -105,6 +141,9 @@ export default function OrderPaymentLink({
     };
 
     const statusInfo = STATUS_META[order?.status] || STATUS_META.pending;
+    const isCancelled = ['cancelled', 'rejected'].includes(order?.status);
+    const { stages, currentIndex } = resolveLiveStages(order?.type, order?.status);
+    const storeWhatsappUrl = buildStoreWhatsappUrl(store?.phone, order?.short_code || '', order?.customer_name || '');
 
     return (
         <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 flex flex-col">
@@ -149,6 +188,78 @@ export default function OrderPaymentLink({
                         </div>
                     )}
                 </header>
+
+                {/* Live Order Stages Stepper */}
+                {!isCancelled && (
+                    <section
+                        aria-label="Etapas do pedido ao vivo"
+                        className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl p-5 shadow-xs space-y-4"
+                    >
+                        <div className="flex items-center justify-between gap-2">
+                            <h2 className="text-sm font-extrabold">Etapas do Pedido ao Vivo</h2>
+                            {!isTerminal && (
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                                    Ao vivo
+                                </span>
+                            )}
+                        </div>
+
+                        {order?.status === 'awaiting_payment' ? (
+                            <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 font-semibold">
+                                Aguardando confirmação do pagamento para iniciar o preparo na cozinha.
+                            </p>
+                        ) : (
+                            <ol className="space-y-3">
+                                {stages.map((stage, idx) => {
+                                    const done = idx < currentIndex;
+                                    const active = idx === currentIndex;
+                                    return (
+                                        <li key={stage.key} className="flex items-start gap-3">
+                                            <div className="flex flex-col items-center">
+                                                <div
+                                                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-black border ${
+                                                        done
+                                                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                                                            : active
+                                                                ? 'bg-purple-600 border-purple-600 text-white ring-4 ring-purple-500/20'
+                                                                : 'bg-slate-100 dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-400 dark:text-zinc-500'
+                                                    }`}
+                                                >
+                                                    {done ? '✓' : idx + 1}
+                                                </div>
+                                                {idx < stages.length - 1 && (
+                                                    <div
+                                                        className={`w-0.5 h-5 mt-1 ${
+                                                            done ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-zinc-800'
+                                                        }`}
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div className="pt-0.5 min-w-0">
+                                                <p
+                                                    className={`text-xs font-extrabold ${
+                                                        active
+                                                            ? 'text-purple-700 dark:text-purple-300'
+                                                            : done
+                                                                ? 'text-slate-900 dark:text-zinc-100'
+                                                                : 'text-slate-400 dark:text-zinc-500'
+                                                    }`}
+                                                >
+                                                    {stage.label}
+                                                </p>
+                                                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                                    {stage.desc}
+                                                </p>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ol>
+                        )}
+                    </section>
+                )}
 
                 {/* Online Payment Section (when awaiting payment) */}
                 {needsOnlinePayment && (
@@ -302,6 +413,19 @@ export default function OrderPaymentLink({
                         </p>
                         {order?.notes && <p><strong>Observações:</strong> {order.notes}</p>}
                     </div>
+
+                    {storeWhatsappUrl && (
+                        <div className="pt-3 border-t border-slate-100 dark:border-zinc-800">
+                            <a
+                                href={storeWhatsappUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors"
+                            >
+                                <span>Falar com {store?.name || 'a loja'} no WhatsApp</span>
+                            </a>
+                        </div>
+                    )}
                 </section>
             </main>
 

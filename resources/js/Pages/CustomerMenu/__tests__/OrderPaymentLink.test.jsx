@@ -86,4 +86,42 @@ describe('WhatsApp Order Payment Link & QR Code Connection UI', () => {
             expect(screen.getByAltText(/QR Code para conectar o WhatsApp da loja/i)).toBeInTheDocument();
         });
     });
+
+    it('renders live order stages stepper and WhatsApp contact CTA on OrderPaymentLink', () => {
+        render(
+            <OrderPaymentLink
+                storeSlug="sresralucchese"
+                store={{ name: 'Sr & Sra Lucchese Pizzaria', logo_url: null, phone: '51981579562' }}
+                hasOnlineGateway={true}
+                endpoints={{
+                    status: '/sresralucchese/pagar/ord-2/status?signature=abc',
+                }}
+                order={{
+                    id: 'ord-2',
+                    short_code: '5P16N',
+                    status: 'preparing',
+                    is_paid: true,
+                    type: 'delivery',
+                    customer_name: 'Kelvin Maggi',
+                    delivery_address: 'Av. Barão, 200',
+                    neighborhood_name: 'Centro',
+                    delivery_fee: 12.0,
+                    discount_amount: 0,
+                    total_amount: 137.0,
+                    created_at: '19/12/2026 20:01',
+                    paid_at: '20:02',
+                    items: [
+                        { id: 'i1', name: 'Pizza Grande (Filé com Gorgonzola)', quantity: 1, subtotal: 125.0, notes: null },
+                    ],
+                }}
+            />
+        );
+
+        expect(screen.getByText(/Etapas do Pedido ao Vivo/i)).toBeInTheDocument();
+        expect(screen.getByText('Em Preparo')).toBeInTheDocument();
+        expect(screen.getByText('A Caminho')).toBeInTheDocument();
+        const waLink = screen.getByRole('link', { name: /Falar com Sr & Sra Lucchese Pizzaria no WhatsApp/i });
+        expect(waLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/5551981579562?text='));
+        expect(waLink).toHaveAttribute('href', expect.stringContaining('%235P16N'));
+    });
 });

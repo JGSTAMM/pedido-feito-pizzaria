@@ -354,8 +354,9 @@ class WhatsAppDispatchService
                 return [
                     'delivered_via' => 'whatsapp_bridge',
                     'status' => 'delivered',
-                    'phone' => $cleanPhone,
+                    'phone' => $res->json('phone') ?: $cleanPhone,
                     'jid' => $res->json('jid'),
+                    'lid' => $res->json('lid'),
                     'message_ids' => $res->json('message_ids', []),
                     'wa_me_url' => $waMeUrl,
                     'gateway_http_code' => $res->status(),

@@ -1040,7 +1040,7 @@ class AiAgentsController extends Controller
                     ->latest('created_at')
                     ->first();
 
-                if ($lastClientMsg && $lastClientMsg->created_at && $lastClientMsg->created_at->diffInSeconds(now()) <= 6) {
+                if ($outboundText !== '' && $lastClientMsg && $lastClientMsg->created_at && $lastClientMsg->created_at->diffInSeconds(now()) <= 6) {
                     return response()->json(['success' => true, 'event' => 'human_takeover_ignored', 'reason' => 'auto_reply_window']);
                 }
 
@@ -1067,29 +1067,48 @@ class AiAgentsController extends Controller
         $settings = StoreSetting::first();
         $aiGloballyEnabled = (bool) ($settings?->whatsapp_ai_enabled ?? true);
 
+        $normalizedPhone = $phone !== '' ? app(WhatsAppDispatchService::class)->normalizePhone($phone) : '';
+        $phoneVariants = array_values(array_unique(array_filter([
+            $phone,
+            $normalizedPhone,
+            $normalizedPhone !== '' ? preg_replace('/^55/', '', $normalizedPhone) : null,
+        ])));
+
         $conversation = AiConversation::where('channel', 'whatsapp')
-            ->where(function ($q) use ($phone, $remoteJid) {
-                if ($phone !== '') {
-                    $q->where('customer_phone', $phone);
+            ->where(function ($q) use ($phoneVariants, $remoteJid) {
+                if ($phoneVariants !== []) {
+                    $q->whereIn('customer_phone', $phoneVariants);
                 }
                 if ($remoteJid !== null) {
                     $q->orWhere('external_recipient_id', $remoteJid);
                 }
             })
+            ->latest('last_message_at')
             ->first();
 
         if (! $conversation) {
             $conversation = AiConversation::create([
                 'channel' => 'whatsapp',
                 'customer_name' => $customerName,
-                'customer_phone' => $phone ?: '51999990000',
+                'customer_phone' => $normalizedPhone ?: ($phone ?: '51999990000'),
                 'external_recipient_id' => $remoteJid,
                 'status' => $aiGloballyEnabled ? 'bot_attending' : 'human_takeover',
                 'ai_enabled' => $aiGloballyEnabled,
                 'last_message_at' => now(),
             ]);
-        } elseif ($remoteJid !== null && $conversation->external_recipient_id !== $remoteJid) {
-            $conversation->update(['external_recipient_id' => $remoteJid]);
+        } else {
+            $syncFields = [];
+            if ($remoteJid !== null && $conversation->external_recipient_id !== $remoteJid) {
+                $syncFields['external_recipient_id'] = $remoteJid;
+            }
+            // Upgrade LID-only customer_phone to real E.164 phone whenever the bridge resolves it
+            $existingDigits = preg_replace('/\D+/', '', (string) $conversation->customer_phone);
+            if ($normalizedPhone !== '' && strlen($normalizedPhone) <= 13 && (strlen($existingDigits) >= 14 || $existingDigits === '')) {
+                $syncFields['customer_phone'] = $normalizedPhone;
+            }
+            if ($syncFields !== []) {
+                $conversation->update($syncFields);
+            }
         }
 
         $messageText = trim((string) $request->input('message', ''));
