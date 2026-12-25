@@ -78,12 +78,23 @@ class IntegrationOAuthService
                 'state' => $state,
                 'redirect_uri' => $redirectUri,
             ]),
-            'meta' => 'https://www.facebook.com/v22.0/dialog/oauth?'.http_build_query([
-                'client_id' => config('services.meta.app_id'),
-                'redirect_uri' => $redirectUri,
-                'state' => $state,
-                'scope' => 'pages_show_list,pages_manage_posts,instagram_basic,instagram_content_publish,ads_management,ads_read,business_management',
-            ]),
+            'meta' => 'https://www.facebook.com/v22.0/dialog/oauth?'.http_build_query(
+                trim((string) config('services.meta.config_id', '')) !== ''
+                    ? [
+                        'client_id' => config('services.meta.app_id'),
+                        'redirect_uri' => $redirectUri,
+                        'state' => $state,
+                        'config_id' => trim((string) config('services.meta.config_id')),
+                        'response_type' => 'code',
+                        'override_default_response_type' => 'true',
+                    ]
+                    : [
+                        'client_id' => config('services.meta.app_id'),
+                        'redirect_uri' => $redirectUri,
+                        'state' => $state,
+                        'scope' => 'pages_show_list,pages_manage_posts,instagram_basic,instagram_content_publish,ads_management,ads_read,business_management',
+                    ]
+            ),
             'google_business' => 'https://accounts.google.com/o/oauth2/v2/auth?'.http_build_query([
                 'client_id' => config('services.google_business.client_id'),
                 'redirect_uri' => $redirectUri,

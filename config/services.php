@@ -79,6 +79,7 @@ return [
         'graph_url' => env('META_GRAPH_URL', 'https://graph.facebook.com/v22.0'),
         'app_id' => env('META_APP_ID'),
         'app_secret' => env('META_APP_SECRET'),
+        'config_id' => env('META_LOGIN_CONFIG_ID'),
         'redirect_uri' => env('META_REDIRECT_URI'),
         'access_token' => env('META_ACCESS_TOKEN'),
         'ad_account_id' => env('META_AD_ACCOUNT_ID'),
