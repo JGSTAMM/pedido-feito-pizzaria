@@ -285,26 +285,43 @@ class PlatformAiGateway
             $text = null;
 
             if ($cred['provider'] === 'gemini') {
-                $model = (string) $cred['model'];
-                $res = Http::timeout(12)
-                    ->acceptJson()
-                    ->withHeaders(['x-goog-api-key' => (string) $cred['api_key']])
-                    ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
-                        'system_instruction' => [
-                            'parts' => [['text' => $systemPrompt]],
-                        ],
-                        'contents' => [
-                            ['role' => 'user', 'parts' => [['text' => $userMessage]]],
-                        ],
-                        'generationConfig' => [
-                            'maxOutputTokens' => $maxTokens,
-                        ],
-                    ]);
+                $primaryModel = (string) $cred['model'];
+                $modelsToTry = [$primaryModel];
+                $fallbackModel = (string) config('services.ai.gemini_fallback_model', 'gemini-2.5-flash');
+                if ($fallbackModel !== '' && $fallbackModel !== $primaryModel) {
+                    $modelsToTry[] = $fallbackModel;
+                }
 
-                if ($res->successful()) {
-                    $text = $this->extractGeminiText($res->json('candidates.0.content.parts', []));
-                    $inTokens = (int) $res->json('usageMetadata.promptTokenCount', 0);
-                    $outTokens = (int) $res->json('usageMetadata.candidatesTokenCount', 0);
+                foreach ($modelsToTry as $modelCandidate) {
+                    try {
+                        $res = Http::timeout(12)
+                            ->acceptJson()
+                            ->withHeaders(['x-goog-api-key' => (string) $cred['api_key']])
+                            ->post("https://generativelanguage.googleapis.com/v1beta/models/{$modelCandidate}:generateContent", [
+                                'system_instruction' => [
+                                    'parts' => [['text' => $systemPrompt]],
+                                ],
+                                'contents' => [
+                                    ['role' => 'user', 'parts' => [['text' => $userMessage]]],
+                                ],
+                                'generationConfig' => [
+                                    'maxOutputTokens' => $maxTokens,
+                                ],
+                            ]);
+
+                        if ($res->successful()) {
+                            $text = $this->extractGeminiText($res->json('candidates.0.content.parts', []));
+                            $inTokens = (int) $res->json('usageMetadata.promptTokenCount', 0);
+                            $outTokens = (int) $res->json('usageMetadata.candidatesTokenCount', 0);
+                            if ($text !== null && $text !== '') {
+                                break;
+                            }
+                        }
+                    } catch (\Throwable $geminiEx) {
+                        Log::warning("PlatformAiGateway simpleChat attempt failed on {$modelCandidate}", [
+                            'error' => $geminiEx->getMessage(),
+                        ]);
+                    }
                 }
             } else {
                 $model = (string) $cred['model'];
@@ -668,18 +685,24 @@ class PlatformAiGateway
     }
 
     /**
+     * Concatenates Gemini text parts directly (without injecting artificial "\n" mid-token)
+     * and skips internal thinking parts when present.
+     *
      * @param  array<int, mixed>  $parts
      */
     private function extractGeminiText(array $parts): ?string
     {
         $chunks = [];
         foreach ($parts as $part) {
-            if (is_array($part) && isset($part['text']) && is_string($part['text'])) {
+            if (! is_array($part) || ! empty($part['thought'])) {
+                continue;
+            }
+            if (isset($part['text']) && is_string($part['text'])) {
                 $chunks[] = $part['text'];
             }
         }
 
-        $joined = trim(implode("\n", $chunks));
+        $joined = trim(implode('', $chunks));
 
         return $joined !== '' ? $joined : null;
     }

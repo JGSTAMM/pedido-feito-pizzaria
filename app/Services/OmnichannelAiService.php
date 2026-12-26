@@ -2464,13 +2464,7 @@ class OmnichannelAiService
                 continue;
             }
 
-            // Support numeric/text variations like "4 queijos" <-> "quatro queijos"
-            $variants = [$flavorNorm];
-            if (str_contains($flavorNorm, 'quatro')) {
-                $variants[] = str_replace('quatro', '4', $flavorNorm);
-            } elseif (str_contains($flavorNorm, '4')) {
-                $variants[] = str_replace('4', 'quatro', $flavorNorm);
-            }
+            $variants = $this->buildFlavorMatchVariants($flavorNorm);
 
             foreach ($variants as $variant) {
                 if (preg_match('/\b'.preg_quote($variant, '/').'\b/', $remaining)) {
@@ -2482,6 +2476,66 @@ class OmnichannelAiService
         }
 
         return $matched->unique('id')->values();
+    }
+
+    /**
+     * Generates normalized match variants for compound pizza flavor names:
+     * - Full numeric <-> Portuguese word swaps (2/dois, 3/tres, 4/quatro, 5/cinco)
+     * - Preposition-omitted forms ("filé gorgonzola" -> "Filé com Gorgonzola", "frango catupiry" -> "Frango com Catupiry")
+     * - Natural connector swaps ("camarão com 4 queijos" -> "Camarão ao 4 Queijos", "filé e gorgonzola" -> "Filé com Gorgonzola")
+     *
+     * @return array<int, string>
+     */
+    private function buildFlavorMatchVariants(string $flavorNorm): array
+    {
+        $numberSwaps = [
+            'dois' => '2',
+            'tres' => '3',
+            'quatro' => '4',
+            'cinco' => '5',
+        ];
+
+        $seeds = [$flavorNorm];
+        foreach ($numberSwaps as $word => $digit) {
+            foreach ($seeds as $seed) {
+                if (preg_match('/\b'.$word.'\b/', $seed)) {
+                    $seeds[] = (string) preg_replace('/\b'.$word.'\b/', $digit, $seed);
+                }
+                if (preg_match('/\b'.$digit.'\b/', $seed)) {
+                    $seeds[] = (string) preg_replace('/\b'.$digit.'\b/', $word, $seed);
+                }
+            }
+        }
+        $seeds = array_values(array_unique($seeds));
+
+        $variants = $seeds;
+        foreach ($seeds as $seed) {
+            // Swap "ao" <-> "com" (e.g. "Camarão ao 4 Queijos" <-> "camarao com 4 queijos")
+            if (preg_match('/\bao\b/', $seed)) {
+                $variants[] = (string) preg_replace('/\bao\b/', 'com', $seed);
+            }
+
+            // Omit prepositions ("com", "de", "do", "da", "ao") so "filé gorgonzola", "frango catupiry",
+            // "lombo abacaxi", "4 queijos bacon", "strogonoff carne" match the exact compound flavor
+            if (preg_match('/\b(com|de|do|da|ao)\b/', $seed)) {
+                $stripped = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/\b(com|de|do|da|ao)\b/', ' ', $seed)));
+                $contentWords = array_values(array_filter(explode(' ', $stripped), fn (string $w) => $w !== ''));
+                if (count($contentWords) >= 2 && mb_strlen($stripped) >= 6) {
+                    $variants[] = $stripped;
+                }
+            }
+
+            // Allow "com" -> "e" when the right-hand ingredient is a non-standalone garnish/cheese/fruit
+            // (e.g. "filé e gorgonzola", "frango e catupiry", "lombo e abacaxi", "chocolate preto e morango")
+            if (preg_match('/^(.+?)\s+com\s+(gorgonzola|catupiry|cebola|abacaxi|morango|confete|pacoca|doce de leite)$/', $seed, $m)) {
+                $variants[] = trim($m[1]).' e '.trim($m[2]);
+            }
+        }
+
+        $variants = array_values(array_unique(array_filter($variants)));
+        usort($variants, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
+
+        return $variants;
     }
 
     /**
@@ -2934,22 +2988,57 @@ class OmnichannelAiService
                 ? (string) ($conversation->payment_method ?: 'não definido')
                 : 'ainda não escolhido';
 
+            // Build transparent per-flavor price breakdown for items in draft_cart so Maya can answer "Subiu?" / "Por que esse valor?"
+            $flavorPriceBreakdownLines = [];
+            /** @var Collection<int, PizzaFlavor> $catalogFlavors */
+            $catalogFlavors = $catalog['flavors'] ?? collect();
+            foreach ((array) ($draftCart['items'] ?? []) as $cartItem) {
+                if (($cartItem['type'] ?? '') === 'pizza' && ! empty($cartItem['flavor_ids'])) {
+                    $parts = [];
+                    foreach ((array) $cartItem['flavor_ids'] as $fid) {
+                        $fModel = $catalogFlavors->firstWhere('id', $fid);
+                        if ($fModel) {
+                            $parts[] = "{$fModel->name} (R$ ".number_format((float) $fModel->base_price, 2, ',', '.').')';
+                        }
+                    }
+                    if ($parts !== []) {
+                        $flavorPriceBreakdownLines[] = ($cartItem['name'] ?? 'Pizza').': '.implode(' + ', $parts)
+                            .' => cobrado R$ '.number_format((float) ($cartItem['unit_price'] ?? 0), 2, ',', '.');
+                    }
+                }
+            }
+            $pricingBreakdownBlock = $flavorPriceBreakdownLines !== []
+                ? "DETALHAMENTO DE PREÇO DO CARRINHO (Regra da casa: em pizza com mais de 1 sabor, vale o valor do sabor de maior preço; na Broto vale metade do maior sabor + R$ 5,00):\n- "
+                    .implode("\n- ", $flavorPriceBreakdownLines)."\n"
+                : '';
+
+            $storeAddress = trim((string) ($settings?->address ?? ''));
+            $storeAddressLine = $storeAddress !== '' ? "ENDEREÇO FÍSICO DA LOJA (para quem quiser comer no local/salão): {$storeAddress}\n" : '';
+            $turnContextNote = $isFirstBotTurn
+                ? 'Este é o PRIMEIRO turno do bot — cumprimente brevemente.'
+                : 'A conversa JÁ está em andamento — NÃO repita "Oi [Nome]! Tudo bem?", "Boa noite!" ou "Sim, estamos abertos!" de novo; vá direto ao ponto de forma natural.';
+
             $systemPrompt = "Você é {$agentName}, atendente virtual de vendas da {$storeName} no {$conversation->channel}.\n"
                 ."LINK DO CARDÁPIO DIGITAL DA LOJA: {$menuUrl}\n"
+                .$storeAddressLine
                 ."CATÁLOGO REAL DA LOJA:\n{$catalogPrompt}\n\n"
                 ."CARRINHO ATUAL (ÚNICA FONTE DA VERDADE — total exato: R$ {$exactTotalBrl}): {$cartJson}\n"
+                .$pricingBreakdownBlock
                 .$unavailableLine
                 ."NOME DO CLIENTE: {$nameStatus}\n"
                 .'ENDEREÇO ATUAL: '.($conversation->delivery_address ?: 'não informado')." | TIPO: {$deliveryLabel} | PAGAMENTO: {$paymentLabel}\n"
+                ."CONTEXTO DO TURNO: {$turnContextNote}\n"
                 ."REGRAS OBRIGATÓRIAS:\n"
                 ."1. O CARRINHO ATUAL acima é a ÚNICA fonte da verdade. NUNCA mencione sabores, itens ou valores de pedidos antigos do histórico que NÃO estejam em CARRINHO ATUAL.items.\n"
                 ."2. Ao informar o valor total, use SEMPRE exatamente R$ {$exactTotalBrl} (nunca some valores antigos).\n"
-                ."3. NUNCA recuse nenhum item ou sabor listado em 'Sabores de Pizza DISPONÍVEIS', mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'. Em contrapartida, NUNCA aceite nem adicione sabores listados em 'Sabores de Pizza EM FALTA': avise educadamente que o sabor está *em falta* no momento e ofereça opções disponíveis.\n"
-                ."4. NUNCA diga 'pedido confirmado' ou 'já vai para a cozinha' — somente o sistema confirma o pedido depois que o cliente responde SIM ou CONFIRMAR PEDIDO com itens no carrinho.\n"
-                ."5. Formatação WhatsApp: use negrito com UM asterisco (*texto*), NUNCA dois (**texto**).\n"
-                ."6. Na primeira saudação ou quando o cliente disser 'oi/olá/boa noite' com carrinho vazio, SEMPRE envie o link {$menuUrl} avisando: 'Aqui está nosso Cardápio Digital — você pode pedir sozinho(a) por lá ou montar direto aqui no WhatsApp!'\n"
-                ."7. Adaptações e acréscimos nas observações (ex.: 'filé com palha', 'batata palha por cima', 'sem cebola', 'bem assada'): quando o sabor base existe em 'Sabores de Pizza DISPONÍVEIS' (ex.: *Filé*), NUNCA recuse o pedido! Confirme educadamente que você já anotou o sabor base com o acréscimo/adaptação nas *observações para a cozinha* (ex.: 'Perfeito! Anoto a pizza de *Filé* com observação *com batata palha por cima* para a cozinha!') e siga normalmente perguntando tamanho, entrega/retirada e pagamento.\n"
-                .'8. Seja simpática, objetiva e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
+                ."3. SEMPRE responda diretamente à dúvida ou comentário do cliente ANTES de pedir o próximo passo. Se o cliente questionar o preço (ex.: 'Subiu?', 'Ficou caro', 'Por que esse valor?'), explique com simpatia o valor individual de cada sabor (usando o DETALHAMENTO DE PREÇO acima) e a regra de que pizza mista cobra pelo sabor de maior valor — e pergunte se deseja manter assim ou trocar algum sabor por uma opção mais em conta.\n"
+                ."4. Se o cliente disser que vai comer no local / vir até a pizzaria (ex.: 'Para comer no local', 'Vamos aí', 'Comer aí'), acolha com simpatia dizendo que esperamos por ele(a) no salão (informando o endereço físico se houver), SEM insistir em montar pedido de delivery/retirada.\n"
+                ."5. NUNCA recuse nenhum item ou sabor listado em 'Sabores de Pizza DISPONÍVEIS', mesmo que tenha nome promocional, preço baixo (ex: R$ 0,50) ou palavra 'teste'. Em contrapartida, NUNCA aceite nem adicione sabores listados em 'Sabores de Pizza EM FALTA': avise educadamente que o sabor está *em falta* no momento e ofereça opções disponíveis.\n"
+                ."6. NUNCA diga 'pedido confirmado' ou 'já vai para a cozinha' — somente o sistema confirma o pedido depois que o cliente responde SIM ou CONFIRMAR PEDIDO com itens no carrinho.\n"
+                ."7. Formatação WhatsApp: use negrito com UM asterisco (*texto*), NUNCA dois (**texto**).\n"
+                ."8. Na primeira saudação ou quando o cliente disser 'oi/olá/boa noite' com carrinho vazio, SEMPRE envie o link {$menuUrl} avisando: 'Aqui está nosso Cardápio Digital — você pode pedir sozinho(a) por lá ou montar direto aqui no WhatsApp!'\n"
+                ."9. Adaptações e acréscimos nas observações (ex.: 'filé com palha', 'batata palha por cima', 'sem cebola', 'bem assada'): quando o sabor base existe em 'Sabores de Pizza DISPONÍVEIS' (ex.: *Filé*), NUNCA recuse o pedido! Confirme educadamente que você já anotou o sabor base com o acréscimo/adaptação nas *observações para a cozinha* e siga normalmente.\n"
+                .'10. Seja simpática, natural, humana e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(
                 systemPrompt: $systemPrompt,

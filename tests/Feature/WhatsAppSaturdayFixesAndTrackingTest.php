@@ -57,6 +57,8 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         config([
             'services.whatsapp_bridge.url' => 'http://127.0.0.1:3010',
             'services.whatsapp_bridge.secret' => $this->bridgeSecret,
+            'services.ai.gemini_key' => '',
+            'services.ai.openai_key' => '',
         ]);
 
         $plan = SaasPlan::create([
@@ -568,5 +570,179 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertEquals(1, $count);
         $this->assertCount(1, $sentPayloads);
         $this->assertEquals('165704267473049@lid', $sentPayloads[0]['jid'] ?? null);
+    }
+
+    public function test_fran_compound_flavors_without_prepositions_and_numeric_swaps_match_exact_flavors(): void
+    {
+        $fileSimples = PizzaFlavor::create([
+            'name' => 'Filé',
+            'base_price' => 125.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $quatroQueijos = PizzaFlavor::create([
+            'name' => 'Quatro Queijos',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $cincoQueijos = PizzaFlavor::create([
+            'name' => 'Cinco Queijos',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $frangoCatupiry = PizzaFlavor::create([
+            'name' => 'Frango com Catupiry',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $lomboAbacaxi = PizzaFlavor::create([
+            'name' => 'Lombo com Abacaxi',
+            'base_price' => 95.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $camarao4Queijos = PizzaFlavor::create([
+            'name' => 'Camarão ao 4 Queijos',
+            'base_price' => 135.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $service = app(OmnichannelAiService::class);
+
+        // 1. Fran's exact message: "1 grande filé gorgonzola/ 4 queijos" MUST match Filé com Gorgonzola (NOT plain Filé!)
+        $franConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Fran',
+            'customer_phone' => '72735422177501',
+            'external_recipient_id' => '72735422177501@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service->processIncomingMessage($franConv, '1 grande filé gorgonzola/ 4 queijos');
+        $franConv->refresh();
+
+        $this->assertCount(1, $franConv->draft_cart['items']);
+        $matchedIds = $franConv->draft_cart['items'][0]['flavor_ids'];
+        $this->assertContains($this->fileGorgonzola->id, $matchedIds);
+        $this->assertContains($quatroQueijos->id, $matchedIds);
+        $this->assertNotContains($fileSimples->id, $matchedIds);
+
+        // 2. "1 grande frango catupiry / 5 queijos" -> Frango com Catupiry + Cinco Queijos
+        $conv2 = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Cliente 2',
+            'customer_phone' => '5551988881111',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+        $service->processIncomingMessage($conv2, '1 grande frango catupiry / 5 queijos');
+        $conv2->refresh();
+        $this->assertEqualsCanonicalizing(
+            [$frangoCatupiry->id, $cincoQueijos->id],
+            $conv2->draft_cart['items'][0]['flavor_ids']
+        );
+
+        // 3. "1 grande 4 queijos bacon / lombo abacaxi" -> Quatro Queijos com Bacon + Lombo com Abacaxi
+        $conv3 = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Cliente 3',
+            'customer_phone' => '5551988882222',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+        $service->processIncomingMessage($conv3, '1 grande 4 queijos bacon / lombo abacaxi');
+        $conv3->refresh();
+        $this->assertEqualsCanonicalizing(
+            [$this->quatroQueijosBacon->id, $lomboAbacaxi->id],
+            $conv3->draft_cart['items'][0]['flavor_ids']
+        );
+
+        // 4. "1 grande camarão 4 queijos" -> Camarão ao 4 Queijos (single flavor, no duplicate Quatro Queijos)
+        $conv4 = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Cliente 4',
+            'customer_phone' => '5551988883333',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+        $service->processIncomingMessage($conv4, '1 grande camarão 4 queijos');
+        $conv4->refresh();
+        $this->assertSame([$camarao4Queijos->id], $conv4->draft_cart['items'][0]['flavor_ids']);
+    }
+
+    public function test_gemini_simple_chat_joins_parts_without_spurious_newlines_and_sends_price_breakdown_on_subiu(): void
+    {
+        config([
+            'services.ai.master_provider' => 'gemini',
+            'services.ai.gemini_key' => 'test-gemini-key',
+            'services.ai.gemini_model' => 'gemini-3.5-flash-lite',
+            'services.ai.gemini_fallback_model' => 'gemini-2.5-flash',
+        ]);
+
+        $capturedSystemPrompt = '';
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::response(['error' => 'overloaded'], 503),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent' => function ($request) use (&$capturedSystemPrompt) {
+                $capturedSystemPrompt = (string) ($request->data()['system_instruction']['parts'][0]['text'] ?? '');
+
+                return Http::response([
+                    'candidates' => [[
+                        'content' => [
+                            'parts' => [
+                                ['thought' => true, 'text' => 'internal reasoning'],
+                                ['text' => 'O valor fica em (R'],
+                                ['text' => '$ 125,00) porque *Filé com Gorgonzola* é R$ 125,00'],
+                                ['text' => '!'],
+                            ],
+                        ],
+                    ]],
+                    'usageMetadata' => ['promptTokenCount' => 50, 'candidatesTokenCount' => 20],
+                ], 200);
+            },
+        ]);
+
+        PizzaFlavor::create([
+            'name' => 'Quatro Queijos',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $franConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Fran',
+            'customer_phone' => '72735422177501',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service = app(OmnichannelAiService::class);
+        $service->processIncomingMessage($franConv, '1 grande filé gorgonzola/ 4 queijos');
+        $res = $service->processIncomingMessage($franConv->fresh(), 'Subiu?');
+
+        $reply = (string) $res['bot_message']->content;
+        // Must join Gemini parts seamlessly without mid-token "\n" and without leaking thought text
+        $this->assertEquals('O valor fica em (R$ 125,00) porque *Filé com Gorgonzola* é R$ 125,00!', $reply);
+        // System prompt must carry per-flavor breakdown + anti-greeting-repetition rule
+        $this->assertStringContainsString('Filé com Gorgonzola (R$ 125,00)', $capturedSystemPrompt);
+        $this->assertStringContainsString('Quatro Queijos (R$ 90,00)', $capturedSystemPrompt);
+        $this->assertStringContainsString('NÃO repita', $capturedSystemPrompt);
     }
 }
