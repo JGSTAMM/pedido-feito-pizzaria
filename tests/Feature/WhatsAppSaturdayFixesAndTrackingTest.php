@@ -964,4 +964,72 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertTrue($order->items->contains(fn ($i) => $i->pizza_size_id === $this->grande->id && $i->flavors->count() === 3));
         $this->assertTrue($order->items->contains(fn ($i) => $i->pizza_size_id === $this->broto->id && $i->flavors->pluck('id')->contains($chocPretoMorango->id)));
     }
+
+    public function test_payment_rules_allow_pay_on_pickup_and_block_card_on_delivery_without_courier_machine(): void
+    {
+        $service = app(OmnichannelAiService::class);
+
+        // Case 1: Delivery -> rejects "Cartão na entrega" / "maquininha" and only offers PIX Online, Cartão Online, or Dinheiro
+        $deliveryConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Mariana Entrega',
+            'customer_phone' => '5551999110011',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service->processIncomingMessage($deliveryConv, 'Quero 1 pizza grande de calabresa');
+        $resAddr = $service->processIncomingMessage($deliveryConv->fresh(), 'Entrega na Rua das Flores, 120 Guarita');
+        $addrReply = (string) $resAddr['bot_message']->content;
+
+        $this->assertStringContainsString('PIX Online', $addrReply);
+        $this->assertStringContainsString('Cartão Online', $addrReply);
+        $this->assertStringContainsString('Dinheiro na Entrega', $addrReply);
+        $this->assertStringNotContainsString('Cartão na Entrega / Balcão', $addrReply);
+        $this->assertStringContainsString('não leva maquininha', $addrReply);
+
+        $resCardDelivery = $service->processIncomingMessage($deliveryConv->fresh(), 'Pode trazer maquininha, quero cartão na entrega');
+        $deliveryConv->refresh();
+        $this->assertNull($resCardDelivery['order_created']);
+        $this->assertFalse((bool) ($deliveryConv->draft_cart['payment_method_chosen'] ?? false));
+        $this->assertEquals('payment_method', $deliveryConv->draft_cart['awaiting']);
+        $this->assertStringContainsString('não leva maquininha', (string) $resCardDelivery['bot_message']->content);
+
+        // Option 3 on delivery selects Dinheiro na Entrega
+        $resCash = $service->processIncomingMessage($deliveryConv->fresh(), '3');
+        $deliveryConv->refresh();
+        $this->assertEquals('cash', $deliveryConv->payment_method);
+        $this->assertEquals('confirm_order', $deliveryConv->draft_cart['awaiting']);
+        $this->assertStringContainsString('Dinheiro na Entrega', (string) $resCash['bot_message']->content);
+
+        // Case 2: Pickup -> offers "Pagamento na Retirada" (option 3) and creates pending kitchen order on confirm
+        $pickupConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'João Retirada',
+            'customer_phone' => '5551999110022',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service->processIncomingMessage($pickupConv, 'Quero 1 pizza grande de calabresa');
+        $resPickup = $service->processIncomingMessage($pickupConv->fresh(), 'Retirada');
+        $pickupReply = (string) $resPickup['bot_message']->content;
+        $this->assertStringContainsString('Pagamento na Retirada', $pickupReply);
+        $this->assertStringNotContainsString('Cartão na Entrega', $pickupReply);
+
+        $resPayPickup = $service->processIncomingMessage($pickupConv->fresh(), '3');
+        $pickupConv->refresh();
+        $this->assertEquals('pay_on_pickup', $pickupConv->payment_method);
+        $this->assertEquals('confirm_order', $pickupConv->draft_cart['awaiting']);
+        $this->assertStringContainsString('Pagamento na Retirada (Presencial no Balcão)', (string) $resPayPickup['bot_message']->content);
+
+        $resConfirm = $service->processIncomingMessage($pickupConv->fresh(), 'Sim');
+        $this->assertNotNull($resConfirm['order_created']);
+        $order = $resConfirm['order_created'];
+        $this->assertEquals(Order::STATUS_PENDING, $order->status);
+        $this->assertEquals('pickup', $order->type);
+        $this->assertStringContainsString('Na retirada (presencial no balcão)', (string) $order->notes);
+    }
 }

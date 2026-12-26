@@ -1315,25 +1315,53 @@ class OmnichannelAiService
                 $deliveryFee = 0.0;
             }
 
+            // If customer switched from pickup to delivery while pay_on_pickup was chosen, require a valid delivery payment method
+            if ($deliveryType === 'delivery' && in_array($paymentMethod, ['pay_on_pickup', 'card_on_delivery'], true)) {
+                $paymentMethod = null;
+                $paymentMethodChosen = false;
+            }
+
             // 6. Detect Payment Method
-            if (preg_match('/\b(pix)\b/', $norm) || ($awaiting === 'payment_method' && $norm === '1')) {
+            // Rule: Card is ONLY online (Mercado Pago link) OR in-person at pickup counter.
+            // Couriers do NOT carry card machines ("sem maquininha na entrega").
+            $hasExplicitCash = (bool) preg_match('/\b(dinheiro|especie|troco)\b/', $norm);
+            $explicitPayOnPickup = ! $hasExplicitCash && (
+                (bool) preg_match(
+                    '/\b(pagamento\s+na\s+retirada|pagar\s+na\s+retirada|pago\s+na\s+retirada|pagar\s+no\s+balcao|pagamento\s+no\s+balcao|cartao\s+na\s+retirada|debito\s+na\s+retirada|credito\s+na\s+retirada|cartao\s+no\s+balcao|debito\s+no\s+balcao|credito\s+no\s+balcao|retirada\s+presencial|pagamento\s+presencial|pagar\s+presencial|presencial|pagar\s+ai|pago\s+ai)\b/',
+                    $norm
+                ) || ($deliveryType === 'pickup' && (
+                    preg_match('/\b(pagar\s+na\s+hora|pagamento\s+na\s+hora|na\s+hora)\b/', $norm)
+                    || ($awaiting === 'payment_method' && $norm === '3')
+                ))
+            );
+
+            $explicitCardOnDelivery = (bool) preg_match(
+                '/\b(cartao\s+na\s+entrega|debito\s+na\s+entrega|credito\s+na\s+entrega|maquininha|pagar\s+no\s+cartao\s+na\s+entrega|cartao\s+(?:pro|para\s+o|com\s+o)\s+motoboy)\b/',
+                $norm
+            );
+
+            if ($explicitPayOnPickup) {
+                $deliveryType = 'pickup';
+                $deliveryTypeChosen = true;
+                $deliveryFee = 0.0;
+                $neighborhoodId = null;
+                $neighborhoodName = null;
+                $paymentMethod = 'pay_on_pickup';
+                $paymentMethodChosen = true;
+            } elseif ($explicitCardOnDelivery && $deliveryType !== 'pickup') {
+                $actionNote = 'card_on_delivery_unavailable';
+            } elseif (preg_match('/\b(pix)\b/', $norm) || ($awaiting === 'payment_method' && $norm === '1')) {
                 $paymentMethod = 'pix';
                 $paymentMethodChosen = true;
             } elseif (
                 preg_match('/\b(dinheiro|especie|troco)\b/', $norm)
-                || ($awaiting === 'payment_method' && $norm === '4')
+                || ($awaiting === 'payment_method' && $deliveryType !== 'pickup' && $norm === '3')
             ) {
                 $paymentMethod = 'cash';
                 $paymentMethodChosen = true;
                 if (preg_match('/troco\s*(?:para|pra|p\/)?\s*r?\$?\s*(\d+(?:[.,]\d{1,2})?)/i', $text, $changeMatch)) {
                     $cart['change_for'] = (float) str_replace(',', '.', $changeMatch[1]);
                 }
-            } elseif (
-                preg_match('/\b(cartao\s+na\s+entrega|cartao\s+no\s+balcao|maquininha|debito\s+na\s+entrega|credito\s+na\s+entrega|pagar\s+na\s+entrega|pagar\s+na\s+hora|pagamento\s+na\s+hora|pagar\s+no\s+balcao)\b/', $norm)
-                || ($awaiting === 'payment_method' && $norm === '3')
-            ) {
-                $paymentMethod = 'card_on_delivery';
-                $paymentMethodChosen = true;
             } elseif (
                 preg_match('/\b(cartao|credito|debito|link\s+de\s+pagamento)\b/', $norm)
                 || ($awaiting === 'payment_method' && $norm === '2')
@@ -1397,6 +1425,8 @@ class OmnichannelAiService
             $intent = 'item_removed';
         } elseif ($actionNote === 'price_inquiry') {
             $intent = 'price_inquiry';
+        } elseif ($actionNote === 'card_on_delivery_unavailable') {
+            $intent = 'card_on_delivery_unavailable';
         } elseif ($rejectedUnavailableFlavors !== [] && $matchedItems === [] && empty($cart['pending_pizza'])) {
             $intent = 'unavailable_flavor';
         } elseif (! empty($cart['pending_flavor_choice'])) {
@@ -1621,6 +1651,15 @@ class OmnichannelAiService
             return $this->buildPriceInquiryReply($conversation, $userMessage, $catalog);
         }
 
+        if ($intent === 'card_on_delivery_unavailable') {
+            return "Nosso motoboy *não leva maquininha de cartão* na entrega 🛵💳\n\n"
+                ."Para *Entrega*, você pode pagar com:\n"
+                ."*1* — *PIX Online* (envio link + Copia e Cola)\n"
+                ."*2* — *Cartão Online* (link seguro Mercado Pago)\n"
+                ."*3* — *Dinheiro* (informe se precisa de troco)\n\n"
+                .'Se preferir pagar no cartão presencialmente, é só escolher *Retirada no balcão*! Qual opção você prefere?';
+        }
+
         if ($intent === 'need_flavor_choice' && ! empty($cart['pending_flavor_choice'])) {
             return $this->buildFlavorChoiceReply($conversation, $cart, $catalog);
         }
@@ -1633,6 +1672,16 @@ class OmnichannelAiService
         // so the customer explicitly reviews every pizza, flavors, total, modality, and payment.
         if (($cart['awaiting'] ?? null) === 'confirm_order' && ! empty($cart['items'])) {
             return $this->buildGuidedPromptForNextStep($conversation, $catalog, false);
+        }
+
+        // Always render the exact numbered payment menu (no card machine on delivery; pay-on-pickup on counter)
+        if (
+            ($cart['awaiting'] ?? null) === 'payment_method'
+            && ! empty($cart['items'])
+            && ! str_contains($userMessage, '?')
+            && in_array($intent, ['general', 'add_items', 'proceed_checkout'], true)
+        ) {
+            return $this->buildGuidedPromptForNextStep($conversation, $catalog, $intent === 'add_items');
         }
 
         // Optional External LLM Call via Platform Master Key (zero-config) or Tenant BYOK + Monthly Quota
@@ -1739,7 +1788,12 @@ class OmnichannelAiService
         }
 
         if ($intent === 'ask_payment') {
-            return "Aceitamos:\n• *PIX Online* (envio o link e o PIX Copia e Cola na hora)\n• *Cartão Online* (link seguro Mercado Pago)\n• *Cartão na Entrega / Balcão*\n• *Dinheiro* (com troco)\n\n"
+            return "Aceitamos:\n"
+                ."• *PIX Online* (envio o link e o PIX Copia e Cola na hora)\n"
+                ."• *Cartão Online* (link seguro Mercado Pago)\n"
+                ."• *Pagamento na Retirada* (Cartão, PIX ou Dinheiro presencial no balcão)\n"
+                ."• *Dinheiro na Entrega* (com troco)\n\n"
+                ."_(Obs.: nosso motoboy não leva maquininha na entrega — para pagar no cartão na entrega, usamos o *Cartão Online*.)_\n\n"
                 .(! empty($cart['items'])
                     ? $this->buildGuidedPromptForNextStep($conversation, $catalog, false)
                     : 'Qual pizza ou produto você gostaria de pedir hoje?');
@@ -1824,15 +1878,27 @@ class OmnichannelAiService
         }
 
         if ($awaiting === 'payment_method') {
-            return "{$summary}\n\n📍 ".($conversation->delivery_type === 'pickup' ? 'Retirada no Balcão' : $conversation->delivery_address)
-                ."\n\n💳 *Como prefere pagar?*\n*1* — PIX Online (envio link + Copia e Cola)\n*2* — Cartão Online (link Mercado Pago)\n*3* — Cartão na Entrega / Balcão\n*4* — Dinheiro (informe se precisa de troco)";
+            if ($conversation->delivery_type === 'pickup') {
+                return "{$summary}\n\n📍 Retirada no Balcão"
+                    ."\n\n💳 *Como prefere pagar?*\n"
+                    ."*1* — PIX Online (envio link + Copia e Cola)\n"
+                    ."*2* — Cartão Online (link Mercado Pago)\n"
+                    .'*3* — Pagamento na Retirada (Cartão, PIX ou Dinheiro no balcão)';
+            }
+
+            return "{$summary}\n\n📍 {$conversation->delivery_address}"
+                ."\n\n💳 *Como prefere pagar?*\n"
+                ."*1* — PIX Online (envio link + Copia e Cola)\n"
+                ."*2* — Cartão Online (link Mercado Pago)\n"
+                ."*3* — Dinheiro na Entrega (informe se precisa de troco)\n"
+                .'_(Obs.: nosso motoboy não leva maquininha — cartão apenas online ou na retirada presencial.)_';
         }
 
         if ($awaiting === 'customer_name') {
             return "{$summary}\n\n👤 Antes de finalizar, qual é o seu *nome* para eu anotar no pedido?";
         }
 
-        $payLabel = $this->formatPaymentMethodLabel((string) $conversation->payment_method, $cart['change_for'] ?? null);
+        $payLabel = $this->formatPaymentMethodLabel((string) $conversation->payment_method, $cart['change_for'] ?? null, $conversation->delivery_type);
         $addrLabel = $conversation->delivery_type === 'pickup'
             ? 'Retirada no Balcão'
             : ($conversation->delivery_address.($conversation->neighborhood_name ? " ({$conversation->neighborhood_name})" : ''));
@@ -1843,13 +1909,15 @@ class OmnichannelAiService
             .'Está tudo certinho? Responda *SIM* (ou *CONFIRMAR PEDIDO*) para eu lançar seu pedido agora!';
     }
 
-    private function formatPaymentMethodLabel(string $method, mixed $changeFor = null): string
+    private function formatPaymentMethodLabel(string $method, mixed $changeFor = null, ?string $deliveryType = null): string
     {
         return match ($method) {
             'pix' => 'PIX Online',
             'credit_card' => 'Cartão Online (Link Mercado Pago)',
-            'card_on_delivery' => 'Cartão na Entrega / Balcão',
-            'cash' => $changeFor ? 'Dinheiro (troco para R$ '.number_format((float) $changeFor, 2, ',', '.').')' : 'Dinheiro',
+            'pay_on_pickup', 'card_on_delivery' => 'Pagamento na Retirada (Presencial no Balcão)',
+            'cash' => $changeFor
+                ? ($deliveryType === 'pickup' ? 'Dinheiro na Retirada' : 'Dinheiro na Entrega').' (troco para R$ '.number_format((float) $changeFor, 2, ',', '.').')'
+                : ($deliveryType === 'pickup' ? 'Dinheiro na Retirada' : 'Dinheiro na Entrega'),
             default => strtoupper($method),
         };
     }
@@ -2073,11 +2141,13 @@ class OmnichannelAiService
 
         $orderNotesParts = [];
         if ($paymentMethod === 'cash' && ! empty($cart['change_for'])) {
-            $orderNotesParts[] = 'Troco para R$ '.number_format((float) $cart['change_for'], 2, ',', '.');
-        } elseif ($paymentMethod === 'card_on_delivery') {
-            $orderNotesParts[] = 'Pagamento: Cartão na entrega (levar maquininha)';
+            $orderNotesParts[] = ($deliveryType === 'pickup' ? 'Retirada — ' : '').'Troco para R$ '.number_format((float) $cart['change_for'], 2, ',', '.');
+        } elseif ($paymentMethod === 'pay_on_pickup' || ($paymentMethod === 'card_on_delivery' && $deliveryType === 'pickup')) {
+            $orderNotesParts[] = 'Pagamento: Na retirada (presencial no balcão)';
         } elseif ($paymentMethod === 'cash') {
-            $orderNotesParts[] = 'Pagamento: Dinheiro na entrega';
+            $orderNotesParts[] = $deliveryType === 'pickup'
+                ? 'Pagamento: Dinheiro na retirada'
+                : 'Pagamento: Dinheiro na entrega';
         }
         $orderNotes = $orderNotesParts !== [] ? implode(' | ', $orderNotesParts) : null;
 
@@ -2250,7 +2320,7 @@ class OmnichannelAiService
 
         $messages = [];
         $totalFormatted = number_format((float) $order->total_amount, 2, ',', '.');
-        $payLabel = $this->formatPaymentMethodLabel($paymentMethod, $cart['change_for'] ?? null);
+        $payLabel = $this->formatPaymentMethodLabel($paymentMethod, $cart['change_for'] ?? null, $deliveryType);
 
         if ($isOnlinePayment) {
             if ($paymentMethod === 'pix') {
@@ -3382,7 +3452,8 @@ class OmnichannelAiService
                 ."8. Na primeira saudação ou quando o cliente disser 'oi/olá/boa noite' com carrinho vazio, SEMPRE envie o link {$menuUrl} avisando: 'Aqui está nosso Cardápio Digital — você pode pedir sozinho(a) por lá ou montar direto aqui no WhatsApp!'\n"
                 ."9. Adaptações e acréscimos nas observações (ex.: 'filé com palha', 'batata palha por cima', 'sem cebola', 'bem assada'): quando o sabor base existe em 'Sabores de Pizza DISPONÍVEIS' (ex.: *Filé*), NUNCA recuse o pedido! Confirme educadamente que você já anotou o sabor base com o acréscimo/adaptação nas *observações para a cozinha* e siga normalmente.\n"
                 ."10. Vocabulário regional: quando o cliente pedir 'uma meia <sabor>' ou 'mais uma meia <sabor>' como uma segunda pizza (ex.: 'e uma meia chocolate morango'), 'meia' significa tamanho *Broto* (pequena, 6 fatias) — nunca trate como metade da pizza grande.\n"
-                .'11. Seja simpática, natural, humana e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento (PIX online, Cartão online, Cartão na entrega ou Dinheiro). Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
+                ."11. Formas de pagamento aceitas: *PIX Online*, *Cartão Online (link seguro)*, *Dinheiro na entrega (com troco)* e *Pagamento na Retirada (presencial no balcão — cartão, PIX ou dinheiro)*. REGRA CRÍTICA: o motoboy NÃO leva maquininha de cartão na entrega — NUNCA ofereça 'Cartão na entrega'. Se o cliente pedir cartão na entrega, explique educadamente que o motoboy não leva maquininha e ofereça *Cartão Online* ou *Retirada presencial no balcão*.\n"
+                .'12. Seja simpática, natural, humana e curta (máx 4 linhas) para completar tamanho, sabores, entrega/retirada, endereço/bairro e forma de pagamento. Quando o pedido estiver completo, peça para responder SIM ou CONFIRMAR PEDIDO.';
 
             $res = $gateway->simpleChat(
                 systemPrompt: $systemPrompt,
