@@ -844,10 +844,15 @@ export default function Index({
     const handleAdvanceStatus = (order, nextStatus) => {
         if (!nextStatus) return;
 
+        // Pickup / non-delivery orders NEVER pass through "dispatched" (courier delivery)
+        const resolvedNextStatus = (nextStatus === 'dispatched' && order.type !== 'delivery')
+            ? 'delivered'
+            : nextStatus;
+
         // Smart courier dispatch for delivery orders ("tele"):
         // 1 active courier -> assign & notify automatically via WhatsApp
         // 2+ active couriers -> open 1-click quick picker modal
-        if (nextStatus === 'dispatched' && order.type === 'delivery' && couriers.length > 0) {
+        if (resolvedNextStatus === 'dispatched' && order.type === 'delivery' && couriers.length > 0) {
             if (couriers.length === 1) {
                 handleAssignCourier(order.id, couriers[0].id);
                 return;
@@ -856,7 +861,7 @@ export default function Index({
             return;
         }
 
-        router.post(`/orders/${order.id}/status`, { status: nextStatus }, { preserveScroll: true });
+        router.post(`/orders/${order.id}/status`, { status: resolvedNextStatus }, { preserveScroll: true });
     };
 
     const handleRejectOrder = (order) => {
@@ -1170,28 +1175,37 @@ export default function Index({
                                                                     </span>
                                                                 </div>
 
-                                                                {col.nextStatus && (
-                                                                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                                                                        {viewMode !== 'kds' && (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleRejectOrder(order)}
-                                                                                className="h-7 px-2 rounded-md border border-border-subtle text-[10px] font-semibold text-text-muted hover:text-red-500 hover:border-red-500/30 cursor-pointer"
-                                                                            >
-                                                                                Recusar
-                                                                            </button>
-                                                                        )}
-                                                                        {!isAwaitingPayment && (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleAdvanceStatus(order, col.nextStatus)}
-                                                                                className={`h-7 px-2.5 rounded-md text-[10px] font-semibold cursor-pointer ${col.nextBtnClass}`}
-                                                                            >
-                                                                                {col.nextLabel}
-                                                                            </button>
-                                                                        )}
-                                                                    </div>
-                                                                )}
+                                                                {col.nextStatus && (() => {
+                                                                    const cardNextStatus = (col.key === 'ready' && order.type !== 'delivery')
+                                                                        ? 'delivered'
+                                                                        : col.nextStatus;
+                                                                    const cardNextLabel = (col.key === 'ready' && order.type !== 'delivery')
+                                                                        ? 'Confirmar Retirada'
+                                                                        : col.nextLabel;
+
+                                                                    return (
+                                                                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                                                            {viewMode !== 'kds' && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleRejectOrder(order)}
+                                                                                    className="h-7 px-2 rounded-md border border-border-subtle text-[10px] font-semibold text-text-muted hover:text-red-500 hover:border-red-500/30 cursor-pointer"
+                                                                                >
+                                                                                    Recusar
+                                                                                </button>
+                                                                            )}
+                                                                            {!isAwaitingPayment && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleAdvanceStatus(order, cardNextStatus)}
+                                                                                    className={`h-7 px-2.5 rounded-md text-[10px] font-semibold cursor-pointer ${col.nextBtnClass}`}
+                                                                                >
+                                                                                    {cardNextLabel}
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    );
+                                                                })()}
                                                             </div>
                                                         </div>
                                                     );

@@ -645,20 +645,23 @@ async function resolveTargetCandidates(state, phone, explicitJid) {
         }
 
         // 2. Ask WhatsApp USync (returns BOTH canonical jid and lid in Baileys 6.7.24+)
+        // Prefer LID first (eliminates bad-request on first send) and never blind-fallback to an unverified variant
+        let usyncFound = false;
         for (const variant of variants) {
             try {
                 const results = await state.sock.onWhatsApp(`${variant}@s.whatsapp.net`);
                 if (Array.isArray(results) && results[0]?.exists) {
+                    usyncFound = true;
                     const hit = results[0];
-                    if (hit.jid) {
-                        resolvedPhone = extractPhoneFromJid(hit.jid) || resolvedPhone;
-                        pushUnique(hit.jid);
-                    }
                     if (hit.lid) {
                         const normalizedLid = String(hit.lid).includes('@') ? String(hit.lid) : `${hit.lid}@lid`;
                         resolvedLid = resolvedLid || normalizedLid;
                         pushUnique(normalizedLid);
                         recordLidMapping(state, hit.jid || variant, normalizedLid);
+                    }
+                    if (hit.jid) {
+                        resolvedPhone = extractPhoneFromJid(hit.jid) || resolvedPhone;
+                        pushUnique(hit.jid);
                     }
                     break;
                 }
@@ -667,9 +670,9 @@ async function resolveTargetCandidates(state, phone, explicitJid) {
             }
         }
 
-        // 3. Always keep raw variants as final fallbacks
-        for (const variant of variants) {
-            pushUnique(`${variant}@s.whatsapp.net`);
+        // 3. Only keep the exact original number as final fallback if USync could not verify
+        if (!usyncFound) {
+            pushUnique(`${digits}@s.whatsapp.net`);
         }
     }
 

@@ -192,6 +192,7 @@ class PosController extends Controller
                 'discount_cents' => 'nullable|integer|min:0',
                 'discount_supervisor_pin' => 'nullable|string|size:4|regex:/^\d{4}$/',
                 'print_receipt' => 'nullable|boolean',
+                'notify_whatsapp' => 'nullable|boolean',
             ]);
         } catch (ValidationException $e) {
             Log::error('Validation Failed in POS Checkout:', $e->errors());

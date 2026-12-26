@@ -93,6 +93,8 @@ class CreateCounterOrderAction
                     $customerId = $customer->id;
                 }
 
+                $notifyWhatsappOptIn = ! empty($validated['notify_whatsapp']) && $storedPhone !== null;
+
                 $order = Order::create([
                     'status' => 'pending',
                     'type' => 'pickup',
@@ -104,6 +106,7 @@ class CreateCounterOrderAction
                     'customer_name' => $customerName,
                     'customer_phone' => $storedPhone,
                     'customer_id' => $customerId,
+                    'notes' => $notifyWhatsappOptIn ? 'Avisar no WhatsApp' : null,
                     'paid_at' => $payNow ? now() : null,
                     'cash_register_id' => $activeRegister->id,
                     'user_id' => $actor->id,

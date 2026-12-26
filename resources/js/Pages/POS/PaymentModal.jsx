@@ -46,6 +46,7 @@ export default function PaymentModal({ isOpen, onClose, onConfirm, total }) {
     const [selectedMethod, setSelectedMethod] = useState(null);
     const [inputValue, setInputValue] = useState('');
     const [printReceipt, setPrintReceipt] = useState(false);
+    const [notifyWhatsapp, setNotifyWhatsapp] = useState(false);
     const [discountUnlocked, setDiscountUnlocked] = useState(false);
     const [discountMode, setDiscountMode] = useState('absolute');
     const [discountValue, setDiscountValue] = useState('');
@@ -132,6 +133,7 @@ export default function PaymentModal({ isOpen, onClose, onConfirm, total }) {
             setCustomerName('');
             setCustomerPhone('');
             setPrintReceipt(false);
+            setNotifyWhatsapp(false);
             setDiscountUnlocked(false);
             setDiscountMode('absolute');
             setDiscountValue('');
@@ -481,11 +483,13 @@ export default function PaymentModal({ isOpen, onClose, onConfirm, total }) {
         }));
         const phone = rawDigits.length >= 10 ? rawDigits : null;
         const discountCents = Math.round(discountAmount * 100);
+        const shouldNotifyWhatsapp = Boolean(notifyWhatsapp && phone);
 
-        if (discountCents > 0 || printReceipt) {
+        if (discountCents > 0 || printReceipt || shouldNotifyWhatsapp) {
             onConfirm(formattedPayments, customerName.trim(), phone, {
                 ...(discountCents > 0 ? { discount_cents: discountCents } : {}),
                 ...(printReceipt ? { print_receipt: true } : {}),
+                ...(shouldNotifyWhatsapp ? { notify_whatsapp: true } : {}),
             });
             return;
         }
@@ -709,6 +713,26 @@ export default function PaymentModal({ isOpen, onClose, onConfirm, total }) {
                                             )}
                                         </div>
                                     </div>
+
+                                    {customerPhone.replace(/\D/g, '').length >= 10 && (
+                                        <label className="mt-2.5 flex items-start gap-2.5 p-2.5 rounded-xl border border-border-subtle bg-background-dark/60 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={notifyWhatsapp}
+                                                onChange={(e) => setNotifyWhatsapp(e.target.checked)}
+                                                className="mt-0.5 rounded border-border-subtle text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                            />
+                                            <span className="text-xs text-text-muted leading-snug">
+                                                <strong className="text-white">Avisar cliente no WhatsApp quando ficar pronto</strong>{' '}
+                                                <span className="font-mono text-emerald-500 font-semibold">({formatPhone(customerPhone)})</span>
+                                                {isReturning && (
+                                                    <span className="block text-[11px] text-amber-500 mt-0.5">
+                                                        Confirme se o telefone acima é realmente deste cliente antes de marcar.
+                                                    </span>
+                                                )}
+                                            </span>
+                                        </label>
+                                    )}
                                 </div>
 
                                 {/* Quick Payment Buttons */}

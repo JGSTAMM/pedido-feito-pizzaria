@@ -377,7 +377,7 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertStringContainsString('atendente humano', (string) $res['bot_message']->content);
     }
 
-    public function test_full_cycle_whatsapp_notifications_include_tracking_link_and_log_to_maya_history(): void
+    public function test_lean_whatsapp_notifications_send_only_confirmation_and_ready_dedup_lid_and_skip_pos_without_optin(): void
     {
         $sentPayloads = [];
         Http::fake([
@@ -394,7 +394,18 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
             },
         ]);
 
-        // Cash online order triggers notifyOrderReceived immediately
+        // Pre-existing inbound @lid conversation for Mauricio (before his real phone was known)
+        $existingLidConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Mauricio',
+            'customer_phone' => '99887766554433',
+            'external_recipient_id' => '99887766554433@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now()->subMinutes(5),
+        ]);
+
+        // 1. Cash online delivery order triggers notifyOrderReceived immediately
         $checkoutRes = app(ProcessOnlineCheckoutAction::class)->execute([
             'customer_name' => 'Mauricio Online',
             'customer_phone' => '51985461801',
@@ -421,21 +432,88 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $notifier->notifyStatusChange($order, Order::STATUS_DISPATCHED);
         $notifier->notifyStatusChange($order, Order::STATUS_DELIVERED);
 
-        // 5 stages dispatched: received, preparing, ready (delivery), dispatched, delivered
-        $this->assertCount(5, $sentPayloads);
+        // Lean cadence: ONLY 2 customer messages sent (received + ready awaiting courier) — zero spam on preparing/dispatched/delivered!
+        $this->assertCount(2, $sentPayloads);
         $this->assertStringContainsString('/sresralucchese/pagar/'.$order->id, (string) ($sentPayloads[0]['messages'][0] ?? ''));
-        $this->assertStringContainsString('em preparo', mb_strtolower((string) ($sentPayloads[1]['messages'][0] ?? '')));
-        $this->assertStringContainsString('pronto', mb_strtolower((string) ($sentPayloads[2]['messages'][0] ?? '')));
-        $this->assertStringContainsString('saiu para entrega', mb_strtolower((string) ($sentPayloads[3]['messages'][0] ?? '')));
-        $this->assertStringContainsString('entregue', mb_strtolower((string) ($sentPayloads[4]['messages'][0] ?? '')));
+        $this->assertStringContainsString('aguardando o motoboy', mb_strtolower((string) ($sentPayloads[1]['messages'][0] ?? '')));
 
-        // Subsequent sends reuse resolved @lid!
+        // Must reuse the existing @lid conversation (zero duplicate AiConversation!) and upgrade its phone
+        $this->assertEquals(1, AiConversation::where('external_recipient_id', '99887766554433@lid')->count());
+        $existingLidConv->refresh();
+        $this->assertEquals($order->id, $existingLidConv->last_order_id);
+        $this->assertEquals('5551985461801', $existingLidConv->customer_phone);
         $this->assertEquals('99887766554433@lid', $sentPayloads[1]['jid'] ?? null);
+        $this->assertEquals(2, AiMessage::where('ai_conversation_id', $existingLidConv->id)->count());
 
-        // Every stage logged into Maya's AiConversation history
-        $conv = AiConversation::where('last_order_id', $order->id)->first();
-        $this->assertNotNull($conv);
-        $this->assertEquals(5, AiMessage::where('ai_conversation_id', $conv->id)->count());
+        // 2. Pickup online order (Marco Antônio case): ready sends counter-pickup message, dispatched sends NOTHING!
+        $pickupOrder = new Order;
+        $pickupOrder->forceFill([
+            'status' => Order::STATUS_READY,
+            'type' => 'pickup',
+            'source_channel' => 'digital_menu',
+            'customer_name' => 'Marco Antônio',
+            'customer_phone' => '51994122060',
+            'total_amount' => 125.00,
+            'short_code' => 'UHUJO',
+        ])->save();
+
+        $beforePickup = count($sentPayloads);
+        $notifier->notifyStatusChange($pickupOrder, Order::STATUS_READY);
+        $notifier->notifyStatusChange($pickupOrder, Order::STATUS_DISPATCHED);
+        $notifier->notifyStatusChange($pickupOrder, Order::STATUS_DELIVERED);
+
+        $this->assertCount($beforePickup + 1, $sentPayloads);
+        $this->assertStringContainsString('pronto para retirada no balcão', mb_strtolower((string) ($sentPayloads[$beforePickup]['messages'][0] ?? '')));
+
+        // 3. POS manual order WITHOUT opt-in (Jorge #YYZMO case) MUST NOT send WhatsApp to old homonym phone!
+        $posNoOptIn = new Order;
+        $posNoOptIn->forceFill([
+            'status' => Order::STATUS_READY,
+            'type' => 'pickup',
+            'source_channel' => 'pos',
+            'customer_name' => 'jorge',
+            'customer_phone' => '51992987225',
+            'total_amount' => 65.00,
+            'short_code' => 'YYZMO',
+            'notes' => null,
+        ])->save();
+
+        $beforePos = count($sentPayloads);
+        $notifier->notifyStatusChange($posNoOptIn, Order::STATUS_READY);
+        $this->assertCount($beforePos, $sentPayloads);
+
+        // 4. POS manual order WITH explicit opt-in DOES send ready message!
+        $posOptIn = new Order;
+        $posOptIn->forceFill([
+            'status' => Order::STATUS_READY,
+            'type' => 'pickup',
+            'source_channel' => 'pos',
+            'customer_name' => 'Cliente Balcão Confirmado',
+            'customer_phone' => '51991112222',
+            'total_amount' => 65.00,
+            'short_code' => 'POS99',
+            'notes' => 'Avisar no WhatsApp',
+        ])->save();
+
+        $notifier->notifyStatusChange($posOptIn, Order::STATUS_READY);
+        $this->assertCount($beforePos + 1, $sentPayloads);
+        $this->assertStringContainsString('pronto para retirada no balcão', mb_strtolower((string) ($sentPayloads[$beforePos]['messages'][0] ?? '')));
+
+        // 5. Fran's "Vamos cancelar" actually clears draft_cart
+        $franConv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Fran',
+            'customer_phone' => '72735422177501',
+            'external_recipient_id' => '72735422177501@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'draft_cart' => ['items' => [['name' => 'Pizza Grande (Calabresa)', 'quantity' => 1, 'subtotal' => 85]]],
+            'last_message_at' => now(),
+        ]);
+        app(OmnichannelAiService::class)->processIncomingMessage($franConv, 'Vamos cancelar');
+        $franConv->refresh();
+        $this->assertEmpty($franConv->draft_cart['items']);
+        $this->assertNotEmpty($franConv->draft_cart['cart_cancelled_at'] ?? null);
     }
 
     public function test_chat_recovery_skips_empty_and_cancelled_chats_and_sends_explicit_lid_for_real_carts(): void

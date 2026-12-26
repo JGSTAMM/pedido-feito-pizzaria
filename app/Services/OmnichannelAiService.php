@@ -836,7 +836,7 @@ class OmnichannelAiService
 
         // 1. Clear ENTIRE cart / cancel everything commands (e.g. "cancela tudo", "esquece", "limpar carrinho")
         $isFullCancel = (bool) preg_match(
-            '/\b(limpar carrinho|cancelar pedido|cancela o pedido|cancela pedido|cancelar tudo|cancela tudo|esquece|esqueca|deixa quieto|desisto|nao quero mais|zerar|recomecar|comecar de novo|pedido diferente|novo pedido|nao quero o pedido antigo|esqueca o pedido|esquecer pedido|trocar o pedido|trocar pedido|mudar o pedido|apaga tudo|apagar tudo)\b/',
+            '/\b(limpar carrinho|cancelar pedido|cancela o pedido|cancela pedido|cancelar tudo|cancela tudo|vamos cancelar|quero cancelar|pode cancelar|esquece|esqueca|deixa quieto|desisto|nao quero mais|zerar|recomecar|comecar de novo|pedido diferente|novo pedido|nao quero o pedido antigo|esqueca o pedido|esquecer pedido|trocar o pedido|trocar pedido|mudar o pedido|apaga tudo|apagar tudo)\b/',
             $norm
         );
 

@@ -323,6 +323,9 @@ export default function Index({ products = [], pizzaFlavors = [], pizzaSizes = [
         if (extraOptions?.print_receipt) {
             payload.print_receipt = true;
         }
+        if (extraOptions?.notify_whatsapp) {
+            payload.notify_whatsapp = true;
+        }
 
         router.post('/pos/order', payload, {
             onSuccess: () => {

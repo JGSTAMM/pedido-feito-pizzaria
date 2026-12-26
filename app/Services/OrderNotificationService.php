@@ -20,7 +20,8 @@ class OrderNotificationService
     ) {}
 
     /**
-     * Generates a 24-hour signed tracking & payment URL that works directly from WhatsApp without 403 session errors.
+     * Generates a 24-hour signed tracking & payment URL pinned to canonical config('app.url')
+     * so webhook requests from subdomains never leak legacy hostnames.
      */
     public function buildTrackingUrl(Order $order): string
     {
@@ -30,10 +31,49 @@ class OrderNotificationService
         }
         $slug = $slug ?: 'sresralucchese';
 
-        return URL::temporarySignedRoute('public.order.pay', now()->addHours(24), [
-            'storeSlug' => $slug,
-            'order' => $order->id,
-        ]);
+        $canonicalRoot = rtrim((string) config('app.url', 'https://www.pedidofeito.tech'), '/');
+        if ($canonicalRoot !== '' && ! app()->runningUnitTests()) {
+            URL::forceRootUrl($canonicalRoot);
+        }
+
+        try {
+            return URL::temporarySignedRoute('public.order.pay', now()->addHours(24), [
+                'storeSlug' => $slug,
+                'order' => $order->id,
+            ]);
+        } finally {
+            if ($canonicalRoot !== '' && ! app()->runningUnitTests()) {
+                URL::forceRootUrl(null);
+            }
+        }
+    }
+
+    /**
+     * Determines whether an order is eligible for automatic customer WhatsApp updates.
+     * - Digital Menu & Omnichannel AI orders: always eligible when customer_phone is present.
+     * - POS manual orders: ONLY eligible when the cashier explicitly opted in ("Avisar no WhatsApp"),
+     *   preventing misrouted messages from homonym autocomplete (e.g. two customers named "Jorge").
+     * - Dine-in / Table QR orders: never eligible.
+     */
+    public function isEligibleForCustomerWhatsApp(Order $order): bool
+    {
+        if (empty($order->customer_phone)) {
+            return false;
+        }
+        if (in_array((string) $order->type, ['salon', 'dine_in'], true)) {
+            return false;
+        }
+
+        $source = strtolower(trim((string) ($order->source_channel ?? '')));
+        if (in_array($source, ['salon', 'table_qr'], true)) {
+            return false;
+        }
+
+        if ($source === 'pos') {
+            return str_contains(mb_strtolower((string) ($order->notes ?? '')), 'avisar no whatsapp');
+        }
+
+        return true;
     }
 
     public static function formatStatusLabel(string $status, string $type = 'delivery'): string
@@ -44,7 +84,7 @@ class OrderNotificationService
             Order::STATUS_ACCEPTED => 'Confirmado pela cozinha',
             Order::STATUS_PREPARING => 'Em preparo no forno',
             Order::STATUS_READY => $type === 'pickup' ? 'Pronto para retirada no balcão' : 'Pronto — aguardando entregador',
-            Order::STATUS_DISPATCHED => 'Saiu para entrega',
+            Order::STATUS_DISPATCHED => $type === 'pickup' ? 'Pronto para retirada no balcão' : 'Saiu para entrega',
             Order::STATUS_DELIVERED, Order::STATUS_COMPLETED => $type === 'pickup' ? 'Retirado / Finalizado' : 'Entregue',
             Order::STATUS_CANCELLED => 'Cancelado',
             Order::STATUS_REJECTED => 'Recusado',
@@ -58,10 +98,7 @@ class OrderNotificationService
     public function notifyOrderReceived(Order $order): void
     {
         $settings = StoreSetting::current();
-        if (! ($settings->whatsapp_order_updates_enabled ?? true) || empty($order->customer_phone)) {
-            return;
-        }
-        if (in_array((string) $order->type, ['salon', 'dine_in'], true)) {
+        if (! ($settings->whatsapp_order_updates_enabled ?? true) || ! $this->isEligibleForCustomerWhatsApp($order)) {
             return;
         }
         if (! Cache::add("order_wa_notify:{$order->id}:received", true, now()->addHours(12))) {
@@ -79,8 +116,8 @@ class OrderNotificationService
         $message = "✅ *Pedido #{$shortCode} recebido, {$order->customer_name}!*\n\n"
             ."Seu pedido já entrou na cozinha da *{$storeName}* ({$modality} • *R$ {$totalFormatted}*):\n"
             .($itemsSummary !== '' ? "{$itemsSummary}\n\n" : "\n")
-            ."📲 *Acompanhe cada etapa ao vivo:*\n{$trackingUrl}\n\n"
-            .'Vou te avisando por aqui assim que for para o forno e sair! 🍕';
+            ."📲 *Acompanhe as etapas ao vivo:*\n{$trackingUrl}\n\n"
+            .'Assim que ficar pronto eu te aviso por aqui! 🍕';
 
         $this->sendAndLogCustomerUpdate(
             order: $order,
@@ -95,7 +132,7 @@ class OrderNotificationService
     public function notifyPaymentApproved(Order $order): void
     {
         $settings = StoreSetting::current();
-        if (! ($settings->whatsapp_order_updates_enabled ?? true) || empty($order->customer_phone)) {
+        if (! ($settings->whatsapp_order_updates_enabled ?? true) || ! $this->isEligibleForCustomerWhatsApp($order)) {
             return;
         }
         if (! Cache::add("order_wa_notify:{$order->id}:paid_online", true, now()->addHours(12))) {
@@ -112,8 +149,8 @@ class OrderNotificationService
         $message = "✅ *Pagamento confirmado, {$order->customer_name}!*\n\n"
             ."Recebemos seu pagamento de *R$ {$totalFormatted}* para o pedido *#{$shortCode}* e ele já entrou na fila da cozinha da *{$storeName}*!\n"
             .($itemsSummary !== '' ? "\n{$itemsSummary}\n" : '')
-            ."\n📲 *Acompanhe cada etapa ao vivo:*\n{$trackingUrl}\n\n"
-            .'Vou te avisando por aqui assim que for para o forno e ficar pronto! 🍕';
+            ."\n📲 *Acompanhe as etapas ao vivo:*\n{$trackingUrl}\n\n"
+            .'Assim que ficar pronto eu te aviso por aqui! 🍕';
 
         $this->sendAndLogCustomerUpdate(
             order: $order,
@@ -128,7 +165,7 @@ class OrderNotificationService
     public function notifyOrderCancelledAndRefunded(Order $order, string $reason, bool $refundedOnline): void
     {
         $settings = StoreSetting::current();
-        if (! ($settings->whatsapp_order_updates_enabled ?? true) || empty($order->customer_phone)) {
+        if (! ($settings->whatsapp_order_updates_enabled ?? true) || ! $this->isEligibleForCustomerWhatsApp($order)) {
             return;
         }
 
@@ -159,7 +196,10 @@ class OrderNotificationService
     }
 
     /**
-     * Sends automatic WhatsApp updates on order status transitions (to customer and, on dispatch, to courier).
+     * Sends automatic WhatsApp updates on order status transitions:
+     * - Customer receives ONLY the single "ready" alert (pickup ready at counter OR delivery ready awaiting courier),
+     *   avoiding message spam while the live tracking URL stays updated in real time.
+     * - Courier still receives full dispatch instructions when status becomes "dispatched".
      *
      * @return array<string, mixed>|null Courier WhatsApp dispatch result when dispatched to a courier.
      */
@@ -168,33 +208,25 @@ class OrderNotificationService
         $settings = StoreSetting::current();
         $storeName = $settings?->store_name ?: 'Pedido Feito';
         $shortCode = $order->short_code ?: strtoupper(substr((string) $order->id, 0, 5));
-        $isDineIn = in_array((string) $order->type, ['salon', 'dine_in'], true);
 
-        if (($settings?->whatsapp_order_updates_enabled ?? true) && ! empty($order->customer_phone) && ! $isDineIn) {
-            $trackingUrl = $this->buildTrackingUrl($order);
-            $normalizedStage = $newStatus === Order::STATUS_COMPLETED ? Order::STATUS_DELIVERED : $newStatus;
+        if (($settings?->whatsapp_order_updates_enabled ?? true) && $this->isEligibleForCustomerWhatsApp($order)) {
+            $customerMsg = null;
+            $trackingUrl = null;
 
-            $customerMsg = match ($normalizedStage) {
-                Order::STATUS_PREPARING => "👨‍🍳 Olá {$order->customer_name}! Seu pedido *#{$shortCode}* entrou *em preparo no forno* na *{$storeName}*! 🔥\n\n📲 Acompanhe ao vivo:\n{$trackingUrl}",
-                Order::STATUS_READY => $order->type === 'pickup'
+            if ($newStatus === Order::STATUS_READY) {
+                $trackingUrl = $this->buildTrackingUrl($order);
+                $customerMsg = $order->type === 'pickup'
                     ? "✅ Olá {$order->customer_name}! Seu pedido *#{$shortCode}* já está *pronto para retirada no balcão* da *{$storeName}*! 🍕\n\n📲 Detalhes do pedido:\n{$trackingUrl}"
-                    : "📦 Olá {$order->customer_name}! Seu pedido *#{$shortCode}* ficou *pronto* na cozinha da *{$storeName}* e já estamos preparando a saída com o entregador! 🍕\n\n📲 Acompanhe ao vivo:\n{$trackingUrl}",
-                Order::STATUS_DISPATCHED => "🛵 Olá {$order->customer_name}! Seu pedido *#{$shortCode}* *saiu para entrega*"
-                    .($courier ? " com *{$courier->name}*" : '')
-                    ."! Em breve chegará até você.\n\n📲 Acompanhe ao vivo:\n{$trackingUrl}",
-                Order::STATUS_DELIVERED => $order->type === 'pickup'
-                    ? "🎉 Pedido *#{$shortCode}* retirado! Obrigado por escolher a *{$storeName}*, {$order->customer_name}. Bom apetite! 🍕💜"
-                    : "🎉 Pedido *#{$shortCode}* entregue! Obrigado por escolher a *{$storeName}*, {$order->customer_name}. Bom apetite! 🍕💜",
-                default => null,
-            };
+                    : "🍕 Olá {$order->customer_name}! Seu pedido *#{$shortCode}* ficou *pronto* na *{$storeName}* e já está aguardando o motoboy para sair até você! 🛵\n\n📲 Acompanhe ao vivo:\n{$trackingUrl}";
+            }
 
-            if ($customerMsg !== null && Cache::add("order_wa_notify:{$order->id}:{$normalizedStage}", true, now()->addHours(12))) {
+            if ($customerMsg !== null && Cache::add("order_wa_notify:{$order->id}:ready", true, now()->addHours(12))) {
                 $this->sendAndLogCustomerUpdate(
                     order: $order,
                     settings: $settings,
                     message: $customerMsg,
-                    idempotencyKey: "order_{$order->id}_{$normalizedStage}",
-                    intentTag: "order_status_{$normalizedStage}",
+                    idempotencyKey: "order_{$order->id}_ready",
+                    intentTag: 'order_status_ready',
                     trackingUrl: $trackingUrl
                 );
             }
@@ -297,7 +329,7 @@ class OrderNotificationService
         ?string $trackingUrl
     ): void {
         try {
-            $conversation = $this->findOrCreateConversationForOrder($order);
+            $conversation = $this->findExistingConversationForOrder($order);
             $explicitJid = ($conversation && ! empty($conversation->external_recipient_id) && str_contains((string) $conversation->external_recipient_id, '@'))
                 ? (string) $conversation->external_recipient_id
                 : null;
@@ -310,17 +342,52 @@ class OrderNotificationService
                 $explicitJid
             );
 
+            $resolvedLid = trim((string) ($delivery['lid'] ?? ''));
+            $resolvedJid = trim((string) ($delivery['jid'] ?? ''));
+            $effectiveJid = ($resolvedLid !== '' && str_contains($resolvedLid, '@'))
+                ? $resolvedLid
+                : (($resolvedJid !== '' && str_contains($resolvedJid, '@')) ? $resolvedJid : null);
+
+            // Deduplicate by resolved @lid before creating a new conversation (avoids splitting inbound @lid chats)
+            if (! $conversation && $effectiveJid !== null) {
+                $conversation = AiConversation::where('channel', 'whatsapp')
+                    ->where('external_recipient_id', $effectiveJid)
+                    ->latest('last_message_at')
+                    ->first();
+            }
+
+            if (! $conversation) {
+                $normalizedPhone = $this->dispatchService->normalizePhone((string) $order->customer_phone);
+                if ($normalizedPhone !== '') {
+                    $conversation = AiConversation::create([
+                        'channel' => 'whatsapp',
+                        'customer_id' => $order->customer_id,
+                        'customer_name' => $order->customer_name ?: 'Cliente WhatsApp',
+                        'customer_phone' => $normalizedPhone,
+                        'external_recipient_id' => $effectiveJid,
+                        'status' => 'order_closed',
+                        'ai_enabled' => true,
+                        'last_order_id' => $order->id,
+                        'last_message_at' => now(),
+                    ]);
+                }
+            }
+
             if ($conversation) {
+                $normalizedPhone = $this->dispatchService->normalizePhone((string) $order->customer_phone);
                 $updates = [
                     'last_order_id' => $order->id,
                     'last_message_at' => now(),
                 ];
-                $resolvedLid = trim((string) ($delivery['lid'] ?? ''));
-                $resolvedJid = trim((string) ($delivery['jid'] ?? ''));
-                if ($resolvedLid !== '' && str_contains($resolvedLid, '@')) {
-                    $updates['external_recipient_id'] = $resolvedLid;
-                } elseif (empty($conversation->external_recipient_id) && $resolvedJid !== '' && str_contains($resolvedJid, '@')) {
-                    $updates['external_recipient_id'] = $resolvedJid;
+                if (! empty($order->customer_id) && empty($conversation->customer_id)) {
+                    $updates['customer_id'] = $order->customer_id;
+                }
+                if ($effectiveJid !== null && ($resolvedLid !== '' || empty($conversation->external_recipient_id))) {
+                    $updates['external_recipient_id'] = $effectiveJid;
+                }
+                $existingDigits = preg_replace('/\D+/', '', (string) $conversation->customer_phone);
+                if ($normalizedPhone !== '' && strlen($normalizedPhone) <= 13 && (strlen($existingDigits) >= 14 || $existingDigits === '')) {
+                    $updates['customer_phone'] = $normalizedPhone;
                 }
                 $conversation->update($updates);
 
@@ -343,7 +410,7 @@ class OrderNotificationService
         }
     }
 
-    private function findOrCreateConversationForOrder(Order $order): ?AiConversation
+    private function findExistingConversationForOrder(Order $order): ?AiConversation
     {
         $normalizedPhone = $this->dispatchService->normalizePhone((string) $order->customer_phone);
         if ($normalizedPhone === '') {
@@ -362,7 +429,7 @@ class OrderNotificationService
                 : null,
         ])));
 
-        $conversation = AiConversation::where('channel', 'whatsapp')
+        return AiConversation::where('channel', 'whatsapp')
             ->where(function ($q) use ($order, $phoneVariants) {
                 $q->where('last_order_id', $order->id)
                     ->orWhereIn('customer_phone', $phoneVariants);
@@ -372,20 +439,5 @@ class OrderNotificationService
             })
             ->latest('last_message_at')
             ->first();
-
-        if ($conversation) {
-            return $conversation;
-        }
-
-        return AiConversation::create([
-            'channel' => 'whatsapp',
-            'customer_id' => $order->customer_id,
-            'customer_name' => $order->customer_name ?: 'Cliente WhatsApp',
-            'customer_phone' => $normalizedPhone,
-            'status' => 'order_closed',
-            'ai_enabled' => true,
-            'last_order_id' => $order->id,
-            'last_message_at' => now(),
-        ]);
     }
 }
