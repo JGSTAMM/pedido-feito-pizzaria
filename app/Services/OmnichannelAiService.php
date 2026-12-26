@@ -1385,10 +1385,7 @@ class OmnichannelAiService
         $cart['last_unavailable_flavors'] = $rejectedUnavailableFlavors;
 
         $intent = 'general';
-        $canConfirmOnShortYes = ! empty($cart['items']) && (
-            $awaiting === 'confirm_order'
-            || ($conversation->delivery_type && $conversation->payment_method)
-        );
+        $canConfirmOnShortYes = ! empty($cart['items']) && $awaiting === 'confirm_order';
         if (
             preg_match('/\b(confirmar|confirmo|fechar pedido|pode fechar|pode mandar|fechado|confirmado|enviar para a cozinha)\b/', $norm)
             || ($canConfirmOnShortYes && $isShortYes)
@@ -1557,13 +1554,16 @@ class OmnichannelAiService
     private function hasMissingOrderFields(AiConversation $conversation): bool
     {
         $cart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
-        if (! empty($cart['pending_pizza'])) {
+        if (! empty($cart['pending_flavor_choice']) || ! empty($cart['pending_pizza']) || ! empty($cart['pending_pizzas'])) {
+            return true;
+        }
+        if (! ($cart['delivery_type_chosen'] ?? false)) {
             return true;
         }
         if (($conversation->delivery_type ?: 'delivery') === 'delivery' && empty($conversation->delivery_address)) {
             return true;
         }
-        if (! ($cart['payment_method_chosen'] ?? false) && empty($conversation->payment_method)) {
+        if (! ($cart['payment_method_chosen'] ?? false)) {
             return true;
         }
         if ($this->isSuspiciousCustomerName($conversation->customer_name)) {
@@ -1627,6 +1627,12 @@ class OmnichannelAiService
 
         if (($parseResult['action_note'] ?? null) === 'flavor_choice_resolved' && ! empty($cart['items'])) {
             return $this->buildGuidedPromptForNextStep($conversation, $catalog, true);
+        }
+
+        // Always render the exact deterministic Order Confirmation Card before final confirmation
+        // so the customer explicitly reviews every pizza, flavors, total, modality, and payment.
+        if (($cart['awaiting'] ?? null) === 'confirm_order' && ! empty($cart['items'])) {
+            return $this->buildGuidedPromptForNextStep($conversation, $catalog, false);
         }
 
         // Optional External LLM Call via Platform Master Key (zero-config) or Tenant BYOK + Monthly Quota
@@ -1794,13 +1800,17 @@ class OmnichannelAiService
             : max(0.0, (float) ($cart['subtotal'] ?? 0) - (float) ($cart['discount'] ?? 0));
         $totalLabel = $deliveryChosen ? 'Total' : 'Subtotal';
 
-        $header = $itemsJustAdded
-            ? "Perfeito, {$conversation->customer_name}! Anotei no seu pedido da *{$storeName}*:\n\n"
-            : "Resumo atual do seu pedido na *{$storeName}*:\n\n";
+        $awaiting = $cart['awaiting'] ?? null;
+
+        if ($awaiting === 'confirm_order') {
+            $header = "📋 *Confira seu pedido na {$storeName} antes de confirmar:*\n\n";
+        } elseif ($itemsJustAdded) {
+            $header = "Perfeito, {$conversation->customer_name}! Anotei no seu pedido da *{$storeName}*:\n\n";
+        } else {
+            $header = "Resumo atual do seu pedido na *{$storeName}*:\n\n";
+        }
 
         $summary = "{$header}{$lines}{$feeLine}{$discLine}\n*{$totalLabel}: R$ ".number_format($totalValue, 2, ',', '.').'*';
-
-        $awaiting = $cart['awaiting'] ?? null;
 
         if ($awaiting === 'delivery_type') {
             return "{$summary}\n\nSe quiser adicionar bebidas ou outro item é só me dizer!\nPara continuar, será:\n*1* — Entrega 🛵\n*2* — Retirada no balcão 🏪";
@@ -2381,6 +2391,102 @@ class OmnichannelAiService
             .'|\b(?:e|mais)\s+(?:'.$qtyPrefix.')?(?:'.$sizeAlt.')\b(?:\s+\bpizzas?\b)?'
             .')/';
 
+        // 1. Group multi-line messages separated by blank lines or per-line pizza/size starters
+        // (e.g. "Uma filé gorgonzola, camarão 4 queijos, marguerita\n\nMeia chocolate morango"),
+        // while keeping bulleted flavor lines ("• Filé...", "- Camarão") and lines right after a ":" header attached.
+        if ($rawText !== '' && str_contains($rawText, "\n")) {
+            $totalMeiaCount = preg_match_all('/\bmeias?\b/', $workingNorm);
+            $rawLines = preg_split('/\r?\n/', $rawText) ?: [];
+            $groups = [];
+            $currentGroup = [];
+            $currentLastRaw = '';
+            $sawBlankLine = false;
+
+            $nonMeiaSizeTerms = array_values(array_filter($sizeTerms, fn (string $t) => ! in_array($t, ['meia', 'meias'], true)));
+            $nonMeiaSizeAlt = implode('|', array_map(fn (string $t) => preg_quote($t, '/'), $nonMeiaSizeTerms));
+            $strongLineStarter = '/^(?:(?:e|mais)\s+)?(?:(?:[1-9]\s*x?|uma|um|duas|dois|tres)\s+)?(?:pizzas?'.($nonMeiaSizeAlt !== '' ? '|'.$nonMeiaSizeAlt : '').')\b/';
+            $meiaLineStarter = '/^(?:(?:e|mais)\s+)?(?:(?:[1-9]\s*x?|uma|um|duas|dois|tres)\s+)?meias?\b/';
+
+            foreach ($rawLines as $rawLine) {
+                $trimmedRaw = trim($rawLine);
+                if ($trimmedRaw === '') {
+                    $sawBlankLine = true;
+                    continue;
+                }
+
+                $isBullet = (bool) preg_match('/^[•\-\*▪◦–]\s*/u', $trimmedRaw);
+                $lineNorm = WhatsAppCatalogContextBuilder::normalize($trimmedRaw);
+                if ($lineNorm === '') {
+                    continue;
+                }
+
+                $startsStrong = (bool) preg_match($strongLineStarter, $lineNorm);
+                $startsMeia = (bool) preg_match($meiaLineStarter, $lineNorm);
+                $prevEndedWithColon = str_ends_with($currentLastRaw, ':');
+
+                $shouldStartNewGroup = false;
+                if ($currentGroup !== [] && ! $isBullet) {
+                    if ($startsStrong) {
+                        $shouldStartNewGroup = true;
+                    } elseif ($startsMeia && $totalMeiaCount === 1 && ! $prevEndedWithColon) {
+                        $shouldStartNewGroup = true;
+                    } elseif ($sawBlankLine && ! $prevEndedWithColon) {
+                        $shouldStartNewGroup = true;
+                    }
+                }
+
+                if ($shouldStartNewGroup) {
+                    $groups[] = implode(' ', $currentGroup);
+                    $currentGroup = [$lineNorm];
+                } else {
+                    $currentGroup[] = $lineNorm;
+                }
+
+                $currentLastRaw = $trimmedRaw;
+                $sawBlankLine = false;
+            }
+
+            if ($currentGroup !== []) {
+                $groups[] = implode(' ', $currentGroup);
+            }
+
+            if (count($groups) > 1) {
+                $expanded = [];
+                foreach ($groups as $groupNorm) {
+                    foreach ($this->splitInlinePizzaAnchors($groupNorm, $anchorPattern) as $seg) {
+                        $expanded[] = $seg;
+                    }
+                }
+
+                return $expanded !== [] ? $expanded : [$workingNorm];
+            }
+        }
+
+        // 2. Single-line or same-block inline anchors (e.g. "1 pizza grande X e 1 broto Y")
+        $inlineSegments = $this->splitInlinePizzaAnchors($workingNorm, $anchorPattern);
+        if (count($inlineSegments) > 1) {
+            return $inlineSegments;
+        }
+
+        // 3. Fallback: newline-separated bare flavor lists without per-pizza headers (e.g. "Sabores\nCalabresa\nMarguerita\nPalmito")
+        if ($rawText !== '' && str_contains($rawText, "\n") && ! preg_match('/\b(pizza|'.$sizeAlt.')\b/', $workingNorm)) {
+            $rawLines = array_values(array_filter(
+                array_map(fn (string $line) => WhatsAppCatalogContextBuilder::normalize($line), preg_split('/\r?\n/', $rawText) ?: []),
+                fn (string $line) => $line !== '' && ! preg_match('/^(sabores?|pizzas?|pedido|itens?)$/', $line)
+            ));
+            if (count($rawLines) >= 2) {
+                return $rawLines;
+            }
+        }
+
+        return [$workingNorm];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function splitInlinePizzaAnchors(string $workingNorm, string $anchorPattern): array
+    {
         if (preg_match_all($anchorPattern, $workingNorm, $matches, PREG_OFFSET_CAPTURE) && count($matches[0]) > 1) {
             $anchors = $matches[0];
             $segments = [];
@@ -2403,17 +2509,6 @@ class OmnichannelAiService
             }
 
             return $segments !== [] ? $segments : [$workingNorm];
-        }
-
-        // Fallback: newline-separated bare flavor lists without per-pizza headers (e.g. "Sabores\nCalabresa\nMarguerita\nPalmito")
-        if ($rawText !== '' && str_contains($rawText, "\n") && ! preg_match('/\b(pizza|'.$sizeAlt.')\b/', $workingNorm)) {
-            $rawLines = array_values(array_filter(
-                array_map(fn (string $line) => WhatsAppCatalogContextBuilder::normalize($line), preg_split('/\r?\n/', $rawText) ?: []),
-                fn (string $line) => $line !== '' && ! preg_match('/^(sabores?|pizzas?|pedido|itens?)$/', $line)
-            ));
-            if (count($rawLines) >= 2) {
-                return $rawLines;
-            }
         }
 
         return [$workingNorm];

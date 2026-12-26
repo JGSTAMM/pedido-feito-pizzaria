@@ -856,4 +856,112 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertStringContainsString('185,00', (string) $resPreto['bot_message']->content);
         $this->assertStringContainsString('Chocolate Preto com Morango', (string) $resPreto['bot_message']->content);
     }
+
+    public function test_joao_blank_line_salgada_plus_meia_never_collapses_and_requires_confirmation_summary_before_closing(): void
+    {
+        $camarao4 = PizzaFlavor::create([
+            'name' => 'Camarão ao 4 Queijos',
+            'base_price' => 135.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $chocPretoMorango = PizzaFlavor::create([
+            'name' => 'Chocolate Preto com Morango',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        PizzaFlavor::create([
+            'name' => 'Chocolate Branco com Morango',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        // Ensure Grande supports 3 flavors (matches Sr. & Sra. Lucchese production catalog)
+        $this->grande->update(['max_flavors' => 3]);
+
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'João Stamm',
+            'customer_phone' => '86582346399750',
+            'external_recipient_id' => '86582346399750@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'delivery_type' => 'delivery', // DB default that previously triggered premature confirmation!
+            'payment_method' => 'pix',     // DB default that previously triggered premature confirmation!
+            'last_message_at' => now(),
+        ]);
+
+        $service = app(OmnichannelAiService::class);
+
+        // 1. Exact message from João's 18:16 WhatsApp test (no "pizza" and no "grande" on line 1, blank line, "Meia chocolate morango" on line 2)
+        $res1 = $service->processIncomingMessage(
+            $conv,
+            "Uma filé gorgonzola, camarão 4 queijos, marguerita com gorgonzola\n\nMeia chocolate morango"
+        );
+        $conv->refresh();
+
+        $this->assertNull($res1['order_created']);
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEquals('Grande', $conv->draft_cart['items'][0]['size_name']);
+        $this->assertEqualsCanonicalizing(
+            [$this->fileGorgonzola->id, $camarao4->id, $this->marguerita->id],
+            $conv->draft_cart['items'][0]['flavor_ids']
+        );
+        $this->assertEquals(135.0, (float) $conv->draft_cart['items'][0]['subtotal']);
+        $this->assertEquals('Broto', $conv->draft_cart['pending_flavor_choice']['size_name'] ?? null);
+        $this->assertStringContainsString('Filé com Gorgonzola', (string) $res1['bot_message']->content);
+        $this->assertStringContainsString('Camarão ao 4 Queijos', (string) $res1['bot_message']->content);
+        $this->assertStringContainsString('Marguerita', (string) $res1['bot_message']->content);
+
+        // 2. Customer replies "Preto morango" -> cart now has BOTH pizzas (Grande R$ 135 + Broto R$ 50 = R$ 185)
+        $res2 = $service->processIncomingMessage($conv, 'Preto morango');
+        $conv->refresh();
+
+        $this->assertNull($res2['order_created']);
+        $this->assertCount(2, $conv->draft_cart['items']);
+        $this->assertEquals(185.0, (float) $conv->draft_cart['subtotal']);
+        $this->assertEquals('delivery_type', $conv->draft_cart['awaiting']);
+        $this->assertStringContainsString('185,00', (string) $res2['bot_message']->content);
+
+        // 3. Customer replies "Sim" BEFORE choosing delivery/payment -> MUST NOT create an order!
+        $resPrematureYes = $service->processIncomingMessage($conv, 'Sim');
+        $conv->refresh();
+
+        $this->assertNull($resPrematureYes['order_created']);
+        $this->assertEquals('delivery_type', $conv->draft_cart['awaiting']);
+
+        // 4. Customer chooses pickup ("Retirada") and payment ("PIX") -> MUST display deterministic Order Confirmation Card first!
+        $resPickup = $service->processIncomingMessage($conv, 'Retirada');
+        $conv->refresh();
+        $this->assertNull($resPickup['order_created']);
+        $this->assertEquals('payment_method', $conv->draft_cart['awaiting']);
+
+        $resPix = $service->processIncomingMessage($conv, 'PIX');
+        $conv->refresh();
+        $this->assertNull($resPix['order_created']);
+        $this->assertEquals('confirm_order', $conv->draft_cart['awaiting']);
+        $confirmCard = (string) $resPix['bot_message']->content;
+        $this->assertStringContainsString('Confira seu pedido', $confirmCard);
+        $this->assertStringContainsString('Pizza Grande', $confirmCard);
+        $this->assertStringContainsString('Filé com Gorgonzola', $confirmCard);
+        $this->assertStringContainsString('Camarão ao 4 Queijos', $confirmCard);
+        $this->assertStringContainsString('Marguerita', $confirmCard);
+        $this->assertStringContainsString('Pizza Broto (Chocolate Preto com Morango)', $confirmCard);
+        $this->assertStringContainsString('185,00', $confirmCard);
+        $this->assertStringContainsString('SIM', $confirmCard);
+
+        // 5. ONLY after seeing the confirmation card does "Sim" create the real order with BOTH pizzas!
+        $resConfirm = $service->processIncomingMessage($conv, 'Sim');
+        $this->assertNotNull($resConfirm['order_created']);
+        $order = $resConfirm['order_created'];
+        $this->assertEquals(185.0, (float) $order->total_amount);
+        $this->assertCount(2, $order->items);
+        $this->assertTrue($order->items->contains(fn ($i) => $i->pizza_size_id === $this->grande->id && $i->flavors->count() === 3));
+        $this->assertTrue($order->items->contains(fn ($i) => $i->pizza_size_id === $this->broto->id && $i->flavors->pluck('id')->contains($chocPretoMorango->id)));
+    }
 }
