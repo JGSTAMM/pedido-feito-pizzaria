@@ -745,4 +745,79 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertStringContainsString('Quatro Queijos (R$ 90,00)', $capturedSystemPrompt);
         $this->assertStringContainsString('NÃO repita', $capturedSystemPrompt);
     }
+
+    public function test_joao_grande_plus_meia_broto_chocolate_morango_splits_two_pizzas_and_clarifies_preto_vs_branco(): void
+    {
+        $camarao4 = PizzaFlavor::create([
+            'name' => 'Camarão ao 4 Queijos',
+            'base_price' => 135.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $chocPretoMorango = PizzaFlavor::create([
+            'name' => 'Chocolate Preto com Morango',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        PizzaFlavor::create([
+            'name' => 'Chocolate Branco com Morango',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'João Stamm',
+            'customer_phone' => '86582346399748',
+            'external_recipient_id' => '86582346399748@lid',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service = app(OmnichannelAiService::class);
+
+        // 1. Exact message: 1 Grande (Filé com Gorgonzola + Camarão aos 4 Queijos) + 1 meia (Broto) chocolate morango
+        $res1 = $service->processIncomingMessage(
+            $conv,
+            "Quero uma pizza filé gorgonzola e camarão aos 4 queijos\nE uma meia chocolate morango"
+        );
+        $conv->refresh();
+
+        // 1st pizza Grande MUST already be added cleanly
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEquals('Grande', $conv->draft_cart['items'][0]['size_name']);
+        $this->assertEqualsCanonicalizing(
+            [$this->fileGorgonzola->id, $camarao4->id],
+            $conv->draft_cart['items'][0]['flavor_ids']
+        );
+        $this->assertEquals(135.0, (float) $conv->draft_cart['items'][0]['subtotal']);
+
+        // 2nd pizza "uma meia chocolate morango" MUST be queued as Broto asking Preto vs Branco
+        $choice = $conv->draft_cart['pending_flavor_choice'] ?? null;
+        $this->assertNotNull($choice);
+        $this->assertEquals($this->broto->id, $choice['size_id']);
+        $this->assertEquals('Broto', $choice['size_name']);
+        $this->assertCount(2, $choice['options']);
+        $this->assertStringContainsString('Broto', (string) $res1['bot_message']->content);
+        $this->assertStringContainsString('Chocolate Preto com Morango', (string) $res1['bot_message']->content);
+        $this->assertStringContainsString('Chocolate Branco com Morango', (string) $res1['bot_message']->content);
+
+        // 2. Customer replies "preto" -> adds Pizza Broto (Chocolate Preto com Morango) for R$ 50,00 (90/2 + 5)
+        $service->processIncomingMessage($conv, 'preto');
+        $conv->refresh();
+
+        $this->assertCount(2, $conv->draft_cart['items']);
+        $this->assertNull($conv->draft_cart['pending_flavor_choice'] ?? null);
+        $brotoItem = collect($conv->draft_cart['items'])->firstWhere('size_name', 'Broto');
+        $this->assertNotNull($brotoItem);
+        $this->assertSame([$chocPretoMorango->id], $brotoItem['flavor_ids']);
+        $this->assertEquals(50.0, (float) $brotoItem['subtotal']);
+        $this->assertEquals(185.0, (float) $conv->draft_cart['subtotal']);
+    }
 }
