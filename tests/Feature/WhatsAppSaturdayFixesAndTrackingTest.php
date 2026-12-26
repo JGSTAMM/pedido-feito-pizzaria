@@ -819,5 +819,41 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertSame([$chocPretoMorango->id], $brotoItem['flavor_ids']);
         $this->assertEquals(50.0, (float) $brotoItem['subtotal']);
         $this->assertEquals(185.0, (float) $conv->draft_cart['subtotal']);
+
+        // 3. Also test "1 meia pizza chocolate morango" phrasing + "Não pedi Toscana" NEVER adds Toscana!
+        PizzaFlavor::create([
+            'name' => 'Toscana',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $conv2 = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'João Stamm',
+            'customer_phone' => '86582346399749',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service->processIncomingMessage($conv2, "1 pizza grande filé gorgonzola, camarão aos 4 queijos\n\n1 meia pizza chocolate morango");
+        $conv2->refresh();
+        $this->assertEquals('Broto', $conv2->draft_cart['pending_flavor_choice']['size_name'] ?? null);
+
+        // Negation MUST NEVER add Toscana to items or pending_pizzas
+        $service->processIncomingMessage($conv2, 'Não pedi Toscana');
+        $conv2->refresh();
+        $this->assertCount(1, $conv2->draft_cart['items']);
+        $this->assertEmpty($conv2->draft_cart['pending_pizzas']);
+
+        // Replying "Preto" finishes the Broto directly with deterministic R$ 185,00 summary
+        $resPreto = $service->processIncomingMessage($conv2, 'Preto');
+        $conv2->refresh();
+        $this->assertCount(2, $conv2->draft_cart['items']);
+        $this->assertEquals(185.0, (float) $conv2->draft_cart['subtotal']);
+        $this->assertStringContainsString('185,00', (string) $resPreto['bot_message']->content);
+        $this->assertStringContainsString('Chocolate Preto com Morango', (string) $resPreto['bot_message']->content);
     }
 }

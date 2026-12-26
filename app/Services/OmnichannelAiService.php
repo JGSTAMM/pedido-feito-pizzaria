@@ -566,14 +566,15 @@ class OmnichannelAiService
     private function tryRemoveTargetedItemsFromCart(string $norm, array &$cart): bool
     {
         $items = (array) ($cart['items'] ?? []);
-        if ($items === []) {
+        $pendingPizzas = (array) ($cart['pending_pizzas'] ?? []);
+        if ($items === [] && $pendingPizzas === []) {
             return false;
         }
 
         $sizeKeywords = ['broto', 'media', 'grande', 'familia', 'gigante'];
 
         // Case A: "somente a broto" / "apenas a broto" / "só a broto" -> keep ONLY matching size
-        if (preg_match('/\b(?:somente|apenas|so quero|quero so|fica so|deixa so|so)\s+(?:a|o)?\s*(?:pizza\s+)?(broto|media|grande|familia|gigante)\b/', $norm, $keepMatch)) {
+        if ($items !== [] && preg_match('/\b(?:somente|apenas|so quero|quero so|fica so|deixa so|so)\s+(?:a|o)?\s*(?:pizza\s+)?(broto|media|grande|familia|gigante)\b/', $norm, $keepMatch)) {
             $keepSize = $keepMatch[1];
             $kept = array_values(array_filter($items, function (array $item) use ($keepSize): bool {
                 $nameNorm = WhatsAppCatalogContextBuilder::normalize((string) ($item['size_name'] ?? $item['name'] ?? ''));
@@ -590,8 +591,8 @@ class OmnichannelAiService
             }
         }
 
-        // Case B: "cancela a pizza grande" / "não quero a pizza grande" / "tira a grande"
-        if (preg_match('/\b(?:cancela|cancelar|remover|remove|tirar|tira|excluir|exclui|nao quero|nao vou querer)\s+(?:a|o|essa|esse|aquela|aquele)?\s*(?:pizza\s+)?(broto|media|grande|familia|gigante)\b/', $norm, $rmMatch)) {
+        // Case B: "cancela a pizza grande" / "não quero a pizza grande" / "não pedi broto" / "tira a grande"
+        if ($items !== [] && preg_match('/\b(?:cancela|cancelar|remover|remove|tirar|tira|retirar|retira|excluir|exclui|nao quero|nao vou querer|nao pedi|nunca pedi)\s+(?:a|o|essa|esse|aquela|aquele)?\s*(?:pizza\s+)?(broto|media|grande|familia|gigante)\b/', $norm, $rmMatch)) {
             $removeSize = $rmMatch[1];
             $kept = array_values(array_filter($items, function (array $item) use ($removeSize): bool {
                 $nameNorm = WhatsAppCatalogContextBuilder::normalize((string) ($item['size_name'] ?? $item['name'] ?? ''));
@@ -610,19 +611,34 @@ class OmnichannelAiService
             }
         }
 
-        // Case C: Remove by flavor/product name ("tira a coca", "cancela a de calabresa")
-        if (preg_match('/\b(?:cancela|cancelar|remover|remove|tirar|tira|excluir|exclui|nao quero)\s+(?:a|o|essa|esse)?\s*(?:pizza\s+)?(?:de\s+)?([a-z0-9\s]{3,30})$/', $norm, $nameMatch)) {
+        // Case C: Remove by flavor/product name ("tira a coca", "cancela a de calabresa", "não pedi toscana")
+        if (preg_match('/\b(?:cancela|cancelar|remover|remove|tirar|tira|retirar|retira|excluir|exclui|nao quero|nao pedi|nunca pedi)\s+(?:a|o|essa|esse)?\s*(?:pizza\s+)?(?:de\s+)?([a-z0-9\s]{3,30})$/', $norm, $nameMatch)) {
             $target = trim($nameMatch[1]);
             if ($target !== '' && ! in_array($target, $sizeKeywords, true)) {
-                $kept = array_values(array_filter($items, function (array $item) use ($target): bool {
+                $changed = false;
+
+                $keptItems = array_values(array_filter($items, function (array $item) use ($target): bool {
                     $itemNorm = WhatsAppCatalogContextBuilder::normalize((string) ($item['name'] ?? ''));
 
                     return ! str_contains($itemNorm, $target);
                 }));
+                if (count($keptItems) < count($items)) {
+                    $cart['items'] = $keptItems;
+                    $changed = true;
+                }
 
-                if (count($kept) < count($items)) {
-                    $cart['items'] = $kept;
+                $keptPending = array_values(array_filter($pendingPizzas, function (array $p) use ($target): bool {
+                    $namesNorm = WhatsAppCatalogContextBuilder::normalize(implode(' ', (array) ($p['flavor_names'] ?? [])));
 
+                    return ! str_contains($namesNorm, $target);
+                }));
+                if (count($keptPending) < count($pendingPizzas)) {
+                    $cart['pending_pizzas'] = $keptPending;
+                    $cart['pending_pizza'] = $keptPending[0] ?? null;
+                    $changed = true;
+                }
+
+                if ($changed) {
                     return true;
                 }
             }
@@ -868,9 +884,13 @@ class OmnichannelAiService
             $awaiting = null;
             $actionNote = 'cart_cleared';
             $skipItemParsing = true;
-        } elseif (! empty($cart['items']) && $this->tryRemoveTargetedItemsFromCart($norm, $cart)) {
+        } elseif ($this->tryRemoveTargetedItemsFromCart($norm, $cart)) {
             $actionNote = 'item_removed';
             $skipItemParsing = true;
+        } elseif (preg_match('/^\s*(?:nao\s+pedi|nunca\s+pedi|nao\s+quero|nao\s+era|nao\s+foi)\b/', $norm)) {
+            // Customer is correcting/denying an item not even in cart — NEVER parse the denied flavor as a new addition!
+            $skipItemParsing = true;
+            $actionNote = 'negation_correction';
         } elseif (preg_match('/\b(remover|remove|tirar|tira|excluir|exclui|cancela|cancelar)\s+(?:o\s+|a\s+)?(ultimo|item|pizza|bebida)\b/', $norm) && ! empty($cart['items'])) {
             array_pop($cart['items']);
             $actionNote = 'item_removed';
@@ -954,6 +974,7 @@ class OmnichannelAiService
 
                 $cart['pending_flavor_choice'] = null;
                 $awaiting = null;
+                $actionNote = 'flavor_choice_resolved';
                 // Avoid re-matching the same short reply ("preto", "1") as a separate pizza below
                 $skipItemParsing = true;
             }
@@ -1427,6 +1448,7 @@ class OmnichannelAiService
 
         return [
             'intent' => $intent,
+            'action_note' => $actionNote,
             'matched_items' => $matchedItems,
             'unavailable_flavors' => $rejectedUnavailableFlavors,
             'cart' => $cart,
@@ -1601,6 +1623,10 @@ class OmnichannelAiService
 
         if ($intent === 'need_flavor_choice' && ! empty($cart['pending_flavor_choice'])) {
             return $this->buildFlavorChoiceReply($conversation, $cart, $catalog);
+        }
+
+        if (($parseResult['action_note'] ?? null) === 'flavor_choice_resolved' && ! empty($cart['items'])) {
+            return $this->buildGuidedPromptForNextStep($conversation, $catalog, true);
         }
 
         // Optional External LLM Call via Platform Master Key (zero-config) or Tenant BYOK + Monthly Quota
@@ -2349,9 +2375,10 @@ class OmnichannelAiService
 
         $qtyPrefix = '(?:(?:[1-9]\s*x?|\buma\b|\bum\b|\bduas\b|\bdois\b|\btres\b)\s+)';
         $anchorPattern = '/(?:'
-            .'(?:'.$qtyPrefix.')?\bpizzas?\b(?:\s+(?:'.$sizeAlt.')\b)?'
+            .'(?:'.$qtyPrefix.')?(?:'.$sizeAlt.')\s+\bpizzas?\b'
+            .'|(?:'.$qtyPrefix.')?\bpizzas?\b(?:\s+(?:'.$sizeAlt.')\b)?'
             .'|'.$qtyPrefix.'(?:'.$sizeAlt.')\b'
-            .'|\b(?:e|mais)\s+(?:'.$qtyPrefix.')?(?:'.$sizeAlt.')\b'
+            .'|\b(?:e|mais)\s+(?:'.$qtyPrefix.')?(?:'.$sizeAlt.')\b(?:\s+\bpizzas?\b)?'
             .')/';
 
         if (preg_match_all($anchorPattern, $workingNorm, $matches, PREG_OFFSET_CAPTURE) && count($matches[0]) > 1) {
