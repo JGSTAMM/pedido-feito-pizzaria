@@ -1032,4 +1032,102 @@ class WhatsAppSaturdayFixesAndTrackingTest extends TestCase
         $this->assertEquals('pickup', $order->type);
         $this->assertStringContainsString('Na retirada (presencial no balcão)', (string) $order->notes);
     }
+
+    public function test_adriano_comma_and_newline_three_flavors_never_merge_across_comma_or_multiply_into_four_pizzas(): void
+    {
+        $camarao = PizzaFlavor::create([
+            'name' => 'Camarão',
+            'base_price' => 130.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        PizzaFlavor::create([
+            'name' => 'Camarão ao 4 Queijos',
+            'base_price' => 135.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+        $quatroQueijos = PizzaFlavor::create([
+            'name' => 'Quatro Queijos',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $this->grande->update(['max_flavors' => 3]);
+
+        $conv = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Adriano Luis Costa',
+            'customer_phone' => '151440664322256',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+
+        $service = app(OmnichannelAiService::class);
+
+        // 1. Customer says "Grande" first -> size remembered
+        $service->processIncomingMessage($conv, 'Grande');
+        $conv->refresh();
+        $this->assertEquals($this->grande->id, $conv->draft_cart['selected_size_id'] ?? null);
+
+        // 2. Customer sends "Camarão, 4 queijos e filé com gorgonzola" -> comma MUST keep Camarão and Quatro Queijos separate (R$ 130, NOT Camarão ao 4 Queijos R$ 135!)
+        $service->processIncomingMessage($conv, 'Camarão, 4 queijos e filé com gorgonzola');
+        $conv->refresh();
+
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEmpty($conv->draft_cart['pending_pizzas']);
+        $this->assertEquals('Grande', $conv->draft_cart['items'][0]['size_name']);
+        $this->assertEqualsCanonicalizing(
+            [$camarao->id, $quatroQueijos->id, $this->fileGorgonzola->id],
+            $conv->draft_cart['items'][0]['flavor_ids']
+        );
+        $this->assertEquals(130.0, (float) $conv->draft_cart['items'][0]['subtotal']);
+
+        // 3. Even if customer re-sends 3 newline-separated flavors ("Camarão\n4 queijos\nfilé com gorgonzola"),
+        // it MUST remain 1 single pizza (never 3 pending pizzas, never 4 pizzas!)
+        $service->processIncomingMessage($conv, "Camarão\n4 queijos\nfilé com gorgonzola");
+        $conv->refresh();
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEmpty($conv->draft_cart['pending_pizzas']);
+        $this->assertEquals('delivery_type', $conv->draft_cart['awaiting']);
+
+        // 4. Customer replies "2" (Retirada no balcão) -> sets pickup, still ONLY 1 pizza!
+        $res2 = $service->processIncomingMessage($conv, '2');
+        $conv->refresh();
+        $this->assertEquals('pickup', $conv->delivery_type);
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertEquals(130.0, (float) $conv->draft_cart['total']);
+        $this->assertStringContainsString('Pagamento na Retirada', (string) $res2['bot_message']->content);
+
+        // 5. Customer replies "Pagamento na retirada" -> deterministic confirmation card shows ONLY 1 pizza for R$ 130,00!
+        $resPay = $service->processIncomingMessage($conv, 'Pagamento na retirada');
+        $conv->refresh();
+        $card = (string) $resPay['bot_message']->content;
+        $this->assertEquals('confirm_order', $conv->draft_cart['awaiting']);
+        $this->assertCount(1, $conv->draft_cart['items']);
+        $this->assertStringContainsString('130,00', $card);
+        $this->assertStringNotContainsString('480,00', $card);
+        $this->assertStringContainsString('Pagamento na Retirada (Presencial no Balcão)', $card);
+
+        // 6. Also verify standalone "Grande" followed by 1 single flavor uses remembered size immediately
+        $convSingle = AiConversation::create([
+            'channel' => 'whatsapp',
+            'customer_name' => 'Lucas',
+            'customer_phone' => '5551999110099',
+            'status' => 'bot_attending',
+            'ai_enabled' => true,
+            'last_message_at' => now(),
+        ]);
+        $service->processIncomingMessage($convSingle, 'Grande');
+        $service->processIncomingMessage($convSingle->fresh(), 'Calabresa');
+        $convSingle->refresh();
+        $this->assertCount(1, $convSingle->draft_cart['items']);
+        $this->assertEmpty($convSingle->draft_cart['pending_pizzas']);
+        $this->assertEquals('Grande', $convSingle->draft_cart['items'][0]['size_name']);
+    }
 }

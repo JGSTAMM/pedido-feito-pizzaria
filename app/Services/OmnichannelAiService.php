@@ -867,6 +867,7 @@ class OmnichannelAiService
             $cart['pending_pizza'] = null;
             $cart['pending_pizzas'] = [];
             $cart['pending_flavor_choice'] = null;
+            $cart['selected_size_id'] = null;
             $cart['awaiting'] = null;
             $cart['delivery_type_chosen'] = false;
             $cart['payment_method_chosen'] = false;
@@ -1045,22 +1046,29 @@ class OmnichannelAiService
 
         // 3b. Match Pizza Size + Multi-Flavor Pizzas (supports MULTIPLE pizzas per message & newline lists!)
         $matchedBorder = $skipItemParsing ? null : $this->matchBorder($workingNorm, $borders);
-        $pizzaSegments = $skipItemParsing ? [] : $this->splitPizzaSegments($workingNorm, $sizes, $text);
+        $pizzaSegments = $skipItemParsing
+            ? []
+            : $this->splitPizzaSegments($workingNorm, $sizes, $text, empty($cart['items']));
         $anyMatchedFlavors = false;
         $isMultiSegment = count($pizzaSegments) > 1;
+        $rememberedSizeId = ! empty($cart['selected_size_id']) ? (string) $cart['selected_size_id'] : null;
 
-        foreach ($pizzaSegments as $segment) {
-            $segAllFlavors = $this->matchPizzaFlavors($segment, $allFlavorsByLength);
+        foreach ($pizzaSegments as $segEntry) {
+            $segment = is_array($segEntry) ? (string) ($segEntry['norm'] ?? '') : (string) $segEntry;
+            $rawSegment = is_array($segEntry) ? (string) ($segEntry['raw'] ?? $segment) : ($isMultiSegment ? $segment : $text);
+
+            $segAllFlavors = $this->matchPizzaFlavors($segment, $allFlavorsByLength, $rawSegment);
             if ($segAllFlavors->isEmpty()) {
                 // Check if customer wrote an ambiguous compound flavor (e.g. "meia chocolate morango" -> Preto vs Branco, or "strogonoff" -> Carne vs Frango)
                 $ambiguousCandidates = $this->findAmbiguousFlavorCandidates($segment, $flavors);
                 if ($ambiguousCandidates->count() === 1) {
                     $segAllFlavors = $ambiguousCandidates;
                 } elseif ($ambiguousCandidates->count() >= 2) {
-                    $segSize = $this->matchPizzaSize($segment, $sizes, false);
+                    $segSize = $this->matchPizzaSize($segment, $sizes, false)
+                        ?: ($rememberedSizeId ? $sizes->firstWhere('id', $rememberedSizeId) : null);
                     $segBorder = $this->matchBorder($segment, $borders);
                     $segQty = $this->extractQuantity($segment);
-                    $segNotes = $this->extractItemNotes($isMultiSegment ? $segment : $text, [], $segBorder?->name);
+                    $segNotes = $this->extractItemNotes($rawSegment, [], $segBorder?->name);
                     $cart['pending_flavor_choice'] = [
                         'size_id' => $segSize?->id,
                         'size_name' => $segSize?->name,
@@ -1074,6 +1082,8 @@ class OmnichannelAiService
                             'base_price' => (float) $f->base_price,
                         ])->values()->all(),
                     ];
+                    $cart['selected_size_id'] = null;
+                    $rememberedSizeId = null;
                     $anyMatchedFlavors = true;
                     continue;
                 } else {
@@ -1099,13 +1109,20 @@ class OmnichannelAiService
             $segBorder = $this->matchBorder($segment, $borders);
             $segQty = $this->extractQuantity($segment);
             $segNotes = $this->extractItemNotes(
-                $isMultiSegment ? $segment : $text,
+                $rawSegment,
                 $segFlavors->pluck('name')->all(),
                 $segBorder?->name
             );
 
-            // Auto-select size when only 1 size exists OR when customer chose 2+ flavors and ONLY 1 size supports that count
+            // Auto-select size when customer previously chose size ("Grande"), when only 1 size exists,
+            // or when customer chose 2+ flavors and ONLY 1 size supports that count
             $effectiveSize = $segSize;
+            if (! $effectiveSize && $rememberedSizeId !== null) {
+                $candidateSize = $sizes->firstWhere('id', $rememberedSizeId);
+                if ($candidateSize && max(1, (int) $candidateSize->max_flavors) >= $segFlavors->count()) {
+                    $effectiveSize = $candidateSize;
+                }
+            }
             if (! $effectiveSize && $sizes->count() === 1) {
                 $effectiveSize = $sizes->first();
             } elseif (! $effectiveSize && $segFlavors->count() >= 2 && $sizes->isNotEmpty()) {
@@ -1126,6 +1143,8 @@ class OmnichannelAiService
                 );
                 if ($builtPizza) {
                     $matchedItems[] = $builtPizza;
+                    $cart['selected_size_id'] = null;
+                    $rememberedSizeId = null;
                 }
             } elseif ($sizes->isNotEmpty()) {
                 // Queue into pending_pizzas without overwriting earlier pending pizzas!
@@ -1171,6 +1190,21 @@ class OmnichannelAiService
 
         // Sync backwards-compatible pending_pizza pointer
         $cart['pending_pizza'] = ! empty($cart['pending_pizzas']) ? $cart['pending_pizzas'][0] : null;
+
+        // Remember standalone size choice (e.g. customer replied "Grande" before naming flavors on the next message)
+        if (
+            ! $skipItemParsing
+            && ! $anyMatchedFlavors
+            && $matchedItems === []
+            && empty($cart['pending_pizzas'])
+            && empty($cart['pending_flavor_choice'])
+            && $sizes->isNotEmpty()
+        ) {
+            $standaloneSize = $this->matchPizzaSize($workingNorm, $sizes, false);
+            if ($standaloneSize) {
+                $cart['selected_size_id'] = $standaloneSize->id;
+            }
+        }
 
         if (! $skipItemParsing && ! $anyMatchedFlavors && $matchedBorder && ! empty($cart['items'])) {
             // Attach border to the last pizza in cart if customer replies "com borda de catupiry"
@@ -1238,6 +1272,15 @@ class OmnichannelAiService
         if ($matchedItems !== [] || ! empty($cart['pending_pizzas'])) {
             unset($cart['cart_cancelled_at']);
         }
+        $isAdditiveMessage = (bool) preg_match(
+            '/\b(mais\s+uma|mais\s+um|outra|outro|tambem|adiciona|adicionar|acrescenta|acrescentar|inclui|incluir|segunda|terceira|e\s+uma|e\s+mais)\b/',
+            $norm
+        );
+        $isCorrectionMessage = (bool) preg_match(
+            '/\b(certo\s+ficou|ficou\s+[234]\s+sabores|na\s+verdade|sao\s+[234]\s+sabores|corrige|corrigir|errado|nao\s+era|troca|trocar|muda|mudar|alterar|altera)\b/',
+            $norm
+        );
+
         foreach ($matchedItems as $newItem) {
             $foundIdx = null;
             foreach ($cart['items'] as $idx => $existing) {
@@ -1249,9 +1292,25 @@ class OmnichannelAiService
             if ($foundIdx !== null) {
                 $cart['items'][$foundIdx]['quantity'] = $newItem['quantity'];
                 $cart['items'][$foundIdx]['subtotal'] = round((float) $newItem['unit_price'] * (int) $newItem['quantity'], 2);
-            } else {
-                $cart['items'][] = $newItem;
+                continue;
             }
+
+            // If customer is correcting/restating flavors of their existing pizza (same size, overlapping flavor, no "outra/mais uma"),
+            // replace in place instead of creating duplicate pizzas in the cart!
+            if (
+                ! $isAdditiveMessage
+                && count($matchedItems) === 1
+                && ($newItem['type'] ?? '') === 'pizza'
+                && count($cart['items']) === 1
+                && (($cart['items'][0]['type'] ?? '') === 'pizza')
+                && (($cart['items'][0]['pizza_size_id'] ?? null) === ($newItem['pizza_size_id'] ?? null))
+                && ($isCorrectionMessage || $this->hasOverlappingPizzaFlavors($cart['items'][0], $newItem))
+            ) {
+                $cart['items'][0] = $newItem;
+                continue;
+            }
+
+            $cart['items'][] = $newItem;
         }
 
         // 4. Detect Delivery vs Pickup (only when not a full cancel)
@@ -1664,6 +1723,17 @@ class OmnichannelAiService
             return $this->buildFlavorChoiceReply($conversation, $cart, $catalog);
         }
 
+        if ($intent === 'need_pizza_size' && ! empty($cart['pending_pizza'])) {
+            $flavorsLabel = implode(' + ', (array) ($cart['pending_pizza']['flavor_names'] ?? []));
+            $pendingNote = trim((string) ($cart['pending_pizza']['notes'] ?? ''));
+            $notePreview = $pendingNote !== '' ? " _(Obs: {$pendingNote})_" : '';
+            $sizesList = $catalog['sizes']->values()->map(function (PizzaSize $s, int $i) {
+                return '*'.($i + 1)."* — {$s->name} ({$s->slices} fatias, até {$s->max_flavors} sabores)";
+            })->implode("\n");
+
+            return "Anotei o sabor *{$flavorsLabel}*{$notePreview}! 🍕\nQual *tamanho* você prefere?\n\n{$sizesList}\n\nResponda com o número ou o nome do tamanho (ex.: *Grande*).";
+        }
+
         if (($parseResult['action_note'] ?? null) === 'flavor_choice_resolved' && ! empty($cart['items'])) {
             return $this->buildGuidedPromptForNextStep($conversation, $catalog, true);
         }
@@ -1695,17 +1765,6 @@ class OmnichannelAiService
             }
 
             return $externalReply;
-        }
-
-        if ($intent === 'need_pizza_size' && ! empty($cart['pending_pizza'])) {
-            $flavorsLabel = implode(' + ', (array) ($cart['pending_pizza']['flavor_names'] ?? []));
-            $pendingNote = trim((string) ($cart['pending_pizza']['notes'] ?? ''));
-            $notePreview = $pendingNote !== '' ? " _(Obs: {$pendingNote})_" : '';
-            $sizesList = $catalog['sizes']->values()->map(function (PizzaSize $s, int $i) {
-                return '*'.($i + 1)."* — {$s->name} ({$s->slices} fatias, até {$s->max_flavors} sabores)";
-            })->implode("\n");
-
-            return "Anotei o sabor *{$flavorsLabel}*{$notePreview}! 🍕\nQual *tamanho* você prefere?\n\n{$sizesList}\n\nResponda com o número ou o nome do tamanho (ex.: *Grande*).";
         }
 
         if ($intent === 'add_items' || $intent === 'proceed_checkout') {
@@ -2414,11 +2473,13 @@ class OmnichannelAiService
     /**
      * Splits a multi-pizza WhatsApp message into independent per-pizza text segments
      * (e.g. "1 pizza grande - 2 sabores: Filé, Camarão \n 1 pizza broto: Chocolate" -> 2 segments).
+     * Each segment preserves both normalized text and raw punctuation (commas/slashes/newlines)
+     * so compound flavor matching never crosses an explicit comma separator ("Camarão, 4 queijos").
      *
      * @param  Collection<int, PizzaSize>  $sizes
-     * @return array<int, string>
+     * @return array<int, array{norm: string, raw: string}>
      */
-    private function splitPizzaSegments(string $workingNorm, Collection $sizes, string $rawText = ''): array
+    private function splitPizzaSegments(string $workingNorm, Collection $sizes, string $rawText = '', bool $cartIsEmpty = true): array
     {
         $sizeTerms = [
             'extra grande',
@@ -2469,6 +2530,7 @@ class OmnichannelAiService
             $rawLines = preg_split('/\r?\n/', $rawText) ?: [];
             $groups = [];
             $currentGroup = [];
+            $currentGroupRaw = [];
             $currentLastRaw = '';
             $sawBlankLine = false;
 
@@ -2506,10 +2568,15 @@ class OmnichannelAiService
                 }
 
                 if ($shouldStartNewGroup) {
-                    $groups[] = implode(' ', $currentGroup);
+                    $groups[] = [
+                        'norm' => implode(' ', $currentGroup),
+                        'raw' => implode("\n", $currentGroupRaw),
+                    ];
                     $currentGroup = [$lineNorm];
+                    $currentGroupRaw = [$trimmedRaw];
                 } else {
                     $currentGroup[] = $lineNorm;
+                    $currentGroupRaw[] = $trimmedRaw;
                 }
 
                 $currentLastRaw = $trimmedRaw;
@@ -2517,39 +2584,60 @@ class OmnichannelAiService
             }
 
             if ($currentGroup !== []) {
-                $groups[] = implode(' ', $currentGroup);
+                $groups[] = [
+                    'norm' => implode(' ', $currentGroup),
+                    'raw' => implode("\n", $currentGroupRaw),
+                ];
             }
 
             if (count($groups) > 1) {
                 $expanded = [];
-                foreach ($groups as $groupNorm) {
-                    foreach ($this->splitInlinePizzaAnchors($groupNorm, $anchorPattern) as $seg) {
-                        $expanded[] = $seg;
+                foreach ($groups as $group) {
+                    $inlineParts = $this->splitInlinePizzaAnchors($group['norm'], $anchorPattern);
+                    if (count($inlineParts) === 1) {
+                        $expanded[] = $group;
+                    } else {
+                        foreach ($inlineParts as $segNorm) {
+                            $expanded[] = ['norm' => $segNorm, 'raw' => $segNorm];
+                        }
                     }
                 }
 
-                return $expanded !== [] ? $expanded : [$workingNorm];
+                return $expanded !== [] ? $expanded : [['norm' => $workingNorm, 'raw' => $rawText !== '' ? $rawText : $workingNorm]];
             }
         }
 
         // 2. Single-line or same-block inline anchors (e.g. "1 pizza grande X e 1 broto Y")
         $inlineSegments = $this->splitInlinePizzaAnchors($workingNorm, $anchorPattern);
         if (count($inlineSegments) > 1) {
-            return $inlineSegments;
+            return array_map(fn (string $segNorm) => ['norm' => $segNorm, 'raw' => $segNorm], $inlineSegments);
         }
 
-        // 3. Fallback: newline-separated bare flavor lists without per-pizza headers (e.g. "Sabores\nCalabresa\nMarguerita\nPalmito")
-        if ($rawText !== '' && str_contains($rawText, "\n") && ! preg_match('/\b(pizza|'.$sizeAlt.')\b/', $workingNorm)) {
-            $rawLines = array_values(array_filter(
-                array_map(fn (string $line) => WhatsAppCatalogContextBuilder::normalize($line), preg_split('/\r?\n/', $rawText) ?: []),
-                fn (string $line) => $line !== '' && ! preg_match('/^(sabores?|pizzas?|pedido|itens?)$/', $line)
+        // 3. Fallback: explicit standalone list header ("Sabores\nCalabresa\nMarguerita\nPalmito") on empty cart
+        // Bare newline flavor lists WITHOUT a standalone header (e.g. "Camarão\n4 queijos\nfilé com gorgonzola")
+        // represent multiple flavors of ONE single pizza, NOT multiple separate pizzas!
+        if ($cartIsEmpty && $rawText !== '' && str_contains($rawText, "\n") && ! preg_match('/\b(pizza|'.$sizeAlt.')\b/', $workingNorm)) {
+            $nonEmptyRaw = array_values(array_filter(
+                array_map('trim', preg_split('/\r?\n/', $rawText) ?: []),
+                fn (string $l) => $l !== ''
             ));
-            if (count($rawLines) >= 2) {
-                return $rawLines;
+            $firstLineNorm = isset($nonEmptyRaw[0]) ? WhatsAppCatalogContextBuilder::normalize($nonEmptyRaw[0]) : '';
+            if (preg_match('/^(sabores?|pizzas?|itens?)$/', $firstLineNorm)) {
+                $bodyLines = array_slice($nonEmptyRaw, 1);
+                $entries = [];
+                foreach ($bodyLines as $line) {
+                    $ln = WhatsAppCatalogContextBuilder::normalize($line);
+                    if ($ln !== '') {
+                        $entries[] = ['norm' => $ln, 'raw' => $line];
+                    }
+                }
+                if (count($entries) >= 2) {
+                    return $entries;
+                }
             }
         }
 
-        return [$workingNorm];
+        return [['norm' => $workingNorm, 'raw' => $rawText !== '' ? $rawText : $workingNorm]];
     }
 
     /**
@@ -2741,10 +2829,45 @@ class OmnichannelAiService
      * @param  Collection<int, PizzaFlavor>  $flavors
      * @return Collection<int, PizzaFlavor>
      */
-    private function matchPizzaFlavors(string $workingNorm, Collection $flavors): Collection
+    private function matchPizzaFlavors(string $workingNorm, Collection $flavors, ?string $rawSegment = null): Collection
+    {
+        // When the raw text separates flavors with commas, semicolons, slashes, or newlines
+        // (e.g. "Camarão, 4 queijos e filé com gorgonzola"), match clause-by-clause so a compound
+        // flavor like "Camarão ao 4 Queijos" NEVER greedily swallows two flavors across a comma!
+        if ($rawSegment !== null && preg_match('/[,;\/\r\n]/', $rawSegment)) {
+            $clauses = array_values(array_filter(
+                array_map(
+                    fn (string $c) => WhatsAppCatalogContextBuilder::normalize($c),
+                    preg_split('/[,;\/\r\n]+/', $rawSegment) ?: []
+                ),
+                fn (string $c) => $c !== ''
+            ));
+
+            if (count($clauses) >= 2) {
+                $matched = collect();
+                foreach ($clauses as $clause) {
+                    foreach ($this->matchPizzaFlavorsInClause($clause, $flavors) as $f) {
+                        $matched->push($f);
+                    }
+                }
+
+                if ($matched->isNotEmpty()) {
+                    return $matched->unique('id')->values();
+                }
+            }
+        }
+
+        return $this->matchPizzaFlavorsInClause($workingNorm, $flavors);
+    }
+
+    /**
+     * @param  Collection<int, PizzaFlavor>  $flavors
+     * @return Collection<int, PizzaFlavor>
+     */
+    private function matchPizzaFlavorsInClause(string $clauseNorm, Collection $flavors): Collection
     {
         $matched = collect();
-        $remaining = $workingNorm;
+        $remaining = $clauseNorm;
 
         // Flavors are already ordered longest-name-first in WhatsAppCatalogContextBuilder
         foreach ($flavors as $flavor) {
@@ -2765,6 +2888,41 @@ class OmnichannelAiService
         }
 
         return $matched->unique('id')->values();
+    }
+
+    /**
+     * Detects whether a new pizza shares flavor identity with an existing single pizza in cart
+     * (used to replace in place when the customer corrects flavors instead of duplicating pizzas).
+     *
+     * @param  array<string, mixed>  $existing
+     * @param  array<string, mixed>  $incoming
+     */
+    private function hasOverlappingPizzaFlavors(array $existing, array $incoming): bool
+    {
+        $existingIds = (array) ($existing['flavor_ids'] ?? []);
+        $incomingIds = (array) ($incoming['flavor_ids'] ?? []);
+        if (array_intersect($existingIds, $incomingIds) !== []) {
+            return true;
+        }
+
+        $existingNames = array_map(
+            fn ($n) => WhatsAppCatalogContextBuilder::normalize((string) $n),
+            (array) ($existing['flavor_names'] ?? [])
+        );
+        $incomingNames = array_map(
+            fn ($n) => WhatsAppCatalogContextBuilder::normalize((string) $n),
+            (array) ($incoming['flavor_names'] ?? [])
+        );
+
+        foreach ($existingNames as $eName) {
+            foreach ($incomingNames as $iName) {
+                if ($eName !== '' && $iName !== '' && (str_contains($eName, $iName) || str_contains($iName, $eName))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
