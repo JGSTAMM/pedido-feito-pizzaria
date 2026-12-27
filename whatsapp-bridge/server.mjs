@@ -266,7 +266,7 @@ async function postToLaravelWebhook(state, payload) {
             method: 'POST',
             headers,
             body: rawBody,
-            signal: AbortSignal.timeout(25000),
+            signal: AbortSignal.timeout(45000),
         });
         if (!res.ok) {
             const text = await res.text().catch(() => '');
@@ -505,20 +505,37 @@ async function startSession(tenantId, options = {}) {
                 if (audioMsg) {
                     mediaType = 'audio';
                     mediaMimeType = audioMsg.mimetype || 'audio/ogg';
-                    try {
-                        const buf = await downloadMediaMessage(msg, 'buffer', {}, {
-                            logger: silentLogger,
-                            reuploadRequest: sock.updateMediaMessage,
-                        });
-                        if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_MEDIA_BYTES) {
-                            mediaBase64 = buf.toString('base64');
+                    const declaredBytes = Number(audioMsg.fileLength || 0);
+                    if (declaredBytes <= 0 || declaredBytes <= MAX_MEDIA_BYTES) {
+                        try {
+                            const buf = await downloadMediaMessage(msg, 'buffer', {}, {
+                                logger: silentLogger,
+                                reuploadRequest: sock.updateMediaMessage,
+                            });
+                            if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_MEDIA_BYTES) {
+                                mediaBase64 = buf.toString('base64');
+                            }
+                        } catch (dlErr) {
+                            log(`Audio download failed for tenant ${tenantId}: ${dlErr.message}`, 'WARN');
                         }
-                    } catch (dlErr) {
-                        log(`Audio download failed for tenant ${tenantId}: ${dlErr.message}`, 'WARN');
                     }
-                } else if (imageMsg && !text) {
+                } else if (imageMsg) {
                     mediaType = 'image';
                     mediaMimeType = imageMsg.mimetype || 'image/jpeg';
+                    const declaredBytes = Number(imageMsg.fileLength || 0);
+                    if (declaredBytes <= 0 || declaredBytes <= MAX_MEDIA_BYTES) {
+                        try {
+                            const buf = await downloadMediaMessage(msg, 'buffer', {}, {
+                                logger: silentLogger,
+                                reuploadRequest: sock.updateMediaMessage,
+                            });
+                            if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_MEDIA_BYTES) {
+                                mediaBase64 = buf.toString('base64');
+                            }
+                        } catch (dlErr) {
+                            log(`Image download failed for tenant ${tenantId}: ${dlErr.message}`, 'WARN');
+                        }
+                    }
                 }
 
                 if (!text && !mediaType) {

@@ -122,15 +122,37 @@ class OrderReviewService
         string $messageText,
         ?StoreSetting $settings = null
     ): ?array {
-        $phone = $this->dispatchService->normalizePhone((string) $conversation->customer_phone);
-        if ($phone === '') {
+        // Never hijack numeric checkout replies ("1", "2", "3") while a customer is actively building an order
+        $cart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
+        if (! empty($cart['items']) || ! empty($cart['awaiting']) || ! empty($cart['pending_pizzas']) || ! empty($cart['pending_flavor_choice']) || ! empty($cart['pending_product_choice'])) {
             return null;
         }
 
-        $pendingReview = OrderReview::where(function ($q) use ($phone): void {
-            $shortPhone = preg_replace('/^55/', '', $phone);
-            $q->where('customer_phone', $phone)
-                ->orWhere('customer_phone', $shortPhone);
+        $phone = $this->dispatchService->normalizePhone((string) $conversation->customer_phone);
+        $phoneVariants = [];
+        if ($phone !== '') {
+            $shortPhone = preg_replace('/^55/', '', $phone) ?: $phone;
+            $phoneVariants = array_values(array_unique(array_filter([
+                $phone,
+                $shortPhone,
+                strlen($phone) === 13 && str_starts_with($phone, '55') ? substr($phone, 0, 4).substr($phone, 5) : null,
+                strlen($phone) === 12 && str_starts_with($phone, '55') ? substr($phone, 0, 4).'9'.substr($phone, 4) : null,
+                strlen($shortPhone) === 11 ? substr($shortPhone, 0, 2).substr($shortPhone, 3) : null,
+                strlen($shortPhone) === 10 ? substr($shortPhone, 0, 2).'9'.substr($shortPhone, 2) : null,
+            ])));
+        }
+
+        if ($phoneVariants === [] && empty($conversation->last_order_id)) {
+            return null;
+        }
+
+        $pendingReview = OrderReview::where(function ($q) use ($phoneVariants, $conversation): void {
+            if ($phoneVariants !== []) {
+                $q->whereIn('customer_phone', $phoneVariants);
+            }
+            if (! empty($conversation->last_order_id)) {
+                $q->orWhere('order_id', $conversation->last_order_id);
+            }
         })
             ->whereNotNull('sent_at')
             ->whereNull('answered_at')

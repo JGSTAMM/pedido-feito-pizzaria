@@ -983,6 +983,10 @@ class AiAgentsController extends Controller
         $bridgeSecret = trim((string) config('services.whatsapp_bridge.secret', ''));
         $signatureHeader = (string) $request->header('X-Bridge-Signature', '');
 
+        if ($bridgeSecret === '' && app()->isProduction()) {
+            return response()->json(['success' => false, 'error' => 'Bridge secret not configured'], 401);
+        }
+
         if ($bridgeSecret !== '' && ! WhatsAppDispatchService::verifyBridgeSignature($rawBody, $signatureHeader, $bridgeSecret)) {
             return response()->json(['success' => false, 'error' => 'Invalid X-Bridge-Signature'], 401);
         }
@@ -1044,7 +1048,22 @@ class AiAgentsController extends Controller
                     return response()->json(['success' => true, 'event' => 'human_takeover_ignored', 'reason' => 'auto_reply_window']);
                 }
 
-                $this->omnichannelService->markHumanTakeoverFromPhone($conversation, 30);
+                $rawOutboundText = trim((string) $request->input('text', ''));
+                $shouldLogTakeover = $rawOutboundText !== ''
+                    && ($messageId === '' || Cache::add('wa_bridge_takeover:'.$messageId, true, now()->addDays(7)));
+                if ($shouldLogTakeover) {
+                    AiMessage::create([
+                        'ai_conversation_id' => $conversation->id,
+                        'sender' => 'agent',
+                        'content' => $rawOutboundText,
+                        'metadata' => array_filter([
+                            'source' => 'whatsapp_phone_takeover',
+                            'message_id' => $messageId !== '' ? $messageId : null,
+                        ]),
+                    ]);
+                }
+
+                $this->omnichannelService->markHumanTakeoverFromPhone($conversation, 15);
             }
 
             return response()->json(['success' => true, 'event' => 'human_takeover']);
@@ -1113,18 +1132,103 @@ class AiAgentsController extends Controller
 
         $messageText = trim((string) $request->input('message', ''));
         $mediaType = trim((string) $request->input('media_type', ''));
+        $mediaBase64 = trim((string) $request->input('media_base64', ''));
+        $mediaMimeType = trim((string) $request->input('media_mime_type', ''));
 
-        if ($messageText === '' && in_array($mediaType, ['audio', 'image'], true)) {
-            $fallbackReply = $mediaType === 'audio'
-                ? 'Recebi seu áudio! 🎙️ No momento consigo anotar seu pedido por texto — pode me escrever o tamanho e os sabores da pizza ou o produto que você deseja?'
-                : 'Recebi sua imagem! 📷 Pode me escrever por texto o que você gostaria de pedir?';
+        if (in_array($mediaType, ['audio', 'image'], true)) {
+            $mediaResult = null;
+            if ($mediaBase64 !== '' || ($mediaType === 'image' && $messageText !== '')) {
+                $mediaResult = $this->mediaTranscriptionService->processMediaMessage($mediaType, [
+                    'base64' => $mediaBase64 !== '' ? $mediaBase64 : null,
+                    'mime_type' => $mediaMimeType !== '' ? $mediaMimeType : ($mediaType === 'audio' ? 'audio/ogg' : 'image/jpeg'),
+                    'caption' => $messageText,
+                ], $settings);
+            }
 
-            $result = $this->omnichannelService->recordMediaFallback($conversation, $mediaType, [
-                'status' => 'bridge_media_fallback',
-                'provider' => 'none',
-                'mime_type' => $request->input('media_mime_type'),
-                'fallback_reply' => $fallbackReply,
-            ]);
+            if ($mediaResult !== null && ($mediaResult['ok'] ?? false) && ! empty($mediaResult['text'])) {
+                $transcribedText = trim((string) $mediaResult['text']);
+                $recentUnpaidOrder = null;
+                if ($mediaType === 'image' && empty($conversation->draft_cart['items']) && ! empty($conversation->last_order_id)) {
+                    $recentUnpaidOrder = \App\Models\Order::where('id', $conversation->last_order_id)
+                        ->where('created_at', '>=', now()->subHours(6))
+                        ->whereIn('status', [\App\Models\Order::STATUS_AWAITING_PAYMENT, \App\Models\Order::STATUS_PENDING])
+                        ->first();
+                }
+
+                $isPaymentReceiptImage = $recentUnpaidOrder !== null
+                    && (bool) preg_match('/\b(comprovante|pix\s+enviado|transfer[eê]ncia|pagamento\s+realizado|recibo)\b/iu', $transcribedText);
+
+                if ($isPaymentReceiptImage) {
+                    $clientMsg = AiMessage::create([
+                        'ai_conversation_id' => $conversation->id,
+                        'sender' => 'client',
+                        'content' => "[Imagem] {$transcribedText}",
+                        'metadata' => [
+                            'media_type' => 'image',
+                            'mime_type' => $mediaResult['mime_type'] ?? $mediaMimeType,
+                            'transcription_status' => $mediaResult['status'] ?? 'image_analyzed',
+                            'transcription_provider' => $mediaResult['provider'] ?? 'gemini',
+                        ],
+                    ]);
+
+                    $customerAllowsAi = true;
+                    if ($conversation->customer_phone) {
+                        $normPhone = preg_replace('/\D+/', '', (string) $conversation->customer_phone);
+                        $matchedCustomer = $conversation->customer ?? \App\Models\Customer::where('phone', $normPhone)
+                            ->orWhere('phone', preg_replace('/^55/', '', $normPhone))
+                            ->first();
+                        $customerAllowsAi = $matchedCustomer ? (bool) ($matchedCustomer->allow_ai_reply ?? true) : true;
+                    }
+
+                    if ($aiGloballyEnabled && $customerAllowsAi && $conversation->ai_enabled && $conversation->status !== 'human_takeover') {
+                        $receiptReply = $recentUnpaidOrder->status === \App\Models\Order::STATUS_AWAITING_PAYMENT
+                            ? 'Recebi seu comprovante! 👍 Assim que o pagamento confirmar no sistema, seu pedido já segue pra cozinha e eu te aviso por aqui 🍕'
+                            : 'Recebi seu comprovante! 👍 Seu pedido já tá encaminhado por aqui e te aviso assim que ficar pronto 🍕';
+                        $botMsg = AiMessage::create([
+                            'ai_conversation_id' => $conversation->id,
+                            'sender' => 'bot',
+                            'agent_id' => 'bia',
+                            'content' => $receiptReply,
+                            'metadata' => ['intent' => 'payment_receipt_received'],
+                        ]);
+                        $conversation->update(['last_message_at' => now()]);
+                        $result = [
+                            'client_message' => $clientMsg,
+                            'bot_message' => $botMsg,
+                            'outbound_messages' => [$receiptReply],
+                            'conversation' => $conversation->fresh(['messages']),
+                            'order_created' => null,
+                        ];
+                    } else {
+                        $conversation->update(['last_message_at' => now()]);
+                        $result = [
+                            'client_message' => $clientMsg,
+                            'bot_message' => null,
+                            'outbound_messages' => [],
+                            'conversation' => $conversation->fresh(['messages']),
+                            'order_created' => null,
+                        ];
+                    }
+                } else {
+                    $result = $this->omnichannelService->processIncomingMessage($conversation, $transcribedText, [
+                        'media_type' => $mediaType,
+                        'mime_type' => $mediaResult['mime_type'] ?? $mediaMimeType,
+                        'transcription_status' => $mediaResult['status'] ?? 'transcribed',
+                        'transcription_provider' => $mediaResult['provider'] ?? 'gemini',
+                    ]);
+                }
+            } else {
+                $fallbackReply = $mediaType === 'audio'
+                    ? 'Recebi seu áudio, mas não consegui ouvir agora 😅 Pode me escrever por texto o que vai querer?'
+                    : 'Recebi sua imagem! 📷 Pode me escrever por texto o que deseja pedir ou se é um comprovante?';
+
+                $result = $this->omnichannelService->recordMediaFallback($conversation, $mediaType, [
+                    'status' => $mediaResult['status'] ?? 'bridge_media_fallback',
+                    'provider' => $mediaResult['provider'] ?? 'none',
+                    'mime_type' => $mediaMimeType ?: null,
+                    'fallback_reply' => $fallbackReply,
+                ]);
+            }
         } else {
             if ($messageText === '') {
                 return response()->json(['success' => true, 'ignored' => 'empty_message']);

@@ -113,11 +113,13 @@ class OrderNotificationService
         $itemsSummary = $this->formatOrderItemsBulletList($order);
         $modality = $order->type === 'pickup' ? 'Retirada no balcão' : 'Entrega';
 
-        $message = "✅ *Pedido #{$shortCode} recebido, {$order->customer_name}!*\n\n"
-            ."Seu pedido já entrou na cozinha da *{$storeName}* ({$modality} • *R$ {$totalFormatted}*):\n"
+        $firstName = $this->firstName($order->customer_name);
+        $nameComma = $firstName !== '' ? ", {$firstName}" : '';
+        $message = "✅ *Pedido #{$shortCode} recebido{$nameComma}!*\n"
+            ."Já foi pra cozinha da *{$storeName}* ({$modality} · *R$ {$totalFormatted}*):\n"
             .($itemsSummary !== '' ? "{$itemsSummary}\n\n" : "\n")
-            ."📲 *Acompanhe as etapas ao vivo:*\n{$trackingUrl}\n\n"
-            .'Assim que ficar pronto eu te aviso por aqui! 🍕';
+            ."📲 Acompanhe ao vivo:\n{$trackingUrl}\n\n"
+            .'Te aviso aqui assim que ficar pronto! 🍕';
 
         $this->sendAndLogCustomerUpdate(
             order: $order,
@@ -146,11 +148,13 @@ class OrderNotificationService
         $trackingUrl = $this->buildTrackingUrl($order);
         $itemsSummary = $this->formatOrderItemsBulletList($order);
 
-        $message = "✅ *Pagamento confirmado, {$order->customer_name}!*\n\n"
-            ."Recebemos seu pagamento de *R$ {$totalFormatted}* para o pedido *#{$shortCode}* e ele já entrou na fila da cozinha da *{$storeName}*!\n"
-            .($itemsSummary !== '' ? "\n{$itemsSummary}\n" : '')
-            ."\n📲 *Acompanhe as etapas ao vivo:*\n{$trackingUrl}\n\n"
-            .'Assim que ficar pronto eu te aviso por aqui! 🍕';
+        $firstName = $this->firstName($order->customer_name);
+        $nameComma = $firstName !== '' ? ", {$firstName}" : '';
+        $message = "✅ *Pagamento confirmado{$nameComma}!*\n"
+            ."Seu pedido *#{$shortCode}* (*R$ {$totalFormatted}*) já entrou na cozinha da *{$storeName}* 🍕\n"
+            .($itemsSummary !== '' ? "{$itemsSummary}\n\n" : "\n")
+            ."📲 Acompanhe ao vivo:\n{$trackingUrl}\n\n"
+            .'Te aviso aqui assim que ficar pronto!';
 
         $this->sendAndLogCustomerUpdate(
             order: $order,
@@ -215,9 +219,11 @@ class OrderNotificationService
 
             if ($newStatus === Order::STATUS_READY) {
                 $trackingUrl = $this->buildTrackingUrl($order);
+                $firstName = $this->firstName($order->customer_name);
+                $nameSpace = $firstName !== '' ? " {$firstName}" : '';
                 $customerMsg = $order->type === 'pickup'
-                    ? "✅ Olá {$order->customer_name}! Seu pedido *#{$shortCode}* já está *pronto para retirada no balcão* da *{$storeName}*! 🍕\n\n📲 Detalhes do pedido:\n{$trackingUrl}"
-                    : "🍕 Olá {$order->customer_name}! Seu pedido *#{$shortCode}* ficou *pronto* na *{$storeName}* e já está aguardando o motoboy para sair até você! 🛵\n\n📲 Acompanhe ao vivo:\n{$trackingUrl}";
+                    ? "✅ Oi{$nameSpace}! Seu pedido *#{$shortCode}* já está *pronto para retirada no balcão* 🍕\n\n📲 Detalhes:\n{$trackingUrl}"
+                    : "🍕 Oi{$nameSpace}! Seu pedido *#{$shortCode}* ficou *pronto* e já está aguardando o motoboy pra sair até você 🛵\n\n📲 Acompanhe:\n{$trackingUrl}";
             }
 
             if ($customerMsg !== null && Cache::add("order_wa_notify:{$order->id}:ready", true, now()->addHours(12))) {
@@ -439,5 +445,17 @@ class OrderNotificationService
             })
             ->latest('last_message_at')
             ->first();
+    }
+
+    private function firstName(?string $name): string
+    {
+        $trimmed = trim((string) $name);
+        if ($trimmed === '' || preg_match('/[\x{1F300}-\x{1FAFF}\d]/u', $trimmed)) {
+            return '';
+        }
+        $parts = preg_split('/[\s\-]+/u', $trimmed) ?: [];
+        $first = trim((string) ($parts[0] ?? ''));
+
+        return mb_strlen($first, 'UTF-8') >= 2 ? $first : '';
     }
 }

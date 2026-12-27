@@ -193,6 +193,10 @@ class WhatsAppMediaTranscriptionService
     private function downloadMediaBytes(array $mediaPayload, string $defaultMime, ?StoreSetting $settings): ?array
     {
         if (! empty($mediaPayload['base64']) && is_string($mediaPayload['base64'])) {
+            $maxEncodedBytes = (int) ceil(self::MAX_MEDIA_BYTES * 4 / 3) + 4;
+            if (strlen($mediaPayload['base64']) > $maxEncodedBytes) {
+                return null;
+            }
             $decoded = base64_decode($mediaPayload['base64'], true);
             if ($decoded !== false && strlen($decoded) > 0 && strlen($decoded) <= self::MAX_MEDIA_BYTES) {
                 return ['bytes' => $decoded, 'mime_type' => $defaultMime];
@@ -280,37 +284,50 @@ class WhatsAppMediaTranscriptionService
 
     private function transcribeAudio(string $provider, string $apiKey, string $bytes, string $mimeType): ?string
     {
-        try {
-            if ($provider === 'gemini') {
-                $model = (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
-                $res = Http::timeout(20)
-                    ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->post(
-                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
-                        [
-                        'contents' => [[
-                            'parts' => [
-                                [
-                                    'text' => 'Transcreva fielmente em português do Brasil o áudio enviado por um cliente de restaurante/delivery. Retorne somente o texto falado, sem comentários extras.',
-                                ],
-                                [
-                                    'inline_data' => [
-                                        'mime_type' => $mimeType,
-                                        'data' => base64_encode($bytes),
+        if ($provider === 'gemini') {
+            $primaryModel = (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
+            $fallbackModel = (string) config('services.ai.gemini_fallback_model', 'gemini-2.5-flash');
+            $models = array_values(array_unique(array_filter([$primaryModel, $fallbackModel])));
+            $encodedData = base64_encode($bytes);
+
+            foreach ($models as $model) {
+                try {
+                    $res = Http::timeout(18)
+                        ->withHeaders(['x-goog-api-key' => $apiKey])
+                        ->post(
+                            "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                            [
+                                'contents' => [[
+                                    'parts' => [
+                                        [
+                                            'text' => 'Transcreva fielmente em português do Brasil o áudio enviado por um cliente de pizzaria/delivery. Retorne somente o texto falado, sem comentários extras.',
+                                        ],
+                                        [
+                                            'inline_data' => [
+                                                'mime_type' => $mimeType,
+                                                'data' => $encodedData,
+                                            ],
+                                        ],
                                     ],
-                                ],
-                            ],
-                        ]],
-                    ]
-                );
+                                ]],
+                            ]
+                        );
 
-                if ($res->successful()) {
-                    return trim((string) ($res->json('candidates.0.content.parts.0.text') ?? '')) ?: null;
+                    if ($res->successful()) {
+                        $text = trim((string) ($res->json('candidates.0.content.parts.0.text') ?? ''));
+                        if ($text !== '') {
+                            return $text;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("WhatsApp audio transcription failed on {$model}: ".$e->getMessage());
                 }
-
-                return null;
             }
 
+            return null;
+        }
+
+        try {
             if ($provider === 'openai') {
                 $ext = match (true) {
                     str_contains($mimeType, 'mpeg'), str_contains($mimeType, 'mp3') => 'mp3',
@@ -340,41 +357,55 @@ class WhatsAppMediaTranscriptionService
 
     private function analyzeImage(string $provider, string $apiKey, string $bytes, string $mimeType, string $caption = ''): ?string
     {
-        $prompt = 'Um cliente de restaurante/delivery enviou esta imagem pelo WhatsApp.'
-            .($caption !== '' ? " Legenda enviada pelo cliente: \"{$caption}\"." : '')
-            .' Descreva em português de forma curta e objetiva o que o cliente está pedindo ou enviando (ex.: comprovante PIX com valor, print de item do cardápio, ou dúvida sobre pedido).';
+        $prompt = 'Um cliente de pizzaria/delivery enviou esta imagem pelo WhatsApp.'
+            .($caption !== '' ? " Legenda do cliente: \"{$caption}\"." : '')
+            .' Responda em português de forma curta e objetiva: se for comprovante PIX/pagamento, comece com "Comprovante PIX" e diga o valor; se for print de cardápio/pizza/promoção (ex.: Pizza do Dia), diga exatamente o nome do item mostrado; se for outra imagem, resuma em 1 frase.';
 
-        try {
-            if ($provider === 'gemini') {
-                $model = (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
-                $res = Http::timeout(20)
-                    ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->post(
-                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
-                        [
-                        'contents' => [[
-                            'parts' => [
-                                ['text' => $prompt],
-                                [
-                                    'inline_data' => [
-                                        'mime_type' => $mimeType,
-                                        'data' => base64_encode($bytes),
+        $encodedData = base64_encode($bytes);
+
+        if ($provider === 'gemini') {
+            $primaryModel = (string) config('services.ai.gemini_model', 'gemini-3.5-flash-lite');
+            $fallbackModel = (string) config('services.ai.gemini_fallback_model', 'gemini-2.5-flash');
+            $models = array_values(array_unique(array_filter([$primaryModel, $fallbackModel])));
+
+            foreach ($models as $model) {
+                try {
+                    $res = Http::timeout(18)
+                        ->withHeaders(['x-goog-api-key' => $apiKey])
+                        ->post(
+                            "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                            [
+                                'contents' => [[
+                                    'parts' => [
+                                        ['text' => $prompt],
+                                        [
+                                            'inline_data' => [
+                                                'mime_type' => $mimeType,
+                                                'data' => $encodedData,
+                                            ],
+                                        ],
                                     ],
-                                ],
-                            ],
-                        ]],
-                    ]
-                );
+                                ]],
+                            ]
+                        );
 
-                if ($res->successful()) {
-                    return trim((string) ($res->json('candidates.0.content.parts.0.text') ?? '')) ?: null;
+                    if ($res->successful()) {
+                        $text = trim((string) ($res->json('candidates.0.content.parts.0.text') ?? ''));
+                        if ($text !== '') {
+                            return $text;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("WhatsApp image analysis failed on {$model}: ".$e->getMessage());
                 }
-
-                return null;
             }
 
+            return null;
+        }
+
+        try {
             if ($provider === 'openai') {
-                $dataUri = "data:{$mimeType};base64,".base64_encode($bytes);
+                $dataUri = "data:{$mimeType};base64,{$encodedData}";
                 $res = Http::timeout(20)
                     ->withToken($apiKey)
                     ->post('https://api.openai.com/v1/chat/completions', [
@@ -402,24 +433,13 @@ class WhatsAppMediaTranscriptionService
 
     private function buildFriendlyFallbackReply(string $mediaType, ?StoreSetting $settings, string $reason): string
     {
-        $storeName = $settings?->store_name ?: 'Pedido Feito';
-        $agentName = $settings?->whatsapp_ai_agent_name ?: 'Maya';
         $menuUrl = $this->resolveTenantMenuUrl();
 
         if ($mediaType === 'audio') {
-            $reasonHint = $reason === 'no_ai_key'
-                ? 'no momento meu atendimento automático por áudio não está ativo nesta loja'
-                : 'não consegui carregar o seu áudio agora';
-
-            return "Olá! Aqui é a {$agentName} da *{$storeName}* 😊\n\n"
-                ."Recebi seu áudio, mas {$reasonHint}. "
-                ."Pode me enviar por *texto* o que você gostaria de pedir (ex.: *1 Pizza Calabresa*) ou montar seu pedido direto no nosso cardápio digital?\n\n"
-                ."👉 {$menuUrl}";
+            return "Recebi seu áudio, mas não consegui ouvir agora 😅 Pode me escrever por texto o tamanho e os sabores, ou montar direto no cardápio?\n{$menuUrl}";
         }
 
-        return "Olá! Aqui é a {$agentName} da *{$storeName}* 😊\n\n"
-            .'Recebi sua imagem! Para agilizar seu atendimento agora, pode me escrever por *texto* o item que deseja pedir ou se é um comprovante, ou acessar nosso cardápio digital:\n\n'
-            ."👉 {$menuUrl}";
+        return "Recebi sua imagem! 📷 Pode me escrever por texto o que deseja pedir ou se é um comprovante?\n{$menuUrl}";
     }
 
     private function resolveTenantMenuUrl(): string
@@ -433,7 +453,8 @@ class WhatsAppMediaTranscriptionService
     private function normalizeMimeType(string $rawMime, string $mediaType): string
     {
         $clean = strtolower(trim(explode(';', $rawMime)[0] ?? ''));
-        if ($clean === '') {
+        $expectedPrefix = $mediaType === 'audio' ? 'audio/' : 'image/';
+        if ($clean === '' || ! str_starts_with($clean, $expectedPrefix) || ! preg_match('/^(audio|image)\/[a-z0-9\.\-\+]+$/', $clean)) {
             return $mediaType === 'audio' ? 'audio/ogg' : 'image/jpeg';
         }
 
