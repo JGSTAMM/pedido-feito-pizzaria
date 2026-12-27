@@ -31,9 +31,10 @@ class WhatsAppCatalogContextBuilder
             '/\b(portugueza)\b/' => 'portuguesa',
             '/\b(catupiri|catupiry)\b/' => 'catupiry',
             '/\b(estrogonofe|estrogonoff|strogonof|strogonofe)\b/' => 'strogonoff',
-            '/\b(marguerita|margerita)\b/' => 'margherita',
+            '/\b(marguerita|margerita|margarita)\b/' => 'margherita',
             '/\b(beicon)\b/' => 'bacon',
             '/\b(broro|brotoo|brotin)\b/' => 'broto',
+            '/\bon-line\b/' => 'online',
         ];
 
         return (string) preg_replace(array_keys($spellingMap), array_values($spellingMap), $normalized);

@@ -316,10 +316,21 @@ class OmnichannelAiService
         $explicitCode = $this->extractOrderShortCodeFromText($messageText);
         $hasOrderCode = $explicitCode !== null;
 
-        $isComplaint = (bool) preg_match(
-            '/\b(nao chegou|ainda nao chegou|faltou|nao veio|veio errado|pedido errado|pizza fria|muito atrasado|atrasou demais|diz que foi entregue|marcou entregue|marcou como entregue|esqueceram|reclamacao|problema com meu pedido|problema no pedido|veio faltando)\b/',
+        $hasActiveDraftCart = ! empty($conversation->draft_cart['items'])
+            || ! empty($conversation->draft_cart['pending_pizzas'])
+            || ! empty($conversation->draft_cart['pending_flavor_choice'])
+            || ! empty($conversation->draft_cart['pending_product_choice']);
+
+        $isStrongComplaint = (bool) preg_match(
+            '/\b(nao chegou|ainda nao chegou|nao veio|veio errado|pedido errado|pizza fria|muito atrasado|atrasou demais|diz que foi entregue|marcou entregue|marcou como entregue|esqueceram|reclamacao|problema com meu pedido|problema no pedido|veio faltando)\b/',
             $norm
         );
+
+        // "Faltou uma broto de milho" while actively building a draft cart means the customer
+        // forgot to add an extra item — NOT a post-delivery complaint.
+        $isMissingItemComplaint = ! $hasActiveDraftCart && (bool) preg_match('/\bfaltou\b/', $norm);
+
+        $isComplaint = $isStrongComplaint || $isMissingItemComplaint;
 
         $isOrderConfirmationOrStatus = $hasOrderCode || (bool) preg_match(
             '/\b(acabei de fazer um pedido|acabei de fazer o pedido|fiz um pedido|fiz o pedido|pedido pelo site|pedido online|ja esta pronto|ja ficou pronto|esta pronto|cade meu pedido|onde esta meu pedido|status do meu pedido|acompanhar meu pedido|acompanhar pedido|ja saiu|saiu para entrega|meu pedido ja saiu|que horas chega meu pedido|confirmar meu pedido online)\b/',
@@ -1153,7 +1164,7 @@ class OmnichannelAiService
                 }
             }
 
-            // Pass 2: unique short parenthesized alias match
+            // Pass 2: unique short parenthesized alias match (supports plural on 1st word, e.g. "2 pizzas do dia")
             foreach ($products as $prod) {
                 if (in_array($prod->id, $matchedProductIds, true)) {
                     continue;
@@ -1168,12 +1179,18 @@ class OmnichannelAiService
                     || ($baseNormCounts[$baseNorm] ?? 0) !== 1
                     || mb_strlen($baseNorm) < 5
                     || ! str_contains($baseNorm, ' ')
-                    || ! preg_match('/\b'.preg_quote($baseNorm, '/').'\b/', $workingNorm)
                 ) {
                     continue;
                 }
 
-                $qtyForProd = $this->extractQuantityNearMatch($workingNorm, $baseNorm, $defaultQty);
+                $baseWords = explode(' ', $baseNorm);
+                $pluralAwareRegex = '\b'.preg_quote($baseWords[0], '/').'s?\s+'.preg_quote(implode(' ', array_slice($baseWords, 1)), '/').'\b';
+                if (! preg_match('/'.$pluralAwareRegex.'/', $workingNorm, $aliasHit)) {
+                    continue;
+                }
+
+                $matchedAliasText = (string) $aliasHit[0];
+                $qtyForProd = $this->extractQuantityNearMatch($workingNorm, $matchedAliasText, $defaultQty);
                 $unitPrice = ($prod->promotional_price !== null && (float) $prod->promotional_price > 0)
                     ? (float) $prod->promotional_price
                     : (float) $prod->price;
@@ -1189,9 +1206,9 @@ class OmnichannelAiService
                 ];
                 $matchedProductIds[] = $prod->id;
 
-                $stripPattern = '/\b(?:(?:[1-9]\s*x?|uma|um|duas|dois|tres)\s+)?'.preg_quote($baseNorm, '/').'(?:\s+(?:tamanho\s+)?(?:grande|broto|media|familia|gigante))?\b/';
+                $stripPattern = '/\b(?:(?:[1-9]\s*x?|uma|um|duas|dois|tres)\s+)?'.preg_quote($matchedAliasText, '/').'(?:\s+(?:tamanho\s+)?(?:grande|broto|media|familia|gigante))?\b/';
                 $workingNorm = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace($stripPattern, ' ', $workingNorm, 1)));
-                $rawTextForPizza = trim((string) preg_replace('/'.preg_quote($rawBeforeParen, '/').'(?:\s+(?:tamanho\s+)?(?:grande|broto|m[eé]dia|fam[ií]lia|gigante))?/iu', ' ', $rawTextForPizza, 1));
+                $rawTextForPizza = trim((string) preg_replace('/'.preg_quote($rawBeforeParen, '/').'s?(?:\s+(?:tamanho\s+)?(?:grande|broto|m[eé]dia|fam[ií]lia|gigante))?/iu', ' ', $rawTextForPizza, 1));
             }
         }
 
@@ -1218,7 +1235,7 @@ class OmnichannelAiService
                     $segSize = $this->matchPizzaSize($segment, $sizes, false)
                         ?: ($rememberedSizeId ? $sizes->firstWhere('id', $rememberedSizeId) : null);
                     $segBorder = $this->matchBorder($segment, $borders);
-                    $segQty = $this->extractQuantity($segment);
+                    $segQty = $this->extractQuantity($segment, pizzaOnly: true);
                     $segNotes = $this->extractItemNotes($rawSegment, [], $segBorder?->name);
                     $cart['pending_flavor_choice'] = [
                         'size_id' => $segSize?->id,
@@ -1258,7 +1275,7 @@ class OmnichannelAiService
             $anyMatchedFlavors = true;
             $segSize = $this->matchPizzaSize($segment, $sizes, false);
             $segBorder = $this->matchBorder($segment, $borders);
-            $segQty = $this->extractQuantity($segment);
+            $segQty = $this->extractQuantity($segment, pizzaOnly: true);
             $segNotes = $this->extractItemNotes(
                 $rawSegment,
                 $segFlavors->pluck('name')->all(),
@@ -1390,7 +1407,8 @@ class OmnichannelAiService
         }
 
         // 3c-bis. Secondary keyword match for non-beverage products not matched by exact full name
-        if (! $skipItemParsing && $matchedItems === [] && ! $anyMatchedFlavors && empty($cart['pending_product_choice'])) {
+        $isStreetAddressMessage = (bool) preg_match('/\b(rua|av|avenida|travessa|estrada|alameda|servidao|rodovia|beco|praca|hotel|pousada|condominio)\b/', $workingNorm);
+        if (! $skipItemParsing && ! $isStreetAddressMessage && $matchedItems === [] && ! $anyMatchedFlavors && empty($cart['pending_product_choice'])) {
             $keywordMatched = $this->matchProductsByKeywords($workingNorm, $products, $defaultQty, $itemNotes);
             foreach ($keywordMatched as $prodItem) {
                 $matchedItems[] = $prodItem;
@@ -1510,7 +1528,7 @@ class OmnichannelAiService
                 }
             }
 
-            if (preg_match('/\b(retirada|retirar|balcao|buscar|pegar ai|vamos pegar|vou buscar|retiro)\b/', $norm) || ($awaiting === 'delivery_type' && $norm === '2')) {
+            if (preg_match('/\b(retirada|retirar|balcao|buscar|buscamos|busco|pegar ai|pegar na pizzaria|pegar no local|vamos pegar|vou pegar|pegamos|vou buscar|retiro|retiramos)\b/', $norm) || ($awaiting === 'delivery_type' && $norm === '2')) {
                 $deliveryType = 'pickup';
                 $deliveryTypeChosen = true;
                 $deliveryFee = 0.0;
@@ -1588,17 +1606,20 @@ class OmnichannelAiService
             // Couriers do NOT carry card machines ("sem maquininha na entrega").
             $hasExplicitCash = (bool) preg_match('/\b(dinheiro|especie|troco)\b/', $norm);
             $explicitOnlineCard = (bool) preg_match(
-                '/\b(cartao\s+online|credito\s+online|debito\s+online|link\s+de\s+pagamento|pelo\s+link|link\s+do\s+cartao|pagar\s+online)\b/',
+                '/\b(cartao\s+on[\s\-]?line|credito\s+on[\s\-]?line|debito\s+on[\s\-]?line|link\s+de\s+pagamento|pelo\s+link|link\s+do\s+cartao|pagar\s+on[\s\-]?line)\b/',
                 $norm
-            ) || ($awaiting === 'payment_method' && preg_match('/^(online|link|pelo\s+link|cartao\s+online)$/', $norm));
+            ) || ($awaiting === 'payment_method' && preg_match('/^(on[\s\-]?line|link|pelo\s+link|cartao\s+on[\s\-]?line)$/', $norm));
 
             $explicitPayOnPickup = ! $hasExplicitCash && ! $explicitOnlineCard && (
                 (bool) preg_match(
                     '/\b(?:pagamento|pagar|pago|pgto|pagto|pg|cartao|credito|debito)\s+(?:em\s+(?:cartao|credito|debito)\s+)?(?:na\s+retirada|no\s+balcao|retirada|balcao|presencial|ai)\b|\b(?:pagamento|pagar|pago|pgto|pagto|pg)\s+presencial\b|\b(?:na\s+retirada|no\s+balcao)\s+(?:no\s+)?(?:cartao|credito|debito|pix)\b|\b(retirada\s+presencial|pagamento\s+presencial|pagar\s+presencial)\b/',
                     $norm
                 ) || ($deliveryType === 'pickup' && (
-                    preg_match('/\b(na\s+retirada|no\s+balcao|na\s+hora|pagar\s+na\s+hora|pago\s+na\s+hora|pagamento\s+na\s+hora|presencial|pago\s+ai|pagar\s+ai)\b/', $norm)
-                    || ($awaiting === 'payment_method' && $norm === '3')
+                    preg_match('/\b(pagar\s+na\s+hora|pago\s+na\s+hora|pagamento\s+na\s+hora|presencial|pago\s+ai|pagar\s+ai)\b/', $norm)
+                    || ($awaiting === 'payment_method' && (
+                        preg_match('/\b(na\s+retirada|no\s+balcao|na\s+hora)\b/', $norm)
+                        || $norm === '3'
+                    ))
                 ))
             );
 
@@ -2758,7 +2779,7 @@ class OmnichannelAiService
         ];
     }
 
-    private function extractQuantity(string $norm): int
+    private function extractQuantity(string $norm, bool $pizzaOnly = false): int
     {
         // Strip non-quantity numbers such as "2 sabores", "4 queijos", "8 fatias", "2 litros", "1/2"
         $cleaned = preg_replace([
@@ -2766,9 +2787,15 @@ class OmnichannelAiService
             '/\b\d+\s*(?:sabores?|fatias?|queijos?|litros?|l|ml|g|kg|reais?)\b/',
             '/\b(?:dois|duas|tres|quatro)\s+(?:sabores?|fatias?|queijos?)\b/',
         ], ' ', $norm) ?? $norm;
+        if ($pizzaOnly) {
+            // Strip beverage quantities ("e 2 refri lata", "e 3 cervejas") so they never multiply the pizza count!
+            $cleaned = preg_replace('/\b(?:[1-9]\s*x?|dois|duas|tres)\s*(?:refris?|refrigerantes?|cocas?|guaranas?|cervejas?|sucos?|aguas?|garrafas?|latas?|latoes?|long\s*necks?)\b/', ' ', $cleaned) ?? $cleaned;
+        }
         $cleaned = trim(preg_replace('/\s+/', ' ', $cleaned) ?? $cleaned);
 
-        $unitPattern = '(?:x|pizzas?|brotos?|brotinhos?|grandes?|medias?|familias?|gigantes?|inteiras?|pequenas?|combos?|refris?|refri|cocas?|unidades?|garrafas?|latas?)';
+        $unitPattern = $pizzaOnly
+            ? '(?:x|pizzas?|brotos?|brotinhos?|grandes?|medias?|familias?|gigantes?|inteiras?|pequenas?)'
+            : '(?:x|pizzas?|brotos?|brotinhos?|grandes?|medias?|familias?|gigantes?|inteiras?|pequenas?|combos?|refris?|refri|cocas?|unidades?|garrafas?|latas?)';
 
         if (preg_match('/\b([2-9])\s*'.$unitPattern.'\b/', $cleaned, $m)) {
             return (int) $m[1];
@@ -3436,7 +3463,8 @@ class OmnichannelAiService
 
         foreach ($borders as $border) {
             $borderNorm = WhatsAppCatalogContextBuilder::normalize($border->name);
-            $shortNorm = trim((string) preg_replace('/^borda\s*(?:de|recheada\s+de|recheada)?\s*/', '', $borderNorm));
+            $shortNorm = trim((string) preg_replace('/^borda\s*(?:recheada\s*)?(?:[\-\:]\s*)?(?:de\s+)?/', '', $borderNorm));
+            $shortNorm = trim($shortNorm, " \t\n\r\0\x0B-:");
             if ($borderNorm !== '' && str_contains($norm, $borderNorm)) {
                 return $border;
             }
@@ -4298,7 +4326,7 @@ class OmnichannelAiService
         $families = [
             'refrigerante' => [
                 'label' => 'refrigerante',
-                'trigger' => '/\b(coca\s*cola|coca|guarana|fanta|sprite|pepsi|refri|refrigerantes?|soda)\b/',
+                'trigger' => '/\b(coca\s*cola|cocas?|guaranas?|fantas?|sprites?|pepsis?|refris?|refrigerantes?|sodas?)\b/',
                 'catalog_match' => ['refrigerante', 'coca', 'guarana', 'refri'],
                 'brand_map' => [
                     'coca cola' => 'Coca-Cola',
@@ -4311,7 +4339,7 @@ class OmnichannelAiService
             ],
             'cerveja' => [
                 'label' => 'cerveja',
-                'trigger' => '/\b(cervejas?|heineken|skol|brahma|budweiser|stella|corona|amstel|eisenbahn|long\s*neck|latao)\b/',
+                'trigger' => '/\b(cervejas?|heinekens?|skols?|brahmas?|budweisers?|stellas?|coronas?|amstels?|eisenbahns?|long\s*necks?|latoes|latao)\b/',
                 'catalog_match' => ['cerveja', 'heineken', 'long neck', 'latao'],
                 'brand_map' => [
                     'heineken' => 'Heineken',
@@ -4326,7 +4354,7 @@ class OmnichannelAiService
             ],
             'agua' => [
                 'label' => 'água',
-                'trigger' => '/\b(agua|agua\s+mineral)\b/',
+                'trigger' => '/\b(aguas?\s+minerais|agua\s+mineral|aguas?)\b/',
                 'catalog_match' => ['agua'],
                 'brand_map' => [],
             ],
@@ -4341,11 +4369,11 @@ class OmnichannelAiService
         $sizeMatchers = [
             '2l' => ['input' => '/\b(2l|2\s*litros?|dois\s*litros?)\b/', 'catalog' => ['2 litros', '2l']],
             '600ml' => ['input' => '/\b(600\s*ml|600)\b/', 'catalog' => ['600']],
-            'latao' => ['input' => '/\b(latao|473\s*ml?)\b/', 'catalog' => ['latao']],
-            'long_neck' => ['input' => '/\b(long\s*neck)\b/', 'catalog' => ['long neck']],
-            'lata' => ['input' => '/\b(lata|latinha|350\s*ml?)\b/', 'catalog' => ['lata']],
-            'integral' => ['input' => '/\b(integral)\b/', 'catalog' => ['integral']],
-            'artesanal' => ['input' => '/\b(artesanal)\b/', 'catalog' => ['artesanal']],
+            'latao' => ['input' => '/\b(latao|latoes|473\s*ml?)\b/', 'catalog' => ['latao']],
+            'long_neck' => ['input' => '/\b(long\s*necks?)\b/', 'catalog' => ['long neck']],
+            'lata' => ['input' => '/\b(latas?|latinhas?|350\s*ml?)\b/', 'catalog' => ['lata']],
+            'integral' => ['input' => '/\b(integral|integrais)\b/', 'catalog' => ['integral']],
+            'artesanal' => ['input' => '/\b(artesanal|artesanais)\b/', 'catalog' => ['artesanal']],
         ];
 
         foreach ($families as $cfg) {
@@ -4380,7 +4408,7 @@ class OmnichannelAiService
             // Detect brand note (e.g. "Coca-Cola" when catalog product is generic "Refrigerante 2 Litros")
             $brandNote = null;
             foreach ($cfg['brand_map'] as $kw => $prettyBrand) {
-                if (preg_match('/\b'.preg_quote($kw, '/').'\b/', $workingNorm)) {
+                if (preg_match('/\b'.preg_quote($kw, '/').'s?\b/', $workingNorm)) {
                     $brandNote = $prettyBrand;
                     break;
                 }

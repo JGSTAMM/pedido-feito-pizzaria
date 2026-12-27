@@ -169,6 +169,17 @@ class OrderReviewService
             return null;
         }
 
+        // Never hijack a new pizza/product order starting with a quantity (e.g. "1 grande de calabresa", "2 brotos", "1 coca")
+        $commentRaw = isset($m[2]) ? trim((string) $m[2]) : '';
+        if (
+            $commentRaw !== ''
+            && ! preg_match('/^nota\s/iu', $trimmed)
+            && ! preg_match('/^\d\s*(?:estrelas?|\/\s*5)/iu', $trimmed)
+            && preg_match('/\b(pizza|pizzas|grande|grandes|broto|brotos|brotinho|meia|inteira|sabor|sabores|coca|refri|refrigerante|cerveja|suco|agua|água|borda|calabresa|mussarela|marguerita|milho|bacon|portuguesa|frango|file|filé|camarao|camarão|chocolate|queijos|quatro|cinco|pepperoni|entrega|retirada|pix|cartao|cartão)\b|^x\b/iu', $commentRaw)
+        ) {
+            return null;
+        }
+
         $rating = (int) $m[1];
         $comment = isset($m[2]) ? trim((string) $m[2]) : null;
         if ($comment === '') {
