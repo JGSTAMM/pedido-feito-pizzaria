@@ -82,9 +82,31 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                'allowed_origins' => env('APP_ENV', 'production') === 'production' && env('REVERB_HOST')
-                    ? [env('REVERB_HOST')]
-                    : ['*'],
+                'allowed_origins' => (static function (): array {
+                    $explicit = trim((string) env('REVERB_ALLOWED_ORIGINS', ''));
+                    if ($explicit !== '') {
+                        return array_values(array_filter(array_map('trim', explode(',', $explicit))));
+                    }
+
+                    if (env('APP_ENV', 'production') !== 'production') {
+                        return ['*'];
+                    }
+
+                    $origins = [];
+                    foreach ([env('VITE_REVERB_HOST'), env('REVERB_HOST'), parse_url((string) env('APP_URL', ''), PHP_URL_HOST)] as $host) {
+                        $h = trim((string) $host);
+                        if ($h === '' || in_array($h, ['127.0.0.1', 'localhost', '0.0.0.0'], true)) {
+                            continue;
+                        }
+                        $bare = preg_replace('/^www\./i', '', $h) ?: $h;
+                        $origins[] = $h;
+                        $origins[] = $bare;
+                        $origins[] = "www.{$bare}";
+                        $origins[] = "*.{$bare}";
+                    }
+
+                    return $origins !== [] ? array_values(array_unique($origins)) : ['*'];
+                })(),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
                 'max_connections' => env('REVERB_APP_MAX_CONNECTIONS'),

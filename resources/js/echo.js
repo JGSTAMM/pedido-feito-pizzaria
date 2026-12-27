@@ -37,7 +37,13 @@ export function getEcho() {
 
     const configuredHost = import.meta.env.VITE_REVERB_HOST;
     const isLoopback = !configuredHost || configuredHost === 'localhost' || configuredHost === '127.0.0.1';
-    const wsHost = isLoopback ? window.location.hostname : configuredHost;
+    const currentHost = window.location.hostname;
+    const bareConfigured = configuredHost ? configuredHost.replace(/^www\./i, '').toLowerCase() : '';
+    const isSameBaseDomain = Boolean(
+        bareConfigured &&
+        (currentHost.toLowerCase() === bareConfigured || currentHost.toLowerCase().endsWith(`.${bareConfigured}`))
+    );
+    const wsHost = (isLoopback || isSameBaseDomain) ? currentHost : configuredHost;
     const scheme = (import.meta.env.VITE_REVERB_SCHEME ?? 'http').toLowerCase();
     const forceTLS = scheme === 'https' && window.location.protocol === 'https:';
     const port = Number(import.meta.env.VITE_REVERB_PORT ?? (forceTLS ? 443 : 8080));
