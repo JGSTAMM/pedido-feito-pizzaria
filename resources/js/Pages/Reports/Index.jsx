@@ -316,16 +316,28 @@ export default function Index({
 
                                     {/* Selected Day KPIs */}
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                                        <GlassPanel className="border-orange-500/30">
-                                            <p className="text-orange-300 text-[11px] font-black uppercase tracking-wider">Pizzas Equivalentes</p>
-                                            <h3 className="text-white text-3xl font-black mt-2 font-mono">
-                                                {formatPizzaQty(selectedDay.pizzas_equivalent)}
-                                            </h3>
-                                            <p className="text-xs text-text-muted mt-2">
-                                                {selectedDay.pizzas_grande} Grande{selectedDay.pizzas_grande !== 1 ? 's' : ''} • {selectedDay.pizzas_broto} Broto{selectedDay.pizzas_broto !== 1 ? 's' : ''}
-                                                {selectedDay.pizzas_promo > 0 ? ` • ${selectedDay.pizzas_promo} Promo` : ''}
-                                            </p>
-                                        </GlassPanel>
+                                        {(() => {
+                                            const totalPizzasDay =
+                                                Number(selectedDay.pizzas_grande || 0) +
+                                                Number(selectedDay.pizzas_broto || 0) +
+                                                Number(selectedDay.pizzas_promo || 0);
+
+                                            return (
+                                                <GlassPanel className="border-orange-500/30">
+                                                    <p className="text-orange-300 text-[11px] font-black uppercase tracking-wider">Total de Pizzas</p>
+                                                    <h3 className="text-white text-3xl font-black mt-2 font-mono">
+                                                        {totalPizzasDay}
+                                                    </h3>
+                                                    <p className="text-xs text-text-muted mt-2">
+                                                        {selectedDay.pizzas_grande} Grande{selectedDay.pizzas_grande !== 1 ? 's' : ''} • {selectedDay.pizzas_broto} Broto{selectedDay.pizzas_broto !== 1 ? 's' : ''}
+                                                        {selectedDay.pizzas_promo > 0 ? ` • ${selectedDay.pizzas_promo} Promo` : ''}
+                                                    </p>
+                                                    <p className="text-[11px] text-orange-300/80 mt-1 font-mono">
+                                                        {formatPizzaQty(selectedDay.pizzas_equivalent)} equiv. em massa
+                                                    </p>
+                                                </GlassPanel>
+                                            );
+                                        })()}
 
                                         <GlassPanel>
                                             <p className="text-emerald-400 text-[11px] font-black uppercase tracking-wider">Receita Líquida</p>
@@ -404,20 +416,27 @@ export default function Index({
                                                 <p className="text-text-muted text-sm py-4">Nenhum pedido registrado neste dia.</p>
                                             ) : (
                                                 <div className="space-y-3">
-                                                    {selectedDay.by_channel.map((ch) => (
-                                                        <div key={ch.channel} className="flex items-center justify-between gap-3 bg-white/[0.03] border border-white/5 rounded-xl px-4 py-3">
-                                                            <div>
-                                                                <p className="text-sm font-bold text-white">{CHANNEL_LABELS[ch.channel] || ch.channel}</p>
-                                                                <p className="text-xs text-text-muted">
-                                                                    {formatPizzaQty(ch.pizzas_equivalent)} pizzas equiv. ({ch.pizzas_grande}G / {ch.pizzas_broto}B{ch.pizzas_promo > 0 ? ` / ${ch.pizzas_promo}P` : ''}) • {ch.drinks_count} bebidas
-                                                                </p>
+                                                    {selectedDay.by_channel.map((ch) => {
+                                                        const chPizzasTotal =
+                                                            Number(ch.pizzas_grande || 0) +
+                                                            Number(ch.pizzas_broto || 0) +
+                                                            Number(ch.pizzas_promo || 0);
+
+                                                        return (
+                                                            <div key={ch.channel} className="flex items-center justify-between gap-3 bg-white/[0.03] border border-white/5 rounded-xl px-4 py-3">
+                                                                <div>
+                                                                    <p className="text-sm font-bold text-white">{CHANNEL_LABELS[ch.channel] || ch.channel}</p>
+                                                                    <p className="text-xs text-text-muted">
+                                                                        {chPizzasTotal} pizza{chPizzasTotal !== 1 ? 's' : ''} ({ch.pizzas_grande}G / {ch.pizzas_broto}B{ch.pizzas_promo > 0 ? ` / ${ch.pizzas_promo}P` : ''}) • {ch.drinks_count} bebidas
+                                                                    </p>
+                                                                </div>
+                                                                <div className="text-right">
+                                                                    <p className="text-sm font-black text-emerald-400 font-mono">{formatBRL(ch.revenue_net)}</p>
+                                                                    <p className="text-[11px] text-text-muted">{ch.orders_count} pedido{ch.orders_count !== 1 ? 's' : ''}</p>
+                                                                </div>
                                                             </div>
-                                                            <div className="text-right">
-                                                                <p className="text-sm font-black text-emerald-400 font-mono">{formatBRL(ch.revenue_net)}</p>
-                                                                <p className="text-[11px] text-text-muted">{ch.orders_count} pedido{ch.orders_count !== 1 ? 's' : ''}</p>
-                                                            </div>
-                                                        </div>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </div>
                                             )}
                                         </GlassPanel>
@@ -481,7 +500,7 @@ export default function Index({
                                                             <th className="py-3 pr-3">Hora</th>
                                                             <th className="py-3 pr-3">Cliente / Mesa</th>
                                                             <th className="py-3 pr-3">Canal</th>
-                                                            <th className="py-3 pr-3">Pizzas (G / B / Eq.)</th>
+                                                            <th className="py-3 pr-3">Pizzas (Total / G / B)</th>
                                                             <th className="py-3 pr-3">Itens</th>
                                                             <th className="py-3 pr-3">Status</th>
                                                             <th className="py-3 text-right">Total Líq.</th>
@@ -499,16 +518,23 @@ export default function Index({
                                                                     {CHANNEL_LABELS[ord.type] || ord.type}
                                                                 </td>
                                                                 <td className="py-3 pr-3 font-mono">
-                                                                    {ord.pizzas_equivalent > 0 ? (
-                                                                        <span className="text-orange-300 font-bold">
-                                                                            {formatPizzaQty(ord.pizzas_equivalent)} eq.{' '}
-                                                                            <span className="text-text-muted font-normal">
-                                                                                ({ord.pizzas_grande}G / {ord.pizzas_broto}B{ord.pizzas_promo > 0 ? ` / ${ord.pizzas_promo}P` : ''})
+                                                                    {(() => {
+                                                                        const ordPizzasTotal =
+                                                                            Number(ord.pizzas_grande || 0) +
+                                                                            Number(ord.pizzas_broto || 0) +
+                                                                            Number(ord.pizzas_promo || 0);
+
+                                                                        return ordPizzasTotal > 0 ? (
+                                                                            <span className="text-orange-300 font-bold">
+                                                                                {ordPizzasTotal}{' '}
+                                                                                <span className="text-text-muted font-normal">
+                                                                                    ({ord.pizzas_grande}G / {ord.pizzas_broto}B{ord.pizzas_promo > 0 ? ` / ${ord.pizzas_promo}P` : ''})
+                                                                                </span>
                                                                             </span>
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-text-muted">—</span>
-                                                                    )}
+                                                                        ) : (
+                                                                            <span className="text-text-muted">—</span>
+                                                                        );
+                                                                    })()}
                                                                 </td>
                                                                 <td className="py-3 pr-3 text-slate-300 max-w-xs truncate" title={ord.items_summary.join(', ')}>
                                                                     {ord.items_summary.join(', ')}
@@ -554,7 +580,8 @@ export default function Index({
                                                     <th className="py-3 pr-4">Grandes</th>
                                                     <th className="py-3 pr-4">Brotos</th>
                                                     <th className="py-3 pr-4">Promo</th>
-                                                    <th className="py-3 pr-4 text-orange-300">Pizzas Equiv.</th>
+                                                    <th className="py-3 pr-4 text-orange-300">Total Pizzas</th>
+                                                    <th className="py-3 pr-4 text-text-muted">Massas Eq.</th>
                                                     <th className="py-3 pr-4">Bebidas</th>
                                                     <th className="py-3 pr-4 text-right">Receita Líq.</th>
                                                     <th className="py-3 text-right">Lucro Líq.</th>
@@ -582,6 +609,9 @@ export default function Index({
                                                             <td className="py-3 pr-4 font-mono text-slate-200">{row.pizzas_broto}</td>
                                                             <td className="py-3 pr-4 font-mono text-slate-200">{row.pizzas_promo}</td>
                                                             <td className="py-3 pr-4 font-mono font-black text-orange-300">
+                                                                {Number(row.pizzas_grande || 0) + Number(row.pizzas_broto || 0) + Number(row.pizzas_promo || 0)}
+                                                            </td>
+                                                            <td className="py-3 pr-4 font-mono text-text-muted">
                                                                 {formatPizzaQty(row.pizzas_equivalent)}
                                                             </td>
                                                             <td className="py-3 pr-4 font-mono text-sky-300">{row.drinks_count}</td>
