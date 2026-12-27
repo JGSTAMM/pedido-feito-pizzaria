@@ -72,19 +72,24 @@ class FloorController extends Controller
                         'lead_time' => $readyAt ? (int) $createdAt->diffInMinutes($readyAt) : null,
                         'elapsed_minutes' => (int) $createdAt->diffInMinutes(now()),
                         'items' => $order->items->map(function ($item) {
-                            $isPizza = $item->type === 'pizza_custom';
+                            $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true)
+                                || $item->pizzaSize !== null
+                                || $item->flavors->isNotEmpty();
+                            $name = $isPizza
+                                ? ($item->description ?: ($item->pizzaSize?->name ? "Pizza {$item->pizzaSize->name}" : 'Pizza'))
+                                : ($item->description ?? $item->product?->name ?? 'Item');
 
                             return [
                                 'id' => $item->id,
                                 'quantity' => $item->quantity,
-                                'name' => $item->description ?? $item->product?->name ?? 'Item',
+                                'name' => $name,
                                 'unit_price' => (float) $item->unit_price,
                                 'price' => (float) $item->unit_price,
                                 'subtotal' => (float) $item->subtotal,
                                 'type' => $item->type ?? 'product',
                                 'is_pizza' => $isPizza,
                                 'size_name' => $isPizza ? ($item->pizzaSize?->name ?? null) : null,
-                                'flavor_names' => $isPizza ? $item->flavors->pluck('name')->toArray() : [],
+                                'flavor_names' => $isPizza ? $item->flavors->pluck('name')->values()->toArray() : [],
                                 'notes' => $item->notes ?? null,
                             ];
                         })->values()->toArray(),
@@ -107,9 +112,11 @@ class FloorController extends Controller
                         'lead_time' => $first->ready_at ? (int) $first->created_at->diffInMinutes($first->ready_at) : null,
                         'items' => $activeOrders->flatMap(function ($order) {
                             return $order->items->map(function ($item) {
-                                $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true);
+                                $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true)
+                                    || $item->pizzaSize !== null
+                                    || $item->flavors->isNotEmpty();
                                 $name = $isPizza
-                                    ? ($item->pizzaSize?->name ? "PIZZA {$item->pizzaSize->name}" : 'PIZZA')
+                                    ? ($item->pizzaSize?->name ? "PIZZA {$item->pizzaSize->name}" : ($item->description ?: 'PIZZA'))
                                     : ($item->product?->name ?? $item->description ?? 'Item');
 
                                 return [
@@ -826,9 +833,11 @@ class FloorController extends Controller
             'elapsed_minutes' => (int) $first->created_at->diffInMinutes(now()),
             'items' => $activeOrders->flatMap(function ($order) {
                 return $order->items->map(function ($item) {
-                    $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true);
+                    $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true)
+                        || $item->pizzaSize !== null
+                        || $item->flavors->isNotEmpty();
                     $name = $isPizza
-                        ? ($item->pizzaSize?->name ? "PIZZA {$item->pizzaSize->name}" : 'PIZZA')
+                        ? ($item->pizzaSize?->name ? "PIZZA {$item->pizzaSize->name}" : ($item->description ?: 'PIZZA'))
                         : ($item->product?->name ?? $item->description ?? 'Item');
 
                     return [

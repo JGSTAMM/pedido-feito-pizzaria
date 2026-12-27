@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\CashRegister;
 use App\Models\Order;
+use App\Models\PizzaFlavor;
+use App\Models\PizzaSize;
 use App\Models\Product;
 use App\Models\SaasPlan;
 use App\Models\SaasTenant;
@@ -188,5 +190,87 @@ class TableQrExclusiveOrderTest extends TestCase
         [, , $tableB] = $this->bootStoreFixture('pizzaria-tenant-b');
 
         $this->get("/{$tenantA->slug}/mesa/{$tableB->id}")->assertStatus(404);
+    }
+
+    public function test_table_qr_pizza_order_exposes_pizza_name_and_flavors_in_floor_and_waiter_orders_tabs(): void
+    {
+        [$tenant, , $table] = $this->bootStoreFixture('pizzaria-qr-flavors');
+        $admin = User::where('saas_tenant_id', $tenant->id)->firstOrFail();
+
+        $sizeGrande = PizzaSize::create([
+            'name' => 'Grande',
+            'slices' => 12,
+            'max_flavors' => 3,
+            'is_special_broto_rule' => false,
+        ]);
+
+        $cincoQueijos = PizzaFlavor::create([
+            'name' => 'Cinco Queijos',
+            'base_price' => 90.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        $lomboAbacaxi = PizzaFlavor::create([
+            'name' => 'Lombo com Abacaxi',
+            'base_price' => 95.00,
+            'is_active' => true,
+            'is_active_delivery' => true,
+            'show_on_digital_menu' => true,
+        ]);
+
+        // 1. Scan exclusive QR Code for table and place a 2-flavor pizza order
+        $this->get("/{$tenant->slug}/mesa/{$table->id}")->assertRedirect("/{$tenant->slug}");
+
+        $orderRes = $this->postJson('/api/online-orders', [
+            'customer_name' => '',
+            'customer_phone' => '',
+            'type' => 'dine_in',
+            'table_id' => $table->id,
+            'table_code' => $table->name,
+            'payment_method' => 'pay_at_table',
+            'items' => [
+                [
+                    'type' => 'pizza',
+                    'pizza_size_id' => $sizeGrande->id,
+                    'flavor_ids' => [$cincoQueijos->id, $lomboAbacaxi->id],
+                    'quantity' => 1,
+                ],
+            ],
+        ]);
+        $orderRes->assertStatus(201);
+
+        $order = Order::with('items')->findOrFail($orderRes->json('order_id'));
+        $this->assertSame('Pizza Grande', $order->items->first()->description);
+
+        // Also test backward compatibility when an already-created QR row had description = null
+        $order->items->first()->update(['description' => null]);
+
+        // 2. Floor (/floor) "Pedidos" tab must show Pizza Grande + both flavors (never generic "Item" with empty flavors)
+        $floorRes = $this->actingAs($admin)->get('/floor');
+        $floorRes->assertOk()->assertInertia(fn ($page) => $page
+            ->component('Floor/Index')
+            ->where('tables.0.active_orders.0.items.0.is_pizza', true)
+            ->where('tables.0.active_orders.0.items.0.name', 'Pizza Grande')
+            ->where('tables.0.active_orders.0.items.0.size_name', 'Grande')
+            ->has('tables.0.active_orders.0.items.0.flavor_names', 2)
+        );
+        $floorFlavors = $floorRes->original->getData()['page']['props']['tables'][0]['active_orders'][0]['items'][0]['flavor_names'];
+        $this->assertEqualsCanonicalizing(['Cinco Queijos', 'Lombo com Abacaxi'], $floorFlavors);
+
+        // 3. Waiter (/waiter) "Pedidos" tab must also show Pizza Grande + both flavors
+        $waiterRes = $this->actingAs($admin)->get('/waiter');
+        $waiterRes->assertOk()->assertInertia(fn ($page) => $page
+            ->component('Waiter/Index')
+            ->where('tables.0.active_orders.0.items.0.is_pizza', true)
+            ->where('tables.0.active_orders.0.items.0.name', 'Pizza Grande')
+            ->where('tables.0.active_orders.0.items.0.size_name', 'Grande')
+            ->has('tables.0.active_orders.0.items.0.flavor_names', 2)
+            ->where('tables.0.active_order.items.0.is_pizza', true)
+            ->where('tables.0.active_order.items.0.name', 'Pizza Grande')
+        );
+        $waiterFlavors = $waiterRes->original->getData()['page']['props']['tables'][0]['active_orders'][0]['items'][0]['flavor_names'];
+        $this->assertEqualsCanonicalizing(['Cinco Queijos', 'Lombo com Abacaxi'], $waiterFlavors);
     }
 }

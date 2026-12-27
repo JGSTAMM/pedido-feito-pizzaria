@@ -377,7 +377,7 @@ class ProcessOnlineCheckoutAction
             'subtotal' => $subtotal,
             'type' => 'pizza',
             'notes' => $notes,
-            'description' => $item['description'] ?? null,
+            'description' => $item['description'] ?? ($size ? "Pizza {$size->name}" : 'Pizza'),
         ]);
 
         $count = count($item['flavor_ids']);

@@ -46,19 +46,24 @@ class WaiterController extends Controller
                             'total' => (float) $order->total_amount,
                             'elapsed_minutes' => (int) $order->created_at->diffInMinutes(now()),
                             'items' => $order->items->map(function ($item) {
-                                $isPizza = $item->type === 'pizza_custom';
+                                $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true)
+                                    || $item->pizzaSize !== null
+                                    || $item->flavors->isNotEmpty();
+                                $name = $isPizza
+                                    ? ($item->description ?: ($item->pizzaSize?->name ? "Pizza {$item->pizzaSize->name}" : 'Pizza'))
+                                    : ($item->description ?? $item->product?->name ?? 'Item');
 
                                 return [
                                     'id' => $item->id,
                                     'quantity' => $item->quantity,
-                                    'name' => $item->description ?? $item->product?->name ?? 'Item',
+                                    'name' => $name,
                                     'price' => (float) $item->unit_price,
                                     'unit_price' => (float) $item->unit_price,
                                     'subtotal' => (float) $item->subtotal,
                                     'type' => $item->type ?? 'product',
                                     'is_pizza' => $isPizza,
                                     'size_name' => $isPizza ? ($item->pizzaSize?->name ?? null) : null,
-                                    'flavor_names' => $isPizza ? $item->flavors->pluck('name')->toArray() : [],
+                                    'flavor_names' => $isPizza ? $item->flavors->pluck('name')->values()->toArray() : [],
                                     'notes' => $item->notes ?? null,
                                 ];
                             })->values()->toArray(),
@@ -74,19 +79,24 @@ class WaiterController extends Controller
                         'elapsed_minutes' => (int) $activeOrders->first()->created_at->diffInMinutes(now()),
                         'items' => $activeOrders->flatMap(function ($order) {
                             return $order->items->map(function ($item) {
-                                $isPizza = $item->type === 'pizza_custom';
+                                $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true)
+                                    || $item->pizzaSize !== null
+                                    || $item->flavors->isNotEmpty();
+                                $name = $isPizza
+                                    ? ($item->description ?: ($item->pizzaSize?->name ? "Pizza {$item->pizzaSize->name}" : 'Pizza'))
+                                    : ($item->description ?? $item->product?->name ?? 'Item');
 
                                 return [
                                     'id' => $item->id,
                                     'quantity' => $item->quantity,
-                                    'name' => $item->description ?? $item->product?->name ?? 'Item',
+                                    'name' => $name,
                                     'price' => (float) $item->unit_price, // Needed for ReceiptPrint
                                     'unit_price' => (float) $item->unit_price,
                                     'subtotal' => (float) $item->subtotal,
                                     'type' => $item->type ?? 'product',
                                     'is_pizza' => $isPizza,
                                     'size_name' => $isPizza ? ($item->pizzaSize?->name ?? null) : null,
-                                    'flavor_names' => $isPizza ? $item->flavors->pluck('name')->toArray() : [],
+                                    'flavor_names' => $isPizza ? $item->flavors->pluck('name')->values()->toArray() : [],
                                     'notes' => $item->notes ?? null,
                                 ];
                             });
