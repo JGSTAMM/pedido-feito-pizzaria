@@ -315,6 +315,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/orders/{order}/print-bill', [OrderController::class, 'printBill'])
             ->middleware('throttle:15,1')
             ->name('orders.print-bill');
+        Route::post('/orders/{order}/transfer-to-table', [OrderController::class, 'transferToTable'])
+            ->middleware('throttle:20,1')
+            ->name('orders.transfer-to-table');
         Route::get('/floor', [FloorController::class, 'index']);
         Route::post('/floor/{table}/add-items', [FloorController::class, 'addItems']);
         Route::post('/floor/{table}/clear-comanda', [FloorController::class, 'clearComanda'])

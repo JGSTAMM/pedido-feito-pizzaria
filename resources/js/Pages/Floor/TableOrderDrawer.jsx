@@ -575,7 +575,8 @@ export default function TableOrderDrawer({
             ? paymentsToSend 
             : Object.values(paymentsToSend || {});
 
-        if (!activeOrder || safePayments.length === 0) return;
+        const { allow_zero_payment: allowZeroPayment = false, ...restExtras } = extras;
+        if (!activeOrder || (safePayments.length === 0 && !allowZeroPayment)) return;
         setCheckingOut(true);
 
         router.post(`/floor/${table.id}/pay`, {
@@ -585,7 +586,7 @@ export default function TableOrderDrawer({
                     method: p.method, 
                     amount: Math.round(Number(p.amount) * 100) 
                 })),
-            ...extras
+            ...restExtras
         }, {
             preserveScroll: true,
             onSuccess: () => {
@@ -732,13 +733,27 @@ export default function TableOrderDrawer({
                         <div className={`${isMobile ? 'p-4' : 'p-6'} border-b border-border-subtle bg-white/[0.01] space-y-6`}>
                             {activeOrders.length > 0 ? (
                                 <>
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
                                         <h3 className="text-lg font-bold text-white">{t('floor.drawer.tabs.account')}</h3>
-                                        <div className="bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
-                                            <span className="text-emerald-700 dark:text-emerald-400 text-lg font-black tracking-tight">
-                                                {formatCurrency(tableTotal)}
-                                            </span>
-                                        </div>
+                                        {(() => {
+                                            const totalAlreadyPaid = activeOrders.reduce((s, o) => s + (Number(o.paid_amount) || 0), 0);
+                                            const totalRemaining = Math.max(0, tableTotal - totalAlreadyPaid);
+
+                                            return (
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    {totalAlreadyPaid > 0 && (
+                                                        <div className="bg-sky-500/10 px-2.5 py-1.5 rounded-xl border border-sky-500/25 text-xs font-bold text-sky-300">
+                                                            Já pago: {formatCurrency(totalAlreadyPaid)} • Falta: {formatCurrency(totalRemaining)}
+                                                        </div>
+                                                    )}
+                                                    <div className="bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
+                                                        <span className="text-emerald-700 dark:text-emerald-400 text-lg font-black tracking-tight">
+                                                            {formatCurrency(tableTotal)}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
 
                                     <div className="space-y-4">
@@ -753,9 +768,17 @@ export default function TableOrderDrawer({
                                                         <p className="text-[10px] text-primary uppercase font-black tracking-[0.2em] mb-1 leading-none">
                                                             {t('floor.drawer.orderCode')}
                                                         </p>
-                                                        <span className="text-3xl font-black text-white tracking-tighter leading-none">
-                                                            #{orderCode}
-                                                        </span>
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <span className="text-3xl font-black text-white tracking-tighter leading-none">
+                                                                #{orderCode}
+                                                            </span>
+                                                            {order.is_paid && (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
+                                                                    <span className="material-symbols-outlined text-[12px]">check_circle</span>
+                                                                    Já Pago ({formatCurrency(Number(order.paid_amount) || Number(order.total) || 0)})
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </div>
                                                     <div className="flex items-center gap-2">
                                                         <div className="text-right flex flex-col items-end gap-2">

@@ -18,6 +18,11 @@ export function useCheckoutMath({ activeOrders }) {
         [activeOrders]
     );
 
+    const alreadyPaid = useMemo(
+        () => activeOrders.reduce((s, o) => s + (Number(o.paid_amount) || 0), 0),
+        [activeOrders]
+    );
+
     const serviceFeeAmount = useMemo(() => {
         if (!serviceFeeEnabled) return 0;
         const numeric = Math.max(0, Number(serviceFeeValue) || 0);
@@ -64,6 +69,11 @@ export function useCheckoutMath({ activeOrders }) {
         [subtotal, serviceFeeAmount, discountAmount]
     );
 
+    const amountDue = useMemo(
+        () => Math.max(0, grandTotal - alreadyPaid),
+        [grandTotal, alreadyPaid]
+    );
+
     const resetDiscount = () => {
         setDiscountUnlocked(false);
         setDiscountValue(0);
@@ -103,5 +113,7 @@ export function useCheckoutMath({ activeOrders }) {
         applyDiscount,
         resetDiscount,
         grandTotal,
+        alreadyPaid,
+        amountDue,
     };
 }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application\CashRegister\CashRegisterLockService;
 use App\Application\Orders\CancelOrDeleteOrderAction;
 use App\Application\Orders\OrderActionException;
+use App\Application\Orders\TransferOrderToTableAction;
 use App\Application\Printing\OrderItemClassifier;
 use App\Application\Printing\OrderPrintPresenter;
 use App\Application\Printing\PrintQueueService;
@@ -32,6 +33,7 @@ class OrderController extends Controller
         private readonly CancelOrDeleteOrderAction $cancelOrDeleteOrderAction,
         private readonly CashRegisterLockService $cashRegisterLockService,
         private readonly PrintQueueService $printQueueService,
+        private readonly TransferOrderToTableAction $transferOrderToTableAction,
     ) {}
 
     /**
@@ -252,6 +254,7 @@ class OrderController extends Controller
             'orders' => $orders,
             'stats' => $stats,
             'couriers' => Courier::where('is_active', true)->orderBy('name')->get(['id', 'name', 'phone']),
+            'tables' => Table::orderBy('name')->get(['id', 'name', 'status']),
             'printAgent' => $this->printQueueService->getAgentStatus(),
             'initialViewMode' => $requestedMode,
         ]);
@@ -905,6 +908,47 @@ class OrderController extends Controller
                 'refunded' => $refundedOnline,
                 'refund_id' => $refundId,
                 'message' => $message,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $message);
+    }
+
+    /**
+     * Transfers a counter/pickup (or walk-in delivery) order to a salon table,
+     * preserving items, flavors, and any already-paid payments.
+     */
+    public function transferToTable(Request $request, Order $order): JsonResponse|RedirectResponse
+    {
+        $validated = $request->validate([
+            'target_table_id' => ['required', 'uuid', 'exists:tables,id'],
+        ]);
+
+        $targetTable = Table::findOrFail($validated['target_table_id']);
+
+        try {
+            $transferred = $this->transferOrderToTableAction->execute($order, $targetTable, $request->user());
+        } catch (OrderActionException $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], $e->getStatus());
+            }
+
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+
+        $shortCode = $transferred->short_code ?: strtoupper(substr((string) $transferred->id, 0, 5));
+        $message = "Pedido #{$shortCode} transferido para {$targetTable->name} com sucesso!";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'order_id' => $transferred->id,
+                'table_id' => $targetTable->id,
+                'table_name' => $targetTable->name,
             ]);
         }
 

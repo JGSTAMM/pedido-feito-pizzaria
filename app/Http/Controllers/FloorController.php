@@ -49,22 +49,42 @@ class FloorController extends Controller
 
     public function index(): Response
     {
-        $tables = Table::with(['activeOrders.items.product', 'activeOrders.items.pizzaSize', 'activeOrders.items.flavors'])
+        $tables = Table::with(['activeOrders.items.product', 'activeOrders.items.pizzaSize', 'activeOrders.items.flavors', 'activeOrders.payments'])
             ->get()
             ->map(function ($table) {
                 /** @var Table $table */
                 $activeOrders = $table->activeOrders;
                 $hasActive = $activeOrders->isNotEmpty();
 
-                $mappedOrders = $activeOrders->map(function ($order) {
+                $resolveOrderPaidAmount = static function (Order $order): float {
+                    $orderNet = max(0.0, round((float) $order->total_amount - ((float) ($order->discount_amount ?? 0) / 100), 2));
+                    $recorded = round((float) $order->payments->sum(fn ($p) => (float) $p->amount), 2);
+                    if ($recorded > 0) {
+                        return min($orderNet, $recorded);
+                    }
+                    if ($order->paid_at !== null || $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED) {
+                        return $orderNet;
+                    }
+
+                    return 0.0;
+                };
+
+                $mappedOrders = $activeOrders->map(function ($order) use ($resolveOrderPaidAmount) {
                     $createdAt = $order->created_at;
                     $readyAt = $order->ready_at;
+                    $orderTotal = (float) $order->total_amount;
+                    $paidAmount = $resolveOrderPaidAmount($order);
+                    $remainingAmount = max(0.0, round($orderTotal - $paidAmount, 2));
 
                     return [
                         'id' => $order->id,
                         'short_code' => $order->short_code,
-                        'total' => (float) $order->total_amount,
+                        'total' => $orderTotal,
+                        'paid_amount' => $paidAmount,
+                        'remaining_amount' => $remainingAmount,
+                        'is_paid' => $paidAmount > 0 && $remainingAmount <= 0.01,
                         'status' => $order->status,
+                        'notes' => $order->notes,
                         'created_at' => $createdAt->toIso8601String(),
                         'created_at_time' => $createdAt->format('H:i'),
                         'paid_at_time' => $order->paid_at?->format('H:i'),
@@ -99,12 +119,16 @@ class FloorController extends Controller
                 $summaryOrder = null;
                 if ($hasActive) {
                     $first = $activeOrders->first();
+                    $summaryTotal = (float) $activeOrders->sum('total_amount');
+                    $summaryPaid = round((float) $activeOrders->sum(fn ($o) => $resolveOrderPaidAmount($o)), 2);
                     $summaryOrder = [
                         'id' => $first->id,
                         'short_code' => $first->short_code,
                         'table_name' => $table->name,
                         'customer_name' => $first->customer_name ?? 'Cliente',
-                        'total' => (float) $activeOrders->sum('total_amount'),
+                        'total' => $summaryTotal,
+                        'already_paid' => $summaryPaid,
+                        'remaining_total' => max(0.0, round($summaryTotal - $summaryPaid, 2)),
                         'status' => $first->status,
                         'created_at_time' => $first->created_at->format('H:i'),
                         'elapsed_minutes' => (int) $first->created_at->diffInMinutes(now()),
@@ -554,7 +578,7 @@ class FloorController extends Controller
     public function payAndClose(Request $request, Table $table)
     {
         $validated = $request->validate([
-            'payments' => 'required|array|min:1',
+            'payments' => 'nullable|array',
             'payments.*.method' => 'required|string|in:dinheiro,pix,pix_balcao,credito,debito',
             'payments.*.amount' => 'required|integer|min:0',
             'service_fee_cents' => 'nullable|integer|min:0',
@@ -600,7 +624,7 @@ class FloorController extends Controller
         try {
             $this->settleTableModule->execute(
                 table: $table,
-                payments: $validated['payments'],
+                payments: $validated['payments'] ?? [],
                 settledBy: $request->user(),
                 options: [
                     'amounts_in_cents' => true,

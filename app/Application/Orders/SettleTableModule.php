@@ -71,6 +71,7 @@ class SettleTableModule
             ) {
                 /** @var Collection<int, Order> $orders */
                 $orders = $table->activeOrders()
+                    ->with('payments')
                     ->orderBy('created_at')
                     ->lockForUpdate()
                     ->get();
@@ -81,6 +82,21 @@ class SettleTableModule
 
                 $totalAmountCents = (int) $orders->sum(function (Order $order) {
                     return (int) $order->getRawOriginal('total_amount');
+                });
+
+                // Credit any payments already collected (e.g. counter/pickup order paid before transferring to table)
+                // Capped per order to that order's own total so counter cash change never subsidizes new table items.
+                $alreadyPaidCents = (int) $orders->sum(function (Order $order): int {
+                    $orderTotalCents = max(0, (int) $order->getRawOriginal('total_amount') - (int) ($order->discount_amount ?? 0));
+                    $recordedCents = (int) $order->payments->sum(fn (Payment $p) => (int) round(((float) $p->amount) * 100));
+                    if ($recordedCents > 0) {
+                        return min($orderTotalCents, $recordedCents);
+                    }
+                    if ($order->paid_at !== null || $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED) {
+                        return $orderTotalCents;
+                    }
+
+                    return 0;
                 });
 
                 $grossTotalCents = $totalAmountCents + $serviceFeeCents;
@@ -101,8 +117,9 @@ class SettleTableModule
 
                 $totalPaidCents = array_sum(array_column($paymentPool, 'amount_cents'));
                 $expectedTotalCents = max(0, $grossTotalCents - $discountCents);
+                $remainingDueCents = max(0, $expectedTotalCents - $alreadyPaidCents);
 
-                if ($totalPaidCents < $expectedTotalCents) {
+                if ($totalPaidCents < $remainingDueCents) {
                     throw new OrderActionException(__('order.payment.insufficient_amount'), 400);
                 }
 
@@ -147,7 +164,7 @@ class SettleTableModule
                     }
                 }
 
-                $changeCents = max(0, $totalPaidCents - $expectedTotalCents);
+                $changeCents = max(0, $totalPaidCents - $remainingDueCents);
                 $primaryPreviousStatus = $primaryOrder->status ?? 'ready';
 
                 $primaryOrder->update([

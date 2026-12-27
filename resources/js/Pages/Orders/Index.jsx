@@ -169,10 +169,12 @@ function LiveElapsedBadge({ createdAtIso, fallbackText }) {
 function OrderDetailsModal({
     order,
     couriers = [],
+    tables = [],
     onClose,
     onDeleteOrder,
     onCancelRefundOrder,
     onReceivePayment,
+    onTransferToTable,
     onAssignCourier,
     onAdvanceStatus,
     onPrintOrder,
@@ -200,6 +202,7 @@ function OrderDetailsModal({
     const isAwaitingPayment = order.status === 'awaiting_payment';
     const canDelete = !['cancelled', 'rejected'].includes(order.status);
     const canReceivePayment = !order.is_paid && canDelete && !isAwaitingPayment;
+    const canTransferToTable = !order.table_name && !['salon', 'dine_in'].includes(order.type) && canDelete && !isAwaitingPayment && tables.length > 0;
 
     const allItems = Array.isArray(order.items) ? order.items : [];
     const beverages = allItems.filter((i) => Boolean(i.is_beverage));
@@ -593,6 +596,16 @@ function OrderDetailsModal({
                                 Receber Pagamento
                             </button>
                         )}
+                        {canTransferToTable && (
+                            <button
+                                type="button"
+                                onClick={() => onTransferToTable?.(order)}
+                                className="h-9 px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 pf-keep-white text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">table_restaurant</span>
+                                Transferir p/ Mesa
+                            </button>
+                        )}
                         {canDelete && (
                             <button
                                 type="button"
@@ -631,6 +644,7 @@ export default function Index({
     orders = { data: [], links: [], total: 0 },
     stats = {},
     couriers = [],
+    tables = [],
     printAgent = {},
     initialViewMode = 'kanban',
 }) {
@@ -647,10 +661,38 @@ export default function Index({
     const [orderToDelete, setOrderToDelete] = useState(null);
     const [orderToCancelRefund, setOrderToCancelRefund] = useState(null);
     const [orderToPay, setOrderToPay] = useState(null);
+    const [orderToTransferTable, setOrderToTransferTable] = useState(null);
+    const [transferringTableId, setTransferringTableId] = useState(null);
     const [orderToDispatch, setOrderToDispatch] = useState(null);
     const [isCallCourierOpen, setIsCallCourierOpen] = useState(false);
     const [printingOrderId, setPrintingOrderId] = useState(null);
     const [printFeedback, setPrintFeedback] = useState(null);
+
+    const handleTransferOrderToTable = async (order, targetTable) => {
+        if (!order || !targetTable || transferringTableId) return;
+        setTransferringTableId(targetTable.id);
+        setPrintFeedback(null);
+        try {
+            const res = await axios.post(`/orders/${order.id}/transfer-to-table`, {
+                target_table_id: targetTable.id,
+            });
+            setOrderToTransferTable(null);
+            setPrintFeedback({
+                type: 'success',
+                text: res?.data?.message || `Pedido transferido para ${targetTable.name}!`,
+            });
+            setTimeout(() => setPrintFeedback(null), 5000);
+            router.reload({ preserveScroll: true });
+        } catch (err) {
+            setPrintFeedback({
+                type: 'error',
+                text: err?.response?.data?.message || 'Não foi possível transferir o pedido para a mesa.',
+            });
+            setTimeout(() => setPrintFeedback(null), 5000);
+        } finally {
+            setTransferringTableId(null);
+        }
+    };
 
     const handlePrintOrderBill = async (order) => {
         if (!order || printingOrderId) return;
@@ -1302,6 +1344,7 @@ export default function Index({
             <OrderDetailsModal
                 order={selectedOrder}
                 couriers={couriers}
+                tables={tables}
                 onClose={() => setSelectedOrder(null)}
                 onDeleteOrder={(ord) => {
                     setSelectedOrder(null);
@@ -1314,6 +1357,10 @@ export default function Index({
                 onReceivePayment={(ord) => {
                     setSelectedOrder(null);
                     setOrderToPay(ord);
+                }}
+                onTransferToTable={(ord) => {
+                    setSelectedOrder(null);
+                    setOrderToTransferTable(ord);
                 }}
                 onAssignCourier={handleAssignCourier}
                 onAdvanceStatus={handleAdvanceStatus}
@@ -1350,6 +1397,114 @@ export default function Index({
                     setTimeout(() => setPrintFeedback(null), 5000);
                 }}
             />
+
+            {orderToTransferTable && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+                    onClick={() => !transferringTableId && setOrderToTransferTable(null)}
+                    role="dialog"
+                    aria-modal="true"
+                >
+                    <div
+                        className="bg-surface w-full max-w-lg rounded-2xl border border-border-subtle shadow-2xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-5 py-4 border-b border-border-subtle bg-surface-card flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                                <span className="material-symbols-outlined text-teal-600 dark:text-teal-400 text-[22px]">table_restaurant</span>
+                                <div>
+                                    <h3 className="text-sm font-black text-text-main">
+                                        Transferir Pedido #{orderToTransferTable.short_code} para Mesa
+                                    </h3>
+                                    <p className="text-[11px] text-text-muted">
+                                        Escolha a mesa onde o cliente vai sentar (livre ou já ocupada)
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={Boolean(transferringTableId)}
+                                onClick={() => setOrderToTransferTable(null)}
+                                className="w-8 h-8 rounded-lg border border-border-subtle text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer"
+                            >
+                                <span className="material-symbols-outlined text-[18px]">close</span>
+                            </button>
+                        </div>
+
+                        <div className="p-5 space-y-4">
+                            <div className="p-3 rounded-xl bg-surface-card border border-border-subtle text-xs flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                    <p className="font-bold text-text-main truncate">{orderToTransferTable.customer_name}</p>
+                                    <p className="text-text-muted truncate">
+                                        {(orderToTransferTable.items_summary || []).join(' • ') || `${orderToTransferTable.items_count} item(ns)`}
+                                    </p>
+                                </div>
+                                <span className="font-mono font-black text-text-main shrink-0">
+                                    {formatCurrency(orderToTransferTable.total_amount)}
+                                </span>
+                            </div>
+
+                            {orderToTransferTable.is_paid && (
+                                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+                                    <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">verified</span>
+                                    <div>
+                                        <p className="font-bold">Pedido já está pago ({formatCurrency(orderToTransferTable.total_amount)})</p>
+                                        <p className="text-[11px] opacity-90 mt-0.5">
+                                            Ao transferir para a mesa, esse valor fica registrado como já quitado e <strong>não será cobrado novamente</strong> quando você fechar a conta da mesa.
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+                                {tables.map((tbl) => {
+                                    const isOccupied = tbl.status === 'occupied';
+                                    const isBusy = transferringTableId === tbl.id;
+
+                                    return (
+                                        <button
+                                            key={tbl.id}
+                                            type="button"
+                                            disabled={Boolean(transferringTableId)}
+                                            onClick={() => handleTransferOrderToTable(orderToTransferTable, tbl)}
+                                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50 ${
+                                                isOccupied
+                                                    ? 'bg-purple-500/10 border-purple-500/30 hover:border-purple-500/60'
+                                                    : 'bg-surface-card border-border-subtle hover:border-teal-500/60 hover:bg-teal-500/5'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-1">
+                                                <span className="text-xs font-black text-text-main truncate">{tbl.name}</span>
+                                                <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
+                                                    isOccupied
+                                                        ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300'
+                                                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                }`}>
+                                                    {isOccupied ? 'Ocupada' : 'Livre'}
+                                                </span>
+                                            </div>
+                                            <p className="text-[10px] text-text-muted mt-1">
+                                                {isBusy ? 'Transferindo...' : (isOccupied ? 'Juntar à comanda' : 'Abrir esta mesa')}
+                                            </p>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="pt-2 border-t border-border-subtle flex justify-end">
+                                <button
+                                    type="button"
+                                    disabled={Boolean(transferringTableId)}
+                                    onClick={() => setOrderToTransferTable(null)}
+                                    className="h-8 px-3.5 rounded-lg border border-border-subtle text-xs font-semibold text-text-main cursor-pointer"
+                                >
+                                    Cancelar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {orderToDispatch && (
                 <div

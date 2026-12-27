@@ -56,13 +56,15 @@ export default function CheckoutModal({
         serviceFeeAmount,
         discountAmount,
         grandTotal,
+        alreadyPaid,
+        amountDue,
         resetDiscount,
         applyDiscount
     } = useCheckoutMath({ activeOrders });
 
     const totalPaid = payments.reduce((s, p) => s + p.amount, 0);
-    const remaining = Math.max(0, grandTotal - totalPaid);
-    const change = Math.max(0, totalPaid - grandTotal);
+    const remaining = Math.max(0, amountDue - totalPaid);
+    const change = Math.max(0, totalPaid - amountDue);
 
     // Auto-prefill input with remaining balance when modal opens or when remaining changes
     useEffect(() => {
@@ -78,6 +80,7 @@ export default function CheckoutModal({
             service_fee_cents: Math.round(serviceFeeAmount * 100),
             discount_cents: Math.round(discountAmount * 100),
             discount_supervisor_id: supervisorId,
+            allow_zero_payment: amountDue <= 0.01,
         });
     };
 
@@ -120,6 +123,11 @@ export default function CheckoutModal({
                         <p className="text-xl sm:text-3xl font-black text-white tracking-tight">
                             {formatCurrency(grandTotal)}
                         </p>
+                        {alreadyPaid > 0 && (
+                            <p className="text-[11px] font-bold text-emerald-300 mt-1">
+                                Já pago: {formatCurrency(alreadyPaid)} • A cobrar: {formatCurrency(amountDue)}
+                            </p>
+                        )}
                     </div>
 
                     {/* Remaining Card */}
@@ -461,7 +469,7 @@ export default function CheckoutModal({
                                 <button
                                     type="button"
                                     onClick={onFinish}
-                                    disabled={checkingOut || totalPaid < grandTotal - 0.01}
+                                    disabled={checkingOut || totalPaid < amountDue - 0.01}
                                     className="flex-[2] py-3.5 sm:py-4 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-20 disabled:bg-white/20 text-black font-black rounded-2xl transition-all shadow-[0_20px_40px_-12px_rgba(16,185,129,0.3)] flex items-center justify-center gap-2 sm:gap-3 active:scale-[0.98]"
                                 >
                                     {checkingOut ? (
@@ -469,15 +477,17 @@ export default function CheckoutModal({
                                     ) : (
                                         <>
                                             <span className="material-symbols-outlined text-[20px] sm:text-[24px]">check_circle</span>
-                                            <span className="text-sm sm:text-base tracking-tight">{t('floor.drawer.checkout.finish_table')}</span>
+                                            <span className="text-sm sm:text-base tracking-tight">
+                                                {amountDue <= 0.01 ? 'Fechar Mesa (Já Quitado)' : t('floor.drawer.checkout.finish_table')}
+                                            </span>
                                         </>
                                     )}
                                 </button>
                             </div>
 
-                            {totalPaid < grandTotal - 0.01 && (
+                            {totalPaid < amountDue - 0.01 && (
                                 <p className="text-center text-[9px] sm:text-[10px] font-bold text-orange-400/80 uppercase tracking-widest animate-pulse">
-                                    {t('floor.drawer.checkout.missing_amount', { amount: formatCurrency(grandTotal - totalPaid) })}
+                                    {t('floor.drawer.checkout.missing_amount', { amount: formatCurrency(amountDue - totalPaid) })}
                                 </p>
                             )}
                         </div>

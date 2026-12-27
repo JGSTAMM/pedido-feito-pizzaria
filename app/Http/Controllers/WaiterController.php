@@ -26,24 +26,45 @@ class WaiterController extends Controller
 
     public function index(): Response
     {
-        $tables = Table::with(['activeOrders.items.product', 'activeOrders.items.pizzaSize', 'activeOrders.items.flavors'])
+        $tables = Table::with(['activeOrders.items.product', 'activeOrders.items.pizzaSize', 'activeOrders.items.flavors', 'activeOrders.payments'])
             ->get()
             ->map(function ($table) {
                 /** @var Table $table */
                 $activeOrders = $table->activeOrders;
                 $hasActive = $activeOrders->isNotEmpty();
 
+                $resolveOrderPaidAmount = static function (Order $order): float {
+                    $orderNet = max(0.0, round((float) $order->total_amount - ((float) ($order->discount_amount ?? 0) / 100), 2));
+                    $recorded = round((float) $order->payments->sum(fn ($p) => (float) $p->amount), 2);
+                    if ($recorded > 0) {
+                        return min($orderNet, $recorded);
+                    }
+                    if ($order->paid_at !== null || $order->online_payment_status === Order::ONLINE_PAYMENT_APPROVED) {
+                        return $orderNet;
+                    }
+
+                    return 0.0;
+                };
+
                 return [
                     'id' => $table->id,
                     'name' => $table->name,
                     'status' => ($hasActive || $table->status === 'occupied') ? 'occupied' : 'free',
                     'seats' => $table->capacity ?? 4,
-                    'active_orders' => $activeOrders->map(function ($order) {
+                    'active_orders' => $activeOrders->map(function ($order) use ($resolveOrderPaidAmount) {
+                        $orderTotal = (float) $order->total_amount;
+                        $paidAmount = $resolveOrderPaidAmount($order);
+                        $remainingAmount = max(0.0, round($orderTotal - $paidAmount, 2));
+
                         return [
                             'id' => $order->id,
                             'short_code' => $order->short_code,
                             'status' => $order->status,
-                            'total' => (float) $order->total_amount,
+                            'total' => $orderTotal,
+                            'paid_amount' => $paidAmount,
+                            'remaining_amount' => $remainingAmount,
+                            'is_paid' => $paidAmount > 0 && $remainingAmount <= 0.01,
+                            'notes' => $order->notes,
                             'elapsed_minutes' => (int) $order->created_at->diffInMinutes(now()),
                             'items' => $order->items->map(function ($item) {
                                 $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true)
