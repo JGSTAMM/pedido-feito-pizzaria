@@ -61,6 +61,7 @@ class AiPendingActionExecutor
                 'create_social_post' => $this->executeCreateSocialPost($payload),
                 'create_meta_ad_draft' => $this->executeCreateMetaAdDraft($payload, $settings),
                 'toggle_high_demand' => $this->executeToggleHighDemand($payload, $settings),
+                'toggle_preorder' => $this->executeTogglePreorder($payload, $settings),
                 default => throw new \RuntimeException("Tipo de ação desconhecido: {$locked->action_type}"),
             };
 
@@ -388,5 +389,15 @@ class AiPendingActionExecutor
         return $active
             ? "Modo Alta Demanda ATIVADO (+{$extraMinutes} min extras no prazo do cardápio digital)."
             : 'Modo Alta Demanda DESATIVADO (prazo de entrega voltou ao normal).';
+    }
+
+    private function executeTogglePreorder(array $payload, StoreSetting $settings): string
+    {
+        $active = (bool) ($payload['active'] ?? false);
+        $settings->update(['allow_preorder_when_closed' => $active]);
+
+        return $active
+            ? 'Pré-reserva com loja fechada ATIVADA (clientes fora do horário podem pré-reservar com nome, celular e horário).'
+            : 'Pré-reserva com loja fechada DESATIVADA (Maya apenas acolhe e informa a próxima abertura).';
     }
 }

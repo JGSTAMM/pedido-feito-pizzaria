@@ -26,6 +26,7 @@ export default function AppLayout({ children, topBar = null }) {
     const [showStoreSwitcher, setShowStoreSwitcher] = useState(false);
     const [togglingStore, setTogglingStore] = useState(false);
     const [togglingDemand, setTogglingDemand] = useState(false);
+    const [togglingPreorder, setTogglingPreorder] = useState(false);
     const [soundAlerts, setSoundAlerts] = useState(() => {
         if (typeof window !== 'undefined') {
             return localStorage.getItem('pf_sound_alerts') !== 'false';
@@ -43,6 +44,7 @@ export default function AppLayout({ children, topBar = null }) {
     const storeSetting = props.storeSetting || {};
     const isStoreOpen = storeSetting.is_open ?? true;
     const isHighDemand = Boolean(storeSetting.high_demand_active);
+    const isPreorderEnabled = Boolean(storeSetting.allow_preorder_when_closed);
     const isAdmin = (props.auth?.user?.role || '').toLowerCase() === 'admin';
     const isSuperAdmin = Boolean(props.auth?.user?.is_super_admin);
     const isSaasHqMode = Boolean(props.isSaasHqMode);
@@ -154,6 +156,19 @@ export default function AppLayout({ children, topBar = null }) {
             {
                 preserveScroll: true,
                 onFinish: () => setTogglingDemand(false),
+            }
+        );
+    };
+
+    const handleTogglePreorder = () => {
+        if (togglingPreorder) return;
+        setTogglingPreorder(true);
+        router.post(
+            '/settings/preorder',
+            { allow_preorder_when_closed: !isPreorderEnabled },
+            {
+                preserveScroll: true,
+                onFinish: () => setTogglingPreorder(false),
             }
         );
     };
@@ -970,6 +985,21 @@ export default function AppLayout({ children, topBar = null }) {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={handleTogglePreorder}
+                                disabled={togglingPreorder}
+                                className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer ${
+                                    isPreorderEnabled
+                                        ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                                        : 'bg-surface hover:bg-surface-hover text-text-muted border-border-subtle'
+                                }`}
+                                title="Permite que a Maya receba pré-reservas identificadas quando a loja estiver fechada"
+                            >
+                                <span className="material-symbols-outlined text-[14px]">event_available</span>
+                                {isPreorderEnabled ? 'Pré-reserva ativa' : 'Pré-reserva'}
+                            </button>
+
                             <button
                                 type="button"
                                 onClick={handleToggleHighDemand}

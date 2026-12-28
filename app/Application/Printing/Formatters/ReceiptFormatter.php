@@ -53,6 +53,13 @@ class ReceiptFormatter
         $printer->setEmphasis(false);
         $printer->text(str_repeat('=', $this->paperWidth)."\n");
 
+        if ($order->scheduled_for !== null) {
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->setEmphasis(true);
+            $printer->text('*** PRE-RESERVA: '.$order->scheduled_for->format('d/m H:i')." ***\n");
+            $printer->setEmphasis(false);
+        }
+
         // Fulfillment / Time info
         $printer->setJustification(Printer::JUSTIFY_LEFT);
         $time = $order->created_at->format('H:i');
@@ -151,6 +158,13 @@ class ReceiptFormatter
         $printer->setEmphasis(false);
         $printer->text("Pizzaria\n");
         $printer->text(str_repeat('=', $this->paperWidth)."\n");
+
+        if ($order->scheduled_for !== null) {
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->setEmphasis(true);
+            $printer->text('*** PRE-RESERVA: '.$order->scheduled_for->format('d/m H:i')." ***\n");
+            $printer->setEmphasis(false);
+        }
 
         // Order info
         $printer->setJustification(Printer::JUSTIFY_LEFT);

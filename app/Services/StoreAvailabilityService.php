@@ -19,6 +19,16 @@ class StoreAvailabilityService
         6 => 'saturday',
     ];
 
+    private const DAY_PT = [
+        'sunday' => 'domingo',
+        'monday' => 'segunda-feira',
+        'tuesday' => 'terça-feira',
+        'wednesday' => 'quarta-feira',
+        'thursday' => 'quinta-feira',
+        'friday' => 'sexta-feira',
+        'saturday' => 'sábado',
+    ];
+
     /**
      * Evaluate whether the digital menu can accept online orders right now.
      *
@@ -33,6 +43,7 @@ class StoreAvailabilityService
             : CarbonImmutable::now($timezone);
 
         $isStoreOpen = $setting ? (bool) $setting->is_open : true;
+        $allowPreorderWhenClosed = $setting ? (bool) ($setting->allow_preorder_when_closed ?? false) : false;
         $activeRegister = CashRegister::where('status', 'open')->latest()->first();
         $isCashRegisterOpen = $activeRegister !== null;
 
@@ -45,9 +56,14 @@ class StoreAvailabilityService
             is_array($openingHours) ? $openingHours : null,
             $currentTime
         );
+        $nextOpening = $this->resolveNextOpening(
+            is_array($openingHours) ? $openingHours : null,
+            $currentTime
+        );
 
         $reason = $this->resolveClosedReason($isStoreOpen, $isCashRegisterOpen, $isWithinHours);
         $isAcceptingOrders = $reason === null;
+        $canAcceptPreorder = ! $isAcceptingOrders && $allowPreorderWhenClosed && $nextOpening !== null;
 
         return [
             'is_accepting_orders' => $isAcceptingOrders,
@@ -59,6 +75,181 @@ class StoreAvailabilityService
             'is_within_opening_hours' => $isWithinHours,
             'cash_register_id' => $activeRegister?->id,
             'today_hours' => $todayHours,
+            'allow_preorder_when_closed' => $allowPreorderWhenClosed,
+            'can_accept_preorder' => $canAcceptPreorder,
+            'next_opening' => $nextOpening,
+        ];
+    }
+
+    /**
+     * Resolves the next upcoming opening shift window based on opening_hours.
+     *
+     * @return array<string, string>|null
+     */
+    public function resolveNextOpening(?array $openingHours, ?CarbonInterface $now = null): ?array
+    {
+        $timezone = config('app.timezone', 'America/Sao_Paulo');
+        $currentTime = $now
+            ? CarbonImmutable::instance($now)->setTimezone($timezone)
+            : CarbonImmutable::now($timezone);
+
+        if (empty($openingHours)) {
+            $fallbackStart = $currentTime->addHour()->startOfHour();
+            if ($fallbackStart->lessThanOrEqualTo($currentTime->addMinutes(15))) {
+                $fallbackStart = $fallbackStart->addHour();
+            }
+            $fallbackEnd = $fallbackStart->endOfDay();
+
+            return [
+                'date' => $fallbackStart->format('Y-m-d'),
+                'date_br' => $fallbackStart->format('d/m'),
+                'open_time' => $fallbackStart->format('H:i'),
+                'close_time' => $fallbackEnd->format('H:i'),
+                'open_at' => $fallbackStart->toIso8601String(),
+                'close_at' => $fallbackEnd->toIso8601String(),
+                'relative_day' => $fallbackStart->isSameDay($currentTime) ? 'today' : 'tomorrow',
+                'day_label' => $fallbackStart->isSameDay($currentTime) ? 'hoje' : 'amanhã',
+                'natural_phrase' => ($fallbackStart->isSameDay($currentTime) ? 'hoje' : 'amanhã').' a partir das '.$fallbackStart->format('H:i'),
+            ];
+        }
+
+        for ($offset = 0; $offset <= 7; $offset++) {
+            $candidateDay = $currentTime->addDays($offset);
+            $dayKey = self::DAY_MAP[$candidateDay->dayOfWeek] ?? null;
+            $config = $dayKey ? ($openingHours[$dayKey] ?? null) : null;
+
+            if (! is_array($config) || ! empty($config['closed']) || empty($config['open']) || empty($config['close'])) {
+                continue;
+            }
+
+            $openStr = trim((string) $config['open']);
+            $closeStr = trim((string) $config['close']);
+            if (
+                ! preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $openStr)
+                || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $closeStr)
+            ) {
+                continue;
+            }
+
+            try {
+                $start = $candidateDay->setTimeFromTimeString($openStr);
+                $end = $candidateDay->setTimeFromTimeString($closeStr);
+            } catch (\Throwable) {
+                continue;
+            }
+
+            if ($end->lessThanOrEqualTo($start)) {
+                $end = $end->addDay();
+            }
+
+            // If today's shift is paused manually (is_open=false) during active hours or hasn't opened yet, today still counts!
+            if ($currentTime->greaterThanOrEqualTo($end)) {
+                continue;
+            }
+
+            $relativeDay = $offset === 0 ? 'today' : ($offset === 1 ? 'tomorrow' : 'weekday');
+            $dayLabel = match ($offset) {
+                0 => 'hoje',
+                1 => 'amanhã',
+                default => self::DAY_PT[$dayKey] ?? 'no próximo dia de abertura',
+            };
+            $openHhMm = $start->format('H:i');
+            $closeHhMm = $end->format('H:i');
+
+            return [
+                'date' => $start->format('Y-m-d'),
+                'date_br' => $start->format('d/m'),
+                'open_time' => $openHhMm,
+                'close_time' => $closeHhMm,
+                'open_at' => $start->toIso8601String(),
+                'close_at' => $end->toIso8601String(),
+                'relative_day' => $relativeDay,
+                'day_label' => $dayLabel,
+                'natural_phrase' => "{$dayLabel} a partir das {$openHhMm}",
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Validates a customer's requested pre-order time against upcoming real store opening shifts.
+     *
+     * @return array<string, mixed>
+     */
+    public function validatePreorderTime(CarbonInterface $requestedAt, ?array $openingHours, ?CarbonInterface $now = null): array
+    {
+        $timezone = config('app.timezone', 'America/Sao_Paulo');
+        $currentTime = $now
+            ? CarbonImmutable::instance($now)->setTimezone($timezone)
+            : CarbonImmutable::now($timezone);
+        $target = CarbonImmutable::instance($requestedAt)->setTimezone($timezone);
+
+        if ($target->lessThanOrEqualTo($currentTime->addMinutes(5))) {
+            return [
+                'ok' => false,
+                'error' => 'Esse horário já passou ou está muito em cima. Qual horário depois da abertura você prefere?',
+            ];
+        }
+
+        if (empty($openingHours)) {
+            $dayLabel = $target->isSameDay($currentTime)
+                ? 'hoje'
+                : ($target->isSameDay($currentTime->addDay()) ? 'amanhã' : $target->format('d/m'));
+
+            return [
+                'ok' => true,
+                'scheduled_for' => $target,
+                'date_br' => $target->format('d/m'),
+                'time_br' => $target->format('H:i'),
+                'day_label' => $dayLabel,
+            ];
+        }
+
+        foreach ([$target->subDay(), $target] as $referenceDay) {
+            $dayKey = self::DAY_MAP[$referenceDay->dayOfWeek] ?? null;
+            $config = $dayKey ? ($openingHours[$dayKey] ?? null) : null;
+            if (! is_array($config) || ! empty($config['closed']) || empty($config['open']) || empty($config['close'])) {
+                continue;
+            }
+
+            try {
+                $start = $referenceDay->setTimeFromTimeString(trim((string) $config['open']));
+                $end = $referenceDay->setTimeFromTimeString(trim((string) $config['close']));
+            } catch (\Throwable) {
+                continue;
+            }
+
+            if ($end->lessThanOrEqualTo($start)) {
+                $end = $end->addDay();
+            }
+
+            if ($target->greaterThanOrEqualTo($start) && $target->lessThanOrEqualTo($end->subMinutes(15))) {
+                $dayLabel = $target->isSameDay($currentTime)
+                    ? 'hoje'
+                    : ($target->isSameDay($currentTime->addDay()) ? 'amanhã' : (self::DAY_PT[$dayKey] ?? $target->format('d/m')));
+
+                return [
+                    'ok' => true,
+                    'scheduled_for' => $target,
+                    'date_br' => $target->format('d/m'),
+                    'time_br' => $target->format('H:i'),
+                    'day_label' => $dayLabel,
+                    'open_time' => $start->format('H:i'),
+                    'close_time' => $end->format('H:i'),
+                ];
+            }
+        }
+
+        $next = $this->resolveNextOpening($openingHours, $currentTime);
+        $windowHint = $next
+            ? "vamos atender {$next['day_label']} das *{$next['open_time']} às {$next['close_time']}*"
+            : 'estamos fora do horário de funcionamento';
+
+        return [
+            'ok' => false,
+            'error' => "Nesse horário ainda não estamos abertos — {$windowHint}. Qual horário dentro dessa faixa funciona melhor pra você?",
+            'next_opening' => $next,
         ];
     }
 

@@ -150,11 +150,14 @@ class OrderNotificationService
 
         $firstName = $this->firstName($order->customer_name);
         $nameComma = $firstName !== '' ? ", {$firstName}" : '';
+        $preorderLine = $order->scheduled_for !== null
+            ? "\n🗓️ *Pré-reserva:* {$order->scheduled_for->format('d/m')} às *{$order->scheduled_for->format('H:i')}*"
+            : '';
         $message = "✅ *Pagamento confirmado{$nameComma}!*\n"
-            ."Seu pedido *#{$shortCode}* (*R$ {$totalFormatted}*) já entrou na cozinha da *{$storeName}* 🍕\n"
+            ."Seu pedido *#{$shortCode}* (*R$ {$totalFormatted}*) já entrou na cozinha da *{$storeName}* 🍕{$preorderLine}\n"
             .($itemsSummary !== '' ? "{$itemsSummary}\n\n" : "\n")
             ."📲 Acompanhe ao vivo:\n{$trackingUrl}\n\n"
-            .'Te aviso aqui assim que ficar pronto!';
+            .($order->scheduled_for !== null ? 'Vamos deixar tudo agendado pro horário combinado!' : 'Te aviso aqui assim que ficar pronto!');
 
         $this->sendAndLogCustomerUpdate(
             order: $order,
@@ -311,12 +314,22 @@ class OrderNotificationService
             $isPizza = in_array($item->type, ['pizza', 'pizza_custom'], true) || $item->pizzaSize !== null;
             if ($isPizza) {
                 $size = $item->pizzaSize?->name ?: '';
-                $flavors = $item->flavors->pluck('name')->filter()->implode(' / ');
-                $label = trim("Pizza {$size}".($flavors !== '' ? " ({$flavors})" : ''));
+                $uniqueFlavors = $item->flavors->pluck('name')->filter()->unique()->values()->implode(' / ');
+                $label = trim("Pizza {$size}".($uniqueFlavors !== '' ? " ({$uniqueFlavors})" : ''));
             } else {
                 $label = trim((string) ($item->description ?: ($item->product?->name ?: 'Item')));
             }
-            $noteTxt = ! empty($item->notes) ? " _({$item->notes})_" : '';
+
+            $rawNotes = trim((string) ($item->notes ?? ''));
+            $dedupedNotes = '';
+            if ($rawNotes !== '') {
+                $noteSegments = array_values(array_unique(array_filter(
+                    array_map('trim', explode('|', $rawNotes)),
+                    fn (string $part) => $part !== ''
+                )));
+                $dedupedNotes = implode(' | ', $noteSegments);
+            }
+            $noteTxt = $dedupedNotes !== '' ? " _({$dedupedNotes})_" : '';
 
             return "• {$qty}x *{$label}*{$noteTxt}";
         })->implode("\n");
@@ -395,6 +408,35 @@ class OrderNotificationService
                 if ($normalizedPhone !== '' && strlen($normalizedPhone) <= 13 && (strlen($existingDigits) >= 14 || $existingDigits === '')) {
                     $updates['customer_phone'] = $normalizedPhone;
                 }
+
+                // Clear any stale WhatsApp draft cart when an online/digital-menu order is confirmed/received
+                if (in_array($intentTag, ['order_paid_update', 'order_received_update'], true)) {
+                    $oldCart = is_array($conversation->draft_cart) ? $conversation->draft_cart : [];
+                    $updates['draft_cart'] = [
+                        'items' => [],
+                        'subtotal' => 0.0,
+                        'delivery_fee' => 0.0,
+                        'discount' => 0.0,
+                        'coupon_code' => null,
+                        'total' => 0.0,
+                        'awaiting' => null,
+                        'pending_pizza' => null,
+                        'pending_pizzas' => [],
+                        'pending_flavor_choice' => null,
+                        'pending_product_choice' => null,
+                        'delivery_type_chosen' => false,
+                        'payment_method_chosen' => false,
+                        'neighborhood_id' => null,
+                        'change_for' => null,
+                        'cart_reset_at' => now()->toIso8601String(),
+                        'menu_link_sent_at' => $oldCart['menu_link_sent_at'] ?? null,
+                        'closed_notice_sent_at' => $oldCart['closed_notice_sent_at'] ?? null,
+                    ];
+                    if ($conversation->status !== 'human_takeover') {
+                        $updates['status'] = 'order_closed';
+                    }
+                }
+
                 $conversation->update($updates);
 
                 AiMessage::create([

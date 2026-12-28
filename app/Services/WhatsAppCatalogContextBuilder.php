@@ -161,6 +161,14 @@ class WhatsAppCatalogContextBuilder
             $lines[] = "Bairros e Taxas: {$nbList}";
         }
 
+        $availability = is_array($catalog['availability'] ?? null) ? $catalog['availability'] : [];
+        if ($availability !== []) {
+            $nextOpening = $availability['next_opening']['natural_phrase'] ?? null;
+            $preorderActive = (bool) ($availability['allow_preorder_when_closed'] ?? false);
+            $lines[] = 'Pré-reserva com loja fechada: '.($preorderActive ? 'ATIVADA (aceita nome + celular + horário válido)' : 'DESATIVADA (não agendar pedido fechado)')
+                .($nextOpening ? " | Próxima abertura: {$nextOpening}" : '');
+        }
+
         return implode("\n", $lines);
     }
 }

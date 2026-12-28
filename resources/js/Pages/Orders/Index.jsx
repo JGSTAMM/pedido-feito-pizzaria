@@ -734,6 +734,7 @@ export default function Index({
 
     const isStoreOpen = storeSetting?.is_open ?? true;
     const isHighDemand = Boolean(storeSetting?.high_demand_active);
+    const isPreorderEnabled = Boolean(storeSetting?.allow_preorder_when_closed);
 
     // Sync viewMode if URL changes (e.g. /orders?view=kds or /kds)
     useEffect(() => {
@@ -1012,6 +1013,20 @@ export default function Index({
 
                         <button
                             type="button"
+                            onClick={() => router.post('/settings/preorder', { allow_preorder_when_closed: !isPreorderEnabled }, { preserveScroll: true })}
+                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                isPreorderEnabled
+                                    ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/35'
+                                    : 'border-border-subtle bg-surface hover:bg-surface-hover text-text-main'
+                            }`}
+                            title="Permite pré-reserva de pedidos no WhatsApp com a loja fechada"
+                        >
+                            <span className="material-symbols-outlined text-[15px]">event_available</span>
+                            <span className="hidden xl:inline">{isPreorderEnabled ? 'Pré-reserva ON' : 'Pré-reserva'}</span>
+                        </button>
+
+                        <button
+                            type="button"
                             onClick={() => router.post('/settings/high-demand', { high_demand_active: !isHighDemand }, { preserveScroll: true })}
                             className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                                 isHighDemand
@@ -1180,6 +1195,12 @@ export default function Index({
 
                                                             <div>
                                                                 <p className="text-xs font-semibold text-text-main truncate">{order.customer_name}</p>
+                                                                {order.scheduled_for && (
+                                                                    <p className="inline-flex items-center gap-1 mt-0.5 mb-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                                                                        <span className="material-symbols-outlined text-[12px]">event_available</span>
+                                                                        Pré-reserva: {order.scheduled_for}
+                                                                    </p>
+                                                                )}
                                                                 <p className="text-[11px] text-text-muted truncate">
                                                                     {order.delivery_address || (order.table_name ? `Mesa ${order.table_name}` : (getOrderFulfillmentInfo(order).key === 'pickup' ? 'Retirada no local' : 'Balcão'))}
                                                                 </p>

@@ -1063,7 +1063,7 @@ class AiAgentsController extends Controller
                     ]);
                 }
 
-                $this->omnichannelService->markHumanTakeoverFromPhone($conversation, 15);
+                $this->omnichannelService->markHumanTakeoverFromPhone($conversation, 30);
             }
 
             return response()->json(['success' => true, 'event' => 'human_takeover']);

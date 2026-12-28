@@ -279,15 +279,23 @@ class AiAgentToolRegistry
                 ],
                 ['active']
             ),
+            'propose_toggle_preorder' => $this->schema(
+                'propose_toggle_preorder',
+                'Ativa ou desativa a Pré-reserva com loja fechada (permite ou bloqueia agendamentos identificados pelo WhatsApp fora do horário).',
+                [
+                    'active' => ['type' => 'boolean', 'description' => 'true para ativar Pré-reserva, false para desativar.'],
+                ],
+                ['active']
+            ),
         ];
 
         $agentToolMap = [
-            'bia' => ['get_sales_summary', 'get_cmv_and_expenses', 'get_kitchen_kds_status', 'get_catalog_insights', 'get_integrations_status', 'handoff_to_specialist'],
+            'bia' => ['get_sales_summary', 'get_cmv_and_expenses', 'get_kitchen_kds_status', 'get_catalog_insights', 'get_integrations_status', 'propose_toggle_preorder', 'handoff_to_specialist'],
             'theo' => ['get_sales_summary', 'get_catalog_insights', 'get_integrations_status', 'propose_meta_ad_draft', 'handoff_to_specialist'],
             'lucas' => ['get_catalog_insights', 'get_sales_summary', 'get_integrations_status', 'propose_social_post', 'handoff_to_specialist'],
             'enzo' => ['get_catalog_insights', 'get_sales_summary', 'get_cmv_and_expenses', 'propose_adjust_menu_prices', 'propose_toggle_menu_items', 'propose_create_promo_or_combo', 'handoff_to_specialist'],
-            'clara' => ['get_kitchen_kds_status', 'get_delivery_and_couriers_status', 'propose_toggle_high_demand', 'handoff_to_specialist'],
-            'maya' => ['get_whatsapp_attendance_overview', 'get_abandoned_carts', 'get_integrations_status', 'propose_whatsapp_broadcast', 'propose_update_whatsapp_greeting', 'handoff_to_specialist'],
+            'clara' => ['get_kitchen_kds_status', 'get_delivery_and_couriers_status', 'propose_toggle_high_demand', 'propose_toggle_preorder', 'handoff_to_specialist'],
+            'maya' => ['get_whatsapp_attendance_overview', 'get_abandoned_carts', 'get_integrations_status', 'propose_whatsapp_broadcast', 'propose_update_whatsapp_greeting', 'propose_toggle_preorder', 'handoff_to_specialist'],
             'otavio' => ['get_delivery_and_couriers_status', 'get_kitchen_kds_status', 'get_integrations_status', 'handoff_to_specialist'],
             'lorena' => ['get_inactive_customers', 'get_abandoned_carts', 'get_sales_summary', 'get_integrations_status', 'propose_coupon_and_dispatch', 'propose_whatsapp_broadcast', 'handoff_to_specialist'],
             'rafael' => ['get_sales_summary', 'get_catalog_insights', 'propose_coupon_and_dispatch', 'handoff_to_specialist'],
@@ -346,6 +354,7 @@ class AiAgentToolRegistry
             'propose_social_post' => $this->proposeSocialPost($args, $agentId, $settings, $collector),
             'propose_meta_ad_draft' => $this->proposeMetaAdDraft($args, $agentId, $settings, $collector),
             'propose_toggle_high_demand' => $this->proposeToggleHighDemand($args, $agentId, $settings, $collector),
+            'propose_toggle_preorder' => $this->proposeTogglePreorder($args, $agentId, $settings, $collector),
             default => ['ok' => false, 'error' => "Ferramenta '{$name}' desconhecida."],
         };
     }
@@ -548,15 +557,21 @@ class AiAgentToolRegistry
             );
         }
 
+        $preordersCount = Order::whereIn('status', $activeStatuses)
+            ->whereNotNull('scheduled_for')
+            ->count();
+
         return [
             'pending_count' => $activeOrders->where('status', Order::STATUS_PENDING)->count(),
             'accepted_count' => $activeOrders->where('status', Order::STATUS_ACCEPTED)->count(),
             'preparing_count' => $activeOrders->where('status', Order::STATUS_PREPARING)->count(),
             'ready_count' => $activeOrders->where('status', Order::STATUS_READY)->count(),
+            'scheduled_preorders_count' => $preordersCount,
             'delayed_over_30m_count' => $delayedCount,
             'avg_prep_minutes_today' => $avgPrepMinutes,
             'high_demand_active' => (bool) ($settings->high_demand_active ?? false),
             'high_demand_extra_minutes' => (int) ($settings->high_demand_extra_minutes ?? 20),
+            'allow_preorder_when_closed' => (bool) ($settings->allow_preorder_when_closed ?? false),
         ];
     }
 
@@ -732,9 +747,13 @@ class AiAgentToolRegistry
             ->values()
             ->all();
 
+        $availability = app(StoreAvailabilityService::class)->evaluate($settings);
+
         return [
             'whatsapp_connected' => (bool) $integrations['whatsapp_connected'],
             'store_is_open' => (bool) ($settings->is_open ?? true),
+            'allow_preorder_when_closed' => (bool) ($settings->allow_preorder_when_closed ?? false),
+            'next_opening_phrase' => $availability['next_opening']['natural_phrase'] ?? null,
             'ai_bot_enabled' => (bool) ($settings->whatsapp_ai_enabled ?? true),
             'current_greeting' => $settings->whatsapp_ai_greeting ?: 'Padrão com link do cardápio digital',
             'conversations_total' => $totalConversations,
@@ -1266,6 +1285,22 @@ class AiAgentToolRegistry
                 'active' => $active,
                 'extra_minutes' => $extraMinutes,
             ],
+            collector: $collector,
+        );
+    }
+
+    private function proposeTogglePreorder(array $args, string $agentId, StoreSetting $settings, array &$collector): array
+    {
+        $active = (bool) ($args['active'] ?? ! (bool) ($settings->allow_preorder_when_closed ?? false));
+
+        return $this->registerPendingAction(
+            agentId: $agentId,
+            actionType: 'toggle_preorder',
+            title: $active ? 'Ativar Pré-reserva com loja fechada' : 'Desativar Pré-reserva com loja fechada',
+            summary: $active
+                ? 'Permite que clientes fora do horário pré-reservem pedidos no WhatsApp com nome, celular e horário válido.'
+                : 'Desliga pré-reservas fora do horário; a Maya apenas acolhe e convida para a próxima abertura.',
+            payload: ['active' => $active],
             collector: $collector,
         );
     }

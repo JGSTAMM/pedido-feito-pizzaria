@@ -151,6 +151,25 @@ class SettingsController extends Controller
         return redirect()->back()->with('success', $active ? "Modo Alta Demanda ativado (+{$extraMinutes} min)." : 'Modo Alta Demanda desativado.');
     }
 
+    public function togglePreorder(Request $request)
+    {
+        $settings = StoreSetting::current();
+        $active = $request->has('allow_preorder_when_closed')
+            ? (bool) $request->boolean('allow_preorder_when_closed')
+            : ! (bool) ($settings->allow_preorder_when_closed ?? false);
+
+        $settings->update([
+            'allow_preorder_when_closed' => $active,
+        ]);
+
+        return redirect()->back()->with(
+            'success',
+            $active
+                ? 'Pré-reserva ativada! Clientes fora do horário podem agendar pedidos com nome, celular e horário.'
+                : 'Pré-reserva desativada. A Maya apenas acolhe e informa o próximo horário de abertura.'
+        );
+    }
+
     // ── Opening Hours ──
     public function updateOpeningHours(Request $request)
     {

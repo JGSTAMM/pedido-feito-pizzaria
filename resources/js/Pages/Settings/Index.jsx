@@ -221,6 +221,7 @@ export default function Index({ settings, printers = [], neighborhoods = [], del
    ═══════════════════════════════════════════════════════════════════ */
 function TabPerfil({ settings }) {
     const [isSavingStatus, setIsSavingStatus] = useState(false);
+    const [isSavingPreorder, setIsSavingPreorder] = useState(false);
 
     const profileForm = useForm({
         store_name: settings.store_name || '',
@@ -249,6 +250,16 @@ function TabPerfil({ settings }) {
         if (isSavingStatus) return;
         setIsSavingStatus(true);
         router.post('/settings/status', { is_open: !settings.is_open }, { preserveScroll: true, onFinish: () => setIsSavingStatus(false) });
+    };
+
+    const togglePreorderStatus = () => {
+        if (isSavingPreorder) return;
+        setIsSavingPreorder(true);
+        router.post(
+            '/settings/preorder',
+            { allow_preorder_when_closed: !Boolean(settings.allow_preorder_when_closed) },
+            { preserveScroll: true, onFinish: () => setIsSavingPreorder(false) }
+        );
     };
 
     const saveProfile = (e) => {
@@ -410,18 +421,43 @@ function TabPerfil({ settings }) {
         <>
             {/* Store Status Toggle */}
             <Card>
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h3 className="text-lg font-bold text-white mb-1">Status da Loja</h3>
-                        <p className="text-sm text-text-muted">Desligue para suspender canais de venda.</p>
+                <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-4">
+                        <div>
+                            <h3 className="text-lg font-bold text-white mb-1">Status da Loja</h3>
+                            <p className="text-sm text-text-muted">Desligue para suspender canais de venda imediatos.</p>
+                        </div>
+                        <button
+                            onClick={toggleStoreStatus}
+                            disabled={isSavingStatus}
+                            className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background-dark ${settings.is_open ? 'bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]' : 'bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.3)]'} ${isSavingStatus ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        >
+                            <span aria-hidden="true" className={`pointer-events-none inline-block size-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${settings.is_open ? 'translate-x-3' : '-translate-x-3'}`} />
+                        </button>
                     </div>
-                    <button
-                        onClick={toggleStoreStatus}
-                        disabled={isSavingStatus}
-                        className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background-dark ${settings.is_open ? 'bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]' : 'bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.3)]'} ${isSavingStatus ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    >
-                        <span aria-hidden="true" className={`pointer-events-none inline-block size-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${settings.is_open ? 'translate-x-3' : '-translate-x-3'}`} />
-                    </button>
+
+                    <div className="pt-4 border-t border-border-subtle flex items-center justify-between gap-4">
+                        <div>
+                            <div className="flex items-center gap-2 mb-1">
+                                <h4 className="text-base font-bold text-white">Pré-reserva com loja fechada</h4>
+                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${settings.allow_preorder_when_closed ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'bg-surface-hover text-text-muted border border-border-subtle'}`}>
+                                    {settings.allow_preorder_when_closed ? 'Ativada' : 'Desativada'}
+                                </span>
+                            </div>
+                            <p className="text-sm text-text-muted">
+                                Quando ativada, a Maya convida clientes fora do horário para pré-reservar pizzas com nome, celular e horário do próximo turno.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={togglePreorderStatus}
+                            disabled={isSavingPreorder}
+                            aria-label="Alternar pré-reserva com loja fechada"
+                            className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background-dark ${settings.allow_preorder_when_closed ? 'bg-purple-500 shadow-[0_0_15px_rgba(168,85,247,0.35)]' : 'bg-slate-600'} ${isSavingPreorder ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        >
+                            <span aria-hidden="true" className={`pointer-events-none inline-block size-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${settings.allow_preorder_when_closed ? 'translate-x-3' : '-translate-x-3'}`} />
+                        </button>
+                    </div>
                 </div>
             </Card>
 

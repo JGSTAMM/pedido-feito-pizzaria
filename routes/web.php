@@ -240,6 +240,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
         Route::post('/settings/status', [SettingsController::class, 'updateStoreStatus']);
         Route::post('/settings/high-demand', [SettingsController::class, 'toggleHighDemand'])->name('settings.high-demand');
+        Route::post('/settings/preorder', [SettingsController::class, 'togglePreorder'])->name('settings.preorder');
         Route::post('/settings/hours', [SettingsController::class, 'updateOpeningHours']);
         Route::post('/settings/receipt', [SettingsController::class, 'updateReceipt']);
         Route::post('/settings/printers/test-agent', [SettingsController::class, 'testPrint']);

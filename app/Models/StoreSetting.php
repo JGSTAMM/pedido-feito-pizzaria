@@ -23,6 +23,7 @@ class StoreSetting extends Model
         'story_media',
         'description',
         'is_open',
+        'allow_preorder_when_closed',
         'opening_hours',
         'receipt_header_1',
         'receipt_header_2',
@@ -148,6 +149,7 @@ class StoreSetting extends Model
 
     protected $casts = [
         'is_open' => 'boolean',
+        'allow_preorder_when_closed' => 'boolean',
         'opening_hours' => 'array',
         'receipt_show_cnpj' => 'boolean',
         'payment_methods' => 'array',
