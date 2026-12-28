@@ -51,6 +51,7 @@ class StoreAvailabilityService
 
         return [
             'is_accepting_orders' => $isAcceptingOrders,
+            'is_accepting_table_qr' => $isCashRegisterOpen,
             'reason' => $reason,
             'message' => $this->resolveMessage($reason, $todayHours),
             'is_store_open' => $isStoreOpen,

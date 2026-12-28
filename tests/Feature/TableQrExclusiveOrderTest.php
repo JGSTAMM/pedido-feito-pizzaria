@@ -273,4 +273,80 @@ class TableQrExclusiveOrderTest extends TestCase
         $waiterFlavors = $waiterRes->original->getData()['page']['props']['tables'][0]['active_orders'][0]['items'][0]['flavor_names'];
         $this->assertEqualsCanonicalizing(['Cinco Queijos', 'Lombo com Abacaxi'], $waiterFlavors);
     }
+
+    public function test_verified_table_qr_orders_stay_open_when_online_store_is_closed_but_block_when_cash_register_closes(): void
+    {
+        [$tenant, $product, $table] = $this->bootStoreFixture('pizzaria-qr-closed-online');
+
+        // Close the online store (e.g. 22:15 closing delivery/online while tables are still dining in)
+        StoreSetting::first()->update(['is_open' => false]);
+
+        // 1. Regular online pickup order MUST still be blocked (403 store_closed)
+        $blockedOnline = $this->withHeader('X-Store-Slug', $tenant->slug)->postJson('/api/online-orders', [
+            'customer_name' => 'Cliente Delivery',
+            'customer_phone' => '51999991111',
+            'type' => 'pickup',
+            'payment_method' => 'cash',
+            'items' => [
+                [
+                    'type' => 'product',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                ],
+            ],
+        ]);
+        $blockedOnline->assertStatus(403)
+            ->assertJsonPath('reason', 'store_closed');
+
+        // 2. Customer at Mesa 8 scans exclusive QR Code -> menu exposes is_accepting_table_qr=true
+        $this->get("/{$tenant->slug}/mesa/{$table->id}")->assertRedirect("/{$tenant->slug}");
+        $this->get("/{$tenant->slug}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('storeAvailability.is_accepting_orders', false)
+                ->where('storeAvailability.is_accepting_table_qr', true)
+                ->where('qrTable.id', $table->id)
+            );
+
+        // 3. Verified Table QR order SUCCEEDS (201) even with online store closed!
+        $qrOrderRes = $this->postJson('/api/online-orders', [
+            'customer_name' => '',
+            'customer_phone' => '',
+            'type' => 'dine_in',
+            'table_id' => $table->id,
+            'table_code' => $table->name,
+            'payment_method' => 'pay_at_table',
+            'items' => [
+                [
+                    'type' => 'product',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                ],
+            ],
+        ]);
+        $qrOrderRes->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('table_id', $table->id);
+
+        // 4. Once the store cash register itself closes, even Table QR orders are blocked (403 cash_register_closed)
+        CashRegister::query()->update(['status' => 'closed', 'closed_at' => now()]);
+
+        $closedRegisterRes = $this->postJson('/api/online-orders', [
+            'customer_name' => '',
+            'customer_phone' => '',
+            'type' => 'dine_in',
+            'table_id' => $table->id,
+            'table_code' => $table->name,
+            'payment_method' => 'pay_at_table',
+            'items' => [
+                [
+                    'type' => 'product',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                ],
+            ],
+        ]);
+        $closedRegisterRes->assertStatus(403)
+            ->assertJsonPath('reason', 'cash_register_closed');
+    }
 }

@@ -14,7 +14,18 @@ export default function CartPage() {
     const { t, formatCurrency } = useI18n();
     const { storeAvailability, qrTable } = usePage().props;
     const { data: catalogData } = useDigitalMenuQuery();
-    const effectiveAvailability = catalogData?.store_availability ?? storeAvailability ?? null;
+    const rawAvailability = catalogData?.store_availability ?? storeAvailability ?? null;
+    const canOrderOnQrTable = rawAvailability
+        ? Boolean(rawAvailability.is_accepting_table_qr ?? rawAvailability.is_cash_register_open)
+        : true;
+    const effectiveAvailability = qrTable && rawAvailability
+        ? {
+            ...rawAvailability,
+            is_accepting_orders: canOrderOnQrTable,
+            reason: canOrderOnQrTable ? null : 'cash_register_closed',
+            message: canOrderOnQrTable ? null : rawAvailability.message,
+        }
+        : rawAvailability;
     const isStoreClosed = Boolean(effectiveAvailability && !effectiveAvailability.is_accepting_orders);
     const { items, updateQuantity, removeItem, cartTotal, cartItemCount } = useCart();
 

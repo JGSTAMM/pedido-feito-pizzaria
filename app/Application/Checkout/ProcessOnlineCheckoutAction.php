@@ -46,14 +46,28 @@ class ProcessOnlineCheckoutAction
     {
         try {
             $availability = $this->storeAvailabilityService->evaluate();
+            $isVerifiedTableQrOrder = ! empty($validated['verified_table_qr'])
+                && ($validated['type'] ?? null) === 'dine_in'
+                && ($validated['payment_method'] ?? null) === 'pay_at_table';
 
-            if (! $availability['is_accepting_orders']) {
+            // Verified in-house Table QR orders stay open even when the online/delivery store is closed
+            // (is_open=false or outside delivery hours), blocking only when the cash register itself is closed.
+            $canAcceptOrder = $isVerifiedTableQrOrder
+                ? (bool) ($availability['is_cash_register_open'] ?? false)
+                : (bool) ($availability['is_accepting_orders'] ?? false);
+
+            if (! $canAcceptOrder) {
+                $reason = $isVerifiedTableQrOrder ? 'cash_register_closed' : ($availability['reason'] ?? 'store_closed');
+                $errorMsg = $isVerifiedTableQrOrder
+                    ? __('digital_menu.availability.cash_register_closed')
+                    : ($availability['message'] ?? __('digital_menu.availability.store_closed'));
+
                 return [
                     'status' => 403,
                     'payload' => [
                         'success' => false,
-                        'reason' => $availability['reason'],
-                        'error' => $availability['message'],
+                        'reason' => $reason,
+                        'error' => $errorMsg,
                     ],
                 ];
             }

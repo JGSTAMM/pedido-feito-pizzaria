@@ -31,7 +31,18 @@ export default function CustomerMenu() {
     const { t, formatCurrency, translateDynamic } = useI18n();
     const { storeSetting, storeAvailability, lastOrder, qrTable } = usePage().props;
     const { data, isLoading } = useDigitalMenuQuery();
-    const effectiveAvailability = data?.store_availability ?? storeAvailability ?? null;
+    const rawAvailability = data?.store_availability ?? storeAvailability ?? null;
+    const canOrderOnQrTable = rawAvailability
+        ? Boolean(rawAvailability.is_accepting_table_qr ?? rawAvailability.is_cash_register_open)
+        : true;
+    const effectiveAvailability = qrTable && rawAvailability
+        ? {
+            ...rawAvailability,
+            is_accepting_orders: canOrderOnQrTable,
+            reason: canOrderOnQrTable ? null : 'cash_register_closed',
+            message: canOrderOnQrTable ? null : rawAvailability.message,
+        }
+        : rawAvailability;
 
     // UI State
     const [isIdentityModalOpen, setIsIdentityModalOpen] = useState(false);
