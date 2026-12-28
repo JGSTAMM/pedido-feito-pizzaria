@@ -517,16 +517,22 @@ class MayaDec27AndPreorderTest extends TestCase
         $fresh = StoreSetting::create(['store_name' => 'Nova Pizzaria Teste', 'is_open' => false]);
         $this->assertFalse((bool) $fresh->allow_preorder_when_closed);
 
-        // Owner toggles via POST /settings/preorder
+        // Owner toggles via POST /settings/preorder and Inertia shared storeSetting reflects true
         $this->actingAs($this->admin)
             ->post('/settings/preorder', ['allow_preorder_when_closed' => true])
             ->assertRedirect();
         $this->assertTrue((bool) $this->settings->fresh()->allow_preorder_when_closed);
+        $this->actingAs($this->admin)
+            ->get('/orders')
+            ->assertInertia(fn ($page) => $page->where('storeSetting.allow_preorder_when_closed', true));
 
         $this->actingAs($this->admin)
             ->post('/settings/preorder', ['allow_preorder_when_closed' => false])
             ->assertRedirect();
         $this->assertFalse((bool) $this->settings->fresh()->allow_preorder_when_closed);
+        $this->actingAs($this->admin)
+            ->get('/orders')
+            ->assertInertia(fn ($page) => $page->where('storeSetting.allow_preorder_when_closed', false));
 
         // Specialist AI (Maya / Clara / Bia) can also toggle via propose_toggle_preorder + PendingActionExecutor
         $registry = app(AiAgentToolRegistry::class);

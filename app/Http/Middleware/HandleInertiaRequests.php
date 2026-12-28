@@ -169,6 +169,7 @@ class HandleInertiaRequests extends Middleware
                 'store_name' => $storeSetting->store_name,
                 'cnpj' => $storeSetting->cnpj,
                 'is_open' => $storeSetting->is_open,
+                'allow_preorder_when_closed' => (bool) ($storeSetting->allow_preorder_when_closed ?? false),
                 'opening_hours' => $storeSetting->opening_hours,
                 'logo_url' => $storeSetting->logo_url,
                 'cover_url' => $storeSetting->cover_url,

@@ -1014,15 +1014,15 @@ export default function Index({
                         <button
                             type="button"
                             onClick={() => router.post('/settings/preorder', { allow_preorder_when_closed: !isPreorderEnabled }, { preserveScroll: true })}
-                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
                                 isPreorderEnabled
-                                    ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/35'
-                                    : 'border-border-subtle bg-surface hover:bg-surface-hover text-text-main'
+                                    ? 'bg-purple-600/15 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 border-purple-500/45 shadow-xs'
+                                    : 'border-border-subtle bg-surface hover:bg-surface-hover text-text-muted opacity-80'
                             }`}
                             title="Permite pré-reserva de pedidos no WhatsApp com a loja fechada"
                         >
-                            <span className="material-symbols-outlined text-[15px]">event_available</span>
-                            <span className="hidden xl:inline">{isPreorderEnabled ? 'Pré-reserva ON' : 'Pré-reserva'}</span>
+                            <span className={`material-symbols-outlined text-[15px] ${isPreorderEnabled ? 'text-purple-600 dark:text-purple-300' : 'text-text-muted'}`}>event_available</span>
+                            <span className="hidden xl:inline">{isPreorderEnabled ? 'Pré-reserva ativa' : 'Pré-reserva'}</span>
                         </button>
 
                         <button

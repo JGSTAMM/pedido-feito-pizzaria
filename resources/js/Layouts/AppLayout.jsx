@@ -991,12 +991,12 @@ export default function AppLayout({ children, topBar = null }) {
                                 disabled={togglingPreorder}
                                 className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer ${
                                     isPreorderEnabled
-                                        ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
-                                        : 'bg-surface hover:bg-surface-hover text-text-muted border-border-subtle'
+                                        ? 'bg-purple-600/15 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 border-purple-500/45 shadow-xs'
+                                        : 'bg-surface hover:bg-surface-hover text-text-muted border-border-subtle opacity-80'
                                 }`}
                                 title="Permite que a Maya receba pré-reservas identificadas quando a loja estiver fechada"
                             >
-                                <span className="material-symbols-outlined text-[14px]">event_available</span>
+                                <span className={`material-symbols-outlined text-[14px] ${isPreorderEnabled ? 'text-purple-600 dark:text-purple-300' : 'text-text-muted'}`}>event_available</span>
                                 {isPreorderEnabled ? 'Pré-reserva ativa' : 'Pré-reserva'}
                             </button>
 
